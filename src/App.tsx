@@ -781,8 +781,14 @@ export const App: React.FC = () => {
             setBookmarks(quranRepo.getBookmarks());
           }}
           onCycleTheme={handleCycleTheme}
-          onOpenHistory={() => setShowHistory(true)}
-          onOpenSettings={() => setShowSettingsDialog(true)}
+          onOpenHistory={() => {
+            setShowSettingsDialog(false);
+            setShowHistory(true);
+          }}
+          onOpenSettings={() => {
+            setShowHistory(false);
+            setShowSettingsDialog(true);
+          }}
           onShowToast={showToast}
         />
       ) : (

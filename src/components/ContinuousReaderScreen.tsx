@@ -1050,15 +1050,22 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     if (isWirdStream) {
       const probeY = el.getBoundingClientRect().top + el.clientHeight * 0.36;
       const rows = el.querySelectorAll<HTMLElement>("[data-first-ayah]");
+      let matchedRow: HTMLElement | null = null;
       for (let i = 0; i < rows.length; i++) {
         const rect = rows[i].getBoundingClientRect();
         if (rect.bottom >= probeY) {
-          const sid = Number(rows[i].dataset.surahId);
-          const ay = Number(rows[i].dataset.firstAyah);
-          if (Number.isInteger(sid) && sid > 0) setCurrentReadingSurahId(sid);
-          if (Number.isInteger(ay) && ay > 0) setCurrentReadingVerseNumber(ay);
+          matchedRow = rows[i];
           break;
         }
+      }
+      if (!matchedRow && rows.length > 0) {
+        matchedRow = rows[rows.length - 1];
+      }
+      if (matchedRow) {
+        const sid = Number(matchedRow.dataset.surahId);
+        const ay = Number(matchedRow.dataset.firstAyah);
+        if (Number.isInteger(sid) && sid > 0) setCurrentReadingSurahId(sid);
+        if (Number.isInteger(ay) && ay > 0) setCurrentReadingVerseNumber(ay);
       }
       return;
     }
@@ -1637,12 +1644,12 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               alignItems: "center",
               justifyContent: "center",
               color: colors.accentEmerald,
-              fontSize: 13,
+              fontSize: 17,
               fontWeight: 850,
               flexShrink: 0,
             }}
           >
-            {isAr ? "▶" : "◀"}
+            {isAr ? "→" : "←"}
           </button>
 
           {/* Center Surah & Page Quick-Jump Pill (Cleanly Truncated, Zero Overlap) */}
@@ -1933,6 +1940,14 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                           currentReadingVerseNumber
                         )
                       }
+                      onJumpToVerse={(targetSid, targetAy) =>
+                        handleJumpWithReturn(
+                          targetSid,
+                          targetAy,
+                          surahId,
+                          currentReadingVerseNumber
+                        )
+                      }
                     />
                     {hasBismillah && (
                       <div style={{ paddingTop: 6, paddingBottom: 12 }}>
@@ -2081,16 +2096,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               {isWirdStream ? (
                 /* CONTINUOUS MULTI-SURAH WIRD STREAM: Loads all Wird pages together across Surahs! */
                 <>
-                  <NiyyahSessionPill
-                    surahId={currentReadingSurahId}
-                    currentPage={currentPage}
-                    activePages={wirdPages}
-                    renewedInSession={niyyahRenewedInSession}
-                    strings={strings}
-                    colors={colors}
-                    onOpen={() => setShowNiyyahModal(true)}
-                  />
-
                   {!wirdFontsReady ? (
                     <div
                       style={{
@@ -2145,6 +2150,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                                       surahId={run.surahId}
                                       strings={strings}
                                       colors={colors}
+                                      compactMode={true}
                                       onJumpToAyah={(ay) =>
                                         jumpToVerseDirect(run.surahId, ay)
                                       }
@@ -2152,6 +2158,14 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                                         handleJumpWithReturn(
                                           targetSid,
                                           1,
+                                          run.surahId,
+                                          1
+                                        )
+                                      }
+                                      onJumpToVerse={(targetSid, targetAy) =>
+                                        handleJumpWithReturn(
+                                          targetSid,
+                                          targetAy,
                                           run.surahId,
                                           1
                                         )
@@ -2178,11 +2192,12 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                                 )}
 
                                 {showMidSurahLead && (
-                                  <div style={{ marginBottom: 8 }}>
+                                  <div style={{ marginBottom: 6 }}>
                                     <SurahIntroCard
                                       surahId={run.surahId}
                                       strings={strings}
                                       colors={colors}
+                                      compactMode={true}
                                       onJumpToAyah={(ay) =>
                                         jumpToVerseDirect(run.surahId, ay)
                                       }
@@ -2190,6 +2205,14 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                                         handleJumpWithReturn(
                                           targetSid,
                                           1,
+                                          run.surahId,
+                                          run.verses[0]?.verseNumber ?? 1
+                                        )
+                                      }
+                                      onJumpToVerse={(targetSid, targetAy) =>
+                                        handleJumpWithReturn(
+                                          targetSid,
+                                          targetAy,
                                           run.surahId,
                                           run.verses[0]?.verseNumber ?? 1
                                         )
@@ -2345,16 +2368,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 /* FREE SINGLE-SURAH BROWSE MODE (Non-Overlapping Header + Quiet Page Markers) */
                 <>
                   <div ref={mushafHeaderRef}>
-                    <NiyyahSessionPill
-                      surahId={surahId}
-                      currentPage={currentPage}
-                      activePages={[currentPage]}
-                      renewedInSession={niyyahRenewedInSession}
-                      strings={strings}
-                      colors={colors}
-                      onOpen={() => setShowNiyyahModal(true)}
-                    />
-
                     <SurahOrnamentHeaderBanner
                       surah={surah}
                       availableWidthPx={containerWidth}
@@ -2366,11 +2379,20 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                       surahId={surahId}
                       strings={strings}
                       colors={colors}
+                      compactMode={true}
                       onJumpToAyah={(ay) => jumpToVerseDirect(surahId, ay)}
                       onNavigateToSurah={(targetSid) =>
                         handleJumpWithReturn(
                           targetSid,
                           1,
+                          surahId,
+                          currentReadingVerseNumber
+                        )
+                      }
+                      onJumpToVerse={(targetSid, targetAy) =>
+                        handleJumpWithReturn(
+                          targetSid,
+                          targetAy,
                           surahId,
                           currentReadingVerseNumber
                         )

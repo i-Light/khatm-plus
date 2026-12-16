@@ -821,7 +821,8 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                           style={{ fontSize: 11.5, color: colors.textSubtle }}
                         >
                           {formatCairoTime(todaySchedule.extraSlot.readingTime)}{" "}
-                          (Fajr {state.extraSlot.offsetMin}m)
+                          ({isAr ? "الفجر" : "Fajr"} {state.extraSlot.offsetMin}
+                          {isAr ? " د" : "m"})
                         </div>
                       </div>
                     </div>
@@ -886,7 +887,8 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                                   fontWeight: 750,
                                 }}
                               >
-                                {p}m
+                                {p}
+                                {isAr ? "د" : "m"}
                               </button>
                             );
                           })}
@@ -1684,8 +1686,11 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                       className="tnum"
                       style={{ fontSize: 12, color: colors.textSubtle }}
                     >
-                      {state.location.label} ({state.location.lat},{" "}
-                      {state.location.lng}) • Africa/Cairo
+                      {isAr && state.location.label === "Imbaba, Giza"
+                        ? "إمبابة، الجيزة"
+                        : state.location.label}{" "}
+                      ({state.location.lat}, {state.location.lng}) •{" "}
+                      {isAr ? "توقيت القاهرة" : "Africa/Cairo"}
                     </div>
                   </div>
                 </div>

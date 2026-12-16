@@ -57,6 +57,7 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
     studyRepo.getWordTapAutoAudio()
   );
   const [showRootVerses, setShowRootVerses] = useState<boolean>(false);
+  const [showEnglishInAr, setShowEnglishInAr] = useState<boolean>(false);
   const [isWordCachedOffline, setIsWordCachedOffline] =
     useState<boolean>(false);
 
@@ -677,11 +678,12 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                   <div
                     dir="rtl"
                     style={{
-                      marginBottom: wordEntry?.en ? 11 : 0,
-                      paddingBottom: wordEntry?.en ? 10 : 0,
-                      borderBottom: wordEntry?.en
-                        ? `1px dashed ${colors.cardBorder}`
-                        : "none",
+                      marginBottom: (!isAr || showEnglishInAr) && wordEntry?.en ? 11 : 0,
+                      paddingBottom: (!isAr || showEnglishInAr) && wordEntry?.en ? 10 : 0,
+                      borderBottom:
+                        (!isAr || showEnglishInAr) && wordEntry?.en
+                          ? `1px dashed ${colors.cardBorder}`
+                          : "none",
                       textAlign: "right",
                     }}
                   >
@@ -729,9 +731,38 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                   </div>
                 )}
 
+                {isAr && wordEntry?.en && (
+                  <div style={{ marginTop: 8, textAlign: "right" }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowEnglishInAr((prev) => !prev)}
+                      style={{
+                        padding: "4px 10px",
+                        borderRadius: 999,
+                        border: `1px solid ${colors.pillBorder}`,
+                        background: colors.pillBackground,
+                        color: colors.textSubtle,
+                        fontSize: 11.2,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {showEnglishInAr
+                        ? "إخفاء المعنى الإنجليزي ▴"
+                        : "🌐 عرض المعنى والجذر بالإنجليزية (EN) ▾"}
+                    </button>
+                  </div>
+                )}
+
                 {/* English Meaning */}
-                {wordEntry?.en && (
-                  <div dir="ltr" style={{ textAlign: "left" }}>
+                {(!isAr || showEnglishInAr) && wordEntry?.en && (
+                  <div
+                    dir="ltr"
+                    style={{
+                      textAlign: "left",
+                      marginTop: isAr ? 8 : 0,
+                    }}
+                  >
                     <div
                       style={{
                         fontSize: 11.2,
@@ -863,7 +894,7 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                 </div>
               )}
 
-              {rootEntry?.mEn && (
+              {(!isAr || showEnglishInAr) && rootEntry?.mEn && (
                 <div
                   dir="ltr"
                   style={{

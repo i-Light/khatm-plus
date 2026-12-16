@@ -1,3 +1,21 @@
+@font-face {
+  font-family: "QuranChapterHeaders";
+  src: url("/assets/fonts/chapter_headers.ttf") format("truetype");
+  font-display: block;
+}
+
+@font-face {
+  font-family: "QuranUthmani";
+  src: url("/assets/fonts/uthmani.ttf") format("truetype");
+  font-display: block;
+}
+
+@font-face {
+  font-family: "QuranBismillah";
+  src: url("/assets/fonts/bismillah.ttf") format("truetype");
+  font-display: block;
+}
+
 :root {
   --bg: #15161e;
   --card: #1e212d;

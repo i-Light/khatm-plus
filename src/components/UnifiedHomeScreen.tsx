@@ -1329,13 +1329,13 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                           </div>
                         </div>
 
-                        {/* King Fahd Calligraphic Surah Icon Glyph */}
+                        {/* King Fahd Calligraphic Surah Header Ligature */}
                         {firstSurah && (
                           <div
                             title={surahRangeText}
                             style={{
-                              fontFamily: '"QuranSurahIcons", serif',
-                              fontSize: 27,
+                              fontFamily: '"QuranChapterHeaders", serif',
+                              fontSize: 29,
                               color: slot.done
                                 ? colors.accentEmerald
                                 : colors.accentGold,
@@ -1344,7 +1344,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                               padding: "0 4px",
                             }}
                           >
-                            {firstSurah.iconChar}
+                            {firstSurah.headerChar}
                           </div>
                         )}
                       </div>
@@ -1493,7 +1493,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                                   ? "+ زيادة"
                                   : "+ Extra"
                                 : isAr
-                                  ? "المصحف"
+                                  ? "قراءة"
                                   : "Read"}
                             </span>
                           </button>
@@ -1987,14 +1987,14 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
 
                       <span
                         style={{
-                          fontFamily: '"QuranSurahIcons", serif',
-                          fontSize: 28,
+                          fontFamily: '"QuranChapterHeaders", serif',
+                          fontSize: 31,
                           color: colors.accentGold,
                           lineHeight: 1,
                           flexShrink: 0,
                         }}
                       >
-                        {s.iconChar}
+                        {s.headerChar}
                       </span>
                     </button>
                   ))}
@@ -2083,7 +2083,16 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                         textOverflow: "ellipsis",
                       }}
                     >
-                      {projectedFinishDateLabel}
+                      {isAr
+                        ? toWesternNumerals(
+                            new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
+                              timeZone: "Africa/Cairo",
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            }).format(addCairoDays(new Date(), daysRemainingForKhatma))
+                          )
+                        : projectedFinishDateLabel}
                     </div>
                     <div style={{ fontSize: 11, color: colors.accentEmerald }}>
                       ~{strings.formatNumber(daysRemainingForKhatma)}
@@ -2405,14 +2414,40 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                                 borderBottom: `1px solid ${colors.cardBorder}`,
                               }}
                             >
-                              {dIdx === 0
-                                ? isAr
-                                  ? "اليوم"
-                                  : "Today"
-                                : day.weekdayShort}{" "}
-                              <span style={{ color: colors.textSubtle }}>
-                                {day.dateLabel}
-                              </span>
+                              {(() => {
+                                if (!isAr) {
+                                  return (
+                                    <>
+                                      {dIdx === 0 ? "Today" : day.weekdayShort}{" "}
+                                      <span style={{ color: colors.textSubtle }}>
+                                        {day.dateLabel}
+                                      </span>
+                                    </>
+                                  );
+                                }
+                                const dInst = addCairoDays(new Date(), dIdx);
+                                const wdAr = toWesternNumerals(
+                                  new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
+                                    timeZone: "Africa/Cairo",
+                                    weekday: "short",
+                                  }).format(dInst)
+                                );
+                                const dmAr = toWesternNumerals(
+                                  new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
+                                    timeZone: "Africa/Cairo",
+                                    day: "numeric",
+                                    month: "short",
+                                  }).format(dInst)
+                                );
+                                return (
+                                  <>
+                                    {dIdx === 0 ? "اليوم" : wdAr}{" "}
+                                    <span style={{ color: colors.textSubtle }}>
+                                      {dmAr}
+                                    </span>
+                                  </>
+                                );
+                              })()}
                             </td>
                             {day.slots.map((s) => (
                               <td

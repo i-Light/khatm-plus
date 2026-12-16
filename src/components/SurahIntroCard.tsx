@@ -22,6 +22,7 @@ export interface SurahIntroCardProps {
   onJumpToVerse?: (targetSurahId: number, targetAyah: number) => void;
   defaultExpanded?: boolean;
   defaultTab?: IntroTab;
+  compactMode?: boolean;
 }
 
 export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
@@ -33,6 +34,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
   onJumpToVerse,
   defaultExpanded = false,
   defaultTab = "connections",
+  compactMode = false,
 }) => {
   const isAr = strings.isArabic;
   const [intro, setIntro] = useState<SurahIntroEntry | null>(null);
@@ -312,6 +314,70 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
     trimmedRoadmapQuery || showAllRoadmap
       ? filteredRoadmap
       : filteredRoadmap.slice(0, 20);
+
+  if (compactMode && !isExpanded) {
+    return (
+      <div
+        dir={isAr ? "rtl" : "ltr"}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          maxWidth: 630,
+          margin: "4px auto 8px",
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setIsExpanded(true)}
+          aria-expanded={false}
+          className="qt-tap-btn"
+          style={{
+            width: "100%",
+            minHeight: 36,
+            padding: "6px 12px",
+            borderRadius: 999,
+            border: `1px solid ${colors.accentGold}55`,
+            backgroundColor: colors.isDark
+              ? "rgba(217, 164, 65, 0.08)"
+              : "rgba(217, 164, 65, 0.06)",
+            color: colors.textPrimary,
+            fontSize: 12,
+            fontWeight: 750,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            cursor: "pointer",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span>🧭</span>
+            <span style={{ color: colors.accentGold, fontWeight: 800 }}>
+              {isAr
+                ? `خريطة ومقصد ${strings.surahName(surahInfo)}`
+                : `${strings.surahName(surahInfo)} — Purpose & Map`}
+            </span>
+            <span style={{ color: colors.textSubtle, fontSize: 11.2 }}>
+              •{" "}
+              {isAr
+                ? `${strings.formatNumber(connectedSurahSummary.totalDistinct)} سورة مرتبطة`
+                : `${connectedSurahSummary.totalDistinct} Surahs`}
+            </span>
+          </span>
+          <span style={{ color: colors.accentGold, flexShrink: 0 }}>▾</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <section
