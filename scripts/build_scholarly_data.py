@@ -173,16 +173,35 @@ def load_local_mushaf():
     with (ROOT / "public" / "assets" / "data" / "verses.tsv").open("r", encoding="utf-8") as f:
         for line in f:
             parts = line.rstrip("\r\n").split("\t")
-            if len(parts) < 7:
+            if len(parts) < 8:
                 continue
             sid = int(parts[0])
             vnum = int(parts[1])
             page = int(parts[2])
             juz = int(parts[3])
             hizb = int(parts[4])
-            glyph_words = [w for w in parts[5].split(" ") if w]
-            uthmani = parts[6]
-            uth_words = [w for w in uthmani.split(" ") if w]
+            glyph_words = [w for w in parts[5].split("|") if w]
+            uthmani = parts[7]
+            standalone_marks = {"۞", "۩", "ۛ", "ۖ", "ۗ", "ۘ", "ۙ", "ۚ", "ۜ"}
+            uth_words = [w for w in uthmani.split(" ") if w and w not in standalone_marks]
+            if len(uth_words) == len(glyph_words) + 1:
+                merged = []
+                idx_u = 0
+                while idx_u < len(uth_words):
+                    if (
+                        len(merged) + (len(uth_words) - idx_u) > len(glyph_words)
+                        and idx_u + 1 < len(uth_words)
+                        and (
+                            (uth_words[idx_u] == "بَعۡدَ" and uth_words[idx_u + 1].startswith("مَا"))
+                            or (uth_words[idx_u] == "إِلۡ" and uth_words[idx_u + 1] == "يَاسِينَ")
+                        )
+                    ):
+                        merged.append(f"{uth_words[idx_u]} {uth_words[idx_u + 1]}")
+                        idx_u += 2
+                    else:
+                        merged.append(uth_words[idx_u])
+                        idx_u += 1
+                uth_words = merged
             if len(uth_words) != len(glyph_words):
                 if len(uth_words) < len(glyph_words):
                     uth_words = uth_words + [""] * (len(glyph_words) - len(uth_words))

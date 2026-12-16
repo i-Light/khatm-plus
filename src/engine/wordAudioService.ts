@@ -312,7 +312,6 @@ class WordAudioService {
     if (!this.audioEl) {
       const el = new Audio();
       el.preload = "auto";
-      el.crossOrigin = "anonymous";
       this.audioEl = el;
     }
     return this.audioEl;
@@ -507,8 +506,22 @@ class WordAudioService {
 
       const playPromise = audio.play();
       if (playPromise !== undefined) {
-        playPromise.catch(() => {
+        playPromise.catch((err: unknown) => {
           if (this.playbackToken !== token) {
+            finish(false);
+            return;
+          }
+          const errName =
+            err && typeof err === "object" && "name" in err
+              ? String((err as { name?: unknown }).name)
+              : "";
+          if (errName === "NotAllowedError" || errName === "AbortError") {
+            this.updateState({
+              isPlaying: false,
+              isSequencePlaying: false,
+              playingWordKey: null,
+              audioError: null,
+            });
             finish(false);
             return;
           }

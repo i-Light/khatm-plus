@@ -13,6 +13,22 @@ import {
   wrapMushafPage,
 } from "../lib/prayers";
 import { build48HourAlarmPlan } from "../lib/notifications";
+import {
+  DEFAULT_TAFSIR_EDITIONS,
+  getQuranComWordAudioUrl,
+  type SurahInsightsData,
+  type SurahIntroEntry,
+  type WbwSurahData,
+} from "../data/studyRepository";
+import {
+  formatWordAudioKey,
+  formatWordCacheId,
+} from "../engine/wordAudioService";
+import {
+  AUTHENTIC_SPECIAL_REWARDS,
+  detectContextualRewards,
+  NIYYAH_INTENTIONS,
+} from "../data/niyyahRewardsData";
 
 describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
   it("computes strictly ordered Egyptian Survey prayer times for Imbaba (30.0763, 31.2089)", () => {
@@ -140,5 +156,185 @@ describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
     expect(digest).toBe(
       "46a9eb19dd20174dd7236364202f98d6f35027c6aba9e1c550d4ad69f34557af"
     );
+  });
+
+  it("certifies strictly authenticated Tafsir editions and 100% absence of unvetted/excluded books", () => {
+    const editionIds = DEFAULT_TAFSIR_EDITIONS.map((e) => e.id);
+    expect(editionIds).toEqual([
+      "ar-mukhtasar",
+      "ar-muyassar",
+      "ar-saadi",
+      "en-mukhtasar",
+      "en-saheeh",
+      "ar-ibn-kathir",
+      "ar-baghawi",
+      "ar-tabari",
+      "en-ibn-kathir",
+    ]);
+
+    const forbiddenPattern = /jalalayn|tazkirul|wahiduddin|maududi|tafhim|qutb/i;
+    for (const ed of DEFAULT_TAFSIR_EDITIONS) {
+      expect(forbiddenPattern.test(ed.id)).toBe(false);
+      expect(forbiddenPattern.test(ed.titleEn)).toBe(false);
+      expect(forbiddenPattern.test(ed.authorEn)).toBe(false);
+    }
+
+    const tafsirRoot = path.join(process.cwd(), "public/assets/study/tafsir");
+    const bundledDirs = fs
+      .readdirSync(tafsirRoot, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name)
+      .sort();
+    expect(bundledDirs).toEqual([
+      "ar-mukhtasar",
+      "ar-muyassar",
+      "ar-saadi",
+      "en-mukhtasar",
+      "en-saheeh",
+    ]);
+    for (const dir of bundledDirs) {
+      const files = fs
+        .readdirSync(path.join(tafsirRoot, dir))
+        .filter((f) => f.endsWith(".json"));
+      expect(files).toHaveLength(114);
+    }
+  });
+
+  it("verifies all 114 Surahs in surah-intros.json carry authenticated Maqasid, Munasabat, and Sister Surahs", () => {
+    const raw = fs.readFileSync(
+      path.join(process.cwd(), "public/assets/study/surah-intros.json"),
+      "utf-8"
+    );
+    expect(/maududi|tafhim|tazkirul|jalalayn/i.test(raw)).toBe(false);
+
+    const parsed = JSON.parse(raw) as { surahs: SurahIntroEntry[] };
+    expect(parsed.surahs).toHaveLength(114);
+    for (let sid = 1; sid <= 114; sid++) {
+      const s = parsed.surahs[sid - 1];
+      expect(s.surahId).toBe(sid);
+      expect((s.maqsadAr ?? "").length).toBeGreaterThan(20);
+      expect((s.maqsadEn ?? "").length).toBeGreaterThan(25);
+      expect(s.shortInfoAr.length).toBeGreaterThan(40);
+      expect(s.shortInfoEn.length).toBeGreaterThan(45);
+      expect((s.keyTakeawaysAr ?? []).length).toBeGreaterThanOrEqual(3);
+      expect((s.keyTakeawaysEn ?? []).length).toBeGreaterThanOrEqual(3);
+      expect((s.prevConnectionAr ?? "").length).toBeGreaterThan(20);
+      expect((s.nextConnectionEn ?? "").length).toBeGreaterThan(20);
+      expect((s.sisterSurahs ?? []).length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("verifies 6,236-ayah coverage across 3-Lens Tadabbur insights, Sahih Asbab al-Nuzul, WBW glosses, and root lexicon", () => {
+    const studyDir = path.join(process.cwd(), "public/assets/study");
+    const roots = JSON.parse(
+      fs.readFileSync(path.join(studyDir, "roots-lexicon.json"), "utf-8")
+    ) as Record<string, unknown>;
+    expect(Object.keys(roots).length).toBeGreaterThan(1600);
+
+    let totalInsightVerses = 0;
+    let sahihSababVerses = 0;
+    let totalWbwVerses = 0;
+    let totalWbwWords = 0;
+
+    for (let sid = 1; sid <= 114; sid++) {
+      const sPad = String(sid).padStart(3, "0");
+      const ins = JSON.parse(
+        fs.readFileSync(
+          path.join(studyDir, "insights", `s${sPad}.json`),
+          "utf-8"
+        )
+      ) as SurahInsightsData;
+      const wbw = JSON.parse(
+        fs.readFileSync(path.join(studyDir, "wbw", `s${sPad}.json`), "utf-8")
+      ) as WbwSurahData;
+
+      const insEntries = Object.values(ins.verses);
+      const wbwEntries = Object.values(wbw.verses);
+      expect(insEntries.length).toBe(wbwEntries.length);
+
+      if (sid === 1) {
+        expect(wbw.verses["1"].words).toHaveLength(4);
+        expect(wbw.verses["1"].words[0].u).toContain("بِسۡمِ");
+        expect(wbw.verses["1"].words[3].aud).toBe("wbw/001_001_004.mp3");
+      }
+
+      totalInsightVerses += insEntries.length;
+      totalWbwVerses += wbwEntries.length;
+      for (const wv of wbwEntries) {
+        totalWbwWords += wv.words.length;
+        for (const w of wv.words) {
+          expect(w.u.length).toBeGreaterThan(0);
+          // Must be standard Unicode Uthmani Arabic, never King Fahd PUA glyph codepoints
+          expect(/[\uFB50-\uFDFF\uE000-\uF8FF]/.test(w.u)).toBe(false);
+        }
+      }
+      for (const entry of insEntries) {
+        if (entry.prophetic.hasSabab) {
+          sahihSababVerses += 1;
+          expect(entry.prophetic.sourceAr).toContain("صحيح أسباب النزول");
+        }
+      }
+    }
+
+    expect(totalInsightVerses).toBe(6236);
+    expect(totalWbwVerses).toBe(6236);
+    expect(totalWbwWords).toBe(77429);
+    expect(sahihSababVerses).toBe(275);
+  });
+
+  it("formats official Quran.com single-word audio URLs and offline cache keys accurately", () => {
+    expect(getQuranComWordAudioUrl(1, 1, 1)).toBe(
+      "https://audio.qurancdn.com/wbw/001_001_001.mp3"
+    );
+    expect(getQuranComWordAudioUrl(2, 255, 9)).toBe(
+      "https://audio.qurancdn.com/wbw/002_255_009.mp3"
+    );
+    expect(formatWordCacheId(114, 6, 3)).toBe("114_006_003");
+    expect(formatWordAudioKey(114, 6, 3)).toBe("114:6:3");
+  });
+
+  it("detects contextual Sahih/Hasan Fada'il rewards accurately by Mushaf page, Surah, and Friday without weak hadiths", () => {
+    expect(NIYYAH_INTENTIONS).toHaveLength(8);
+    expect(AUTHENTIC_SPECIAL_REWARDS.length).toBe(12);
+
+    // Ensure zero weak surah-virtue claims (e.g., Ya-Sin heart of Quran or Waqi'ah poverty)
+    for (const r of AUTHENTIC_SPECIAL_REWARDS) {
+      expect(["Sahih", "Hasan Sahih"]).toContain(r.gradingEn);
+      expect(r.surahIds).not.toContain(36);
+      expect(r.surahIds).not.toContain(56);
+    }
+
+    // Page 42 (Ayat al-Kursi in Al-Baqarah)
+    const p42 = detectContextualRewards({
+      surahId: 2,
+      currentPage: 42,
+      activePages: [42],
+      isFriday: false,
+    });
+    const p42Ids = p42.matchedRewards.map((r) => r.id);
+    expect(p42Ids).toContain("al_zahrawan");
+    expect(p42Ids).toContain("ayat_al_kursi");
+    expect(p42Ids).not.toContain("baqarah_last_two");
+
+    // Page 49 (Last two verses of Al-Baqarah)
+    const p49 = detectContextualRewards({
+      surahId: 2,
+      currentPage: 49,
+      activePages: [49],
+      isFriday: false,
+    });
+    const p49Ids = p49.matchedRewards.map((r) => r.id);
+    expect(p49Ids).toContain("al_zahrawan");
+    expect(p49Ids).toContain("baqarah_last_two");
+    expect(p49Ids).not.toContain("ayat_al_kursi");
+
+    // Friday highlights Al-Kahf
+    const fri = detectContextualRewards({
+      surahId: 1,
+      currentPage: 1,
+      activePages: [1],
+      isFriday: true,
+    });
+    expect(fri.matchedRewards.map((r) => r.id)).toContain("al_kahf");
   });
 });

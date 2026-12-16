@@ -161,7 +161,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
         `[data-ayah="${initialVerse}"]`
       );
       if (card) {
-        card.scrollIntoView({ behavior: "smooth", block: "start" });
+        card.scrollIntoView({
+          behavior: initialVerse > 18 ? "auto" : "smooth",
+          block: "start",
+        });
       }
     }, 60);
     return () => window.clearTimeout(timer);

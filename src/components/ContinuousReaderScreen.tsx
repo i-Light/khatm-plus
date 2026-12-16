@@ -14,6 +14,7 @@ import type { TilawaWordPosition } from "../engine/tilawaWebEngine";
 import {
   BismillahOrnamentBanner,
   buildCenteredSurahLines,
+  type CenteredLineToken,
   type CenteredSurahLine,
   SurahOrnamentHeaderBanner,
   TajweedCenteredLineRow,
@@ -25,6 +26,23 @@ import {
   SlidersGearIcon,
   VoiceWaveIcon,
 } from "./AppIcons";
+import { studyRepo, type ReaderStudyMode } from "../data/studyRepository";
+import { hasRenewedNiyyahToday } from "../data/niyyahRewardsData";
+import { NiyyahRewardsModal, NiyyahSessionPill } from "./NiyyahRewardsModal";
+import { SurahIntroCard } from "./SurahIntroCard";
+import {
+  AyahStudyBottomSheet,
+  TadabburStudyView,
+  type TadabburWordTapPayload,
+} from "./TadabburStudyView";
+import {
+  WordInspectorSheet,
+  type SelectedWordTarget,
+} from "./WordInspectorSheet";
+import {
+  useWordAudioState,
+  wordAudioService,
+} from "../engine/wordAudioService";
 
 export interface ActiveWirdReaderSlot {
   label: string;
@@ -180,6 +198,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   onLogFreeWirdPages,
 }) => {
   const tilawaState = useTilawaState();
+  const wordAudioState = useWordAudioState();
   const isAr = strings.isArabic;
   const surah = useMemo(() => quranRepo.getSurah(surahId), [surahId]);
   const verses = useMemo(() => quranRepo.getVersesForSurah(surahId), [surahId]);
@@ -200,6 +219,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const contentWrapperRef = useRef<HTMLDivElement | null>(null);
+  const mushafHeaderRef = useRef<HTMLDivElement | null>(null);
+  const [measuredHeaderHeight, setMeasuredHeaderHeight] = useState<number>(0);
 
   // Split long Surahs into 5 progressive chunks so opening & resizing stay instant
   const totalChunks = verses.length > 35 ? 5 : 1;
@@ -232,6 +253,23 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     typeof window !== "undefined" ? window.innerHeight : 800
   );
   const [scrollTop, setScrollTop] = useState(0);
+
+  const [readerMode, setReaderMode] = useState<ReaderStudyMode>(() =>
+    studyRepo.getReaderStudyMode()
+  );
+  const [studyJumpVerse, setStudyJumpVerse] = useState<number>(initialVerse);
+  const [inspectedWord, setInspectedWord] = useState<SelectedWordTarget | null>(
+    null
+  );
+  const [showNiyyahModal, setShowNiyyahModal] = useState<boolean>(false);
+  const [niyyahRenewedInSession, setNiyyahRenewedInSession] = useState<boolean>(
+    () => hasRenewedNiyyahToday()
+  );
+  const lastAutoShownWirdRef = useRef<string>("");
+  const [returnOrigin, setReturnOrigin] = useState<{
+    surahId: number;
+    verseNumber: number;
+  } | null>(null);
 
   const [controlsVisible, setControlsVisible] = useState(true);
   const [showDisplayMenu, setShowDisplayMenu] = useState(false);
@@ -329,9 +367,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       );
     }
     setSelectedVerse(null);
+    setInspectedWord(null);
     setShowDisplayMenu(false);
     setAutoScrollActive(false);
     setCurrentReadingVerseNumber(initialVerse);
+    setStudyJumpVerse(initialVerse);
     setRequestedChunks(getChunkForVerse(initialVerse));
     pendingJumpVerseRef.current = null;
     initialScrollDoneRef.current = false;
@@ -368,7 +408,22 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     };
   }, [surahId, verses, requestedChunks, totalChunks]);
 
-  // Measure container width & height reactively
+  // Auto-open Niyyah reminder once per new Wird session when user enabled auto-remind
+  useEffect(() => {
+    const sessionKey = activeWirdSlot
+      ? `wird:${activeWirdSlot.label}:${activeWirdSlot.pages.join(",")}`
+      : "";
+    if (
+      sessionKey &&
+      lastAutoShownWirdRef.current !== sessionKey &&
+      studyRepo.getAutoShowNiyyahOnWird()
+    ) {
+      lastAutoShownWirdRef.current = sessionKey;
+      setShowNiyyahModal(true);
+    }
+  }, [activeWirdSlot]);
+
+  // Measure container width, height & dynamic Mushaf header height reactively
   useEffect(() => {
     const updateDims = () => {
       if (scrollContainerRef.current) {
@@ -379,17 +434,21 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       } else {
         setContainerWidth(Math.max(240, window.innerWidth - 24));
       }
+      if (mushafHeaderRef.current) {
+        setMeasuredHeaderHeight(mushafHeaderRef.current.offsetHeight);
+      }
     };
     updateDims();
     const ro = new ResizeObserver(updateDims);
     if (scrollContainerRef.current) ro.observe(scrollContainerRef.current);
     if (contentWrapperRef.current) ro.observe(contentWrapperRef.current);
+    if (mushafHeaderRef.current) ro.observe(mushafHeaderRef.current);
     window.addEventListener("resize", updateDims);
     return () => {
       ro.disconnect();
       window.removeEventListener("resize", updateDims);
     };
-  }, []);
+  }, [readerMode, surahId]);
 
   const readyChunks = readyState.surahId === surahId ? readyState.chunks : 0;
   const fontsReady = readyChunks > 0;
@@ -497,8 +556,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     initialAnchorPage,
   ]);
 
-  // Header height estimation for exact scroll offsets
-  const headerHeightPx = useMemo(() => {
+  // Header height estimation (uses exact ResizeObserver measurement when mounted)
+  const estimatedHeaderHeightPx = useMemo(() => {
     const maxFrameWidthPx = Math.min(490, containerWidth * 0.96);
     const targetWidthPx = Math.min(
       maxFrameWidthPx,
@@ -507,16 +566,20 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     const surahH = Math.ceil(
       (targetWidthPx / (8256 / 2500)) * (1026 / 2500) + 32
     );
+    const extraStudyCardsH = 210;
 
-    if (!hasBismillah) return surahH + 20;
+    if (!hasBismillah) return surahH + extraStudyCardsH + 20;
     const maxBisW = Math.min(
       Math.min(440, containerWidth * 0.88),
       Math.max(180, containerWidth - 12)
     );
     const effSize = maxBisW / 11.2056;
     const bisH = Math.ceil(effSize * ((3174 + 483) / 2500) + 36) + 38;
-    return surahH + bisH;
+    return surahH + extraStudyCardsH + bisH;
   }, [containerWidth, hasBismillah]);
+
+  const headerHeightPx =
+    measuredHeaderHeight > 40 ? measuredHeaderHeight : estimatedHeaderHeightPx;
 
   const scrollToLineIndex = useCallback(
     (lineIdx: number, behavior: ScrollBehavior = "auto", topFraction = 0.36) => {
@@ -563,6 +626,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     if (!initialScrollDoneRef.current) return;
 
     setCurrentReadingVerseNumber(initialVerse);
+    setStudyJumpVerse(initialVerse);
     const neededChunk = getChunkForVerse(initialVerse);
     if (neededChunk > readyChunks) {
       pendingJumpVerseRef.current = initialVerse;
@@ -1196,6 +1260,135 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     setSelectedVerse(v);
   }, []);
 
+  const jumpToVerseDirect = useCallback(
+    (targetSurahId: number, targetVerseNum: number) => {
+      setAutoScrollActive(false);
+      if (targetSurahId === surahId) {
+        setCurrentReadingVerseNumber(targetVerseNum);
+        setStudyJumpVerse(targetVerseNum);
+        if (readerMode === "mushaf") {
+          if (targetVerseNum <= 1) {
+            scrollToLineIndex(0, "smooth", 0.36);
+          } else {
+            const neededChunk = getChunkForVerse(targetVerseNum);
+            if (neededChunk > readyChunks) {
+              pendingJumpVerseRef.current = targetVerseNum;
+              setRequestedChunks((curr) => Math.max(curr, neededChunk));
+            } else {
+              const idx = centeredLines.findIndex((l) =>
+                l.tokens.some((t) => t.verse.verseNumber === targetVerseNum)
+              );
+              scrollToLineIndex(Math.max(0, idx), "smooth", 0.14);
+            }
+          }
+        }
+      } else {
+        onNavigateToSurah(targetSurahId, targetVerseNum);
+      }
+    },
+    [
+      surahId,
+      readerMode,
+      scrollToLineIndex,
+      getChunkForVerse,
+      readyChunks,
+      centeredLines,
+      onNavigateToSurah,
+    ]
+  );
+
+  const handleJumpWithReturn = useCallback(
+    (
+      targetSurahId: number,
+      targetAyah: number,
+      fromSurahId: number,
+      fromAyah: number
+    ) => {
+      if (targetSurahId !== fromSurahId || targetAyah !== fromAyah) {
+        setReturnOrigin((prev) =>
+          prev ?? { surahId: fromSurahId, verseNumber: fromAyah }
+        );
+      }
+      jumpToVerseDirect(targetSurahId, targetAyah);
+    },
+    [jumpToVerseDirect]
+  );
+
+  const handleWordTap = useCallback((payload: TadabburWordTapPayload) => {
+    setInspectedWord({
+      surahId: payload.surahId,
+      verseNumber: payload.verseNumber,
+      wordIndex: payload.wordIndex,
+      uthmaniText: payload.uthmaniText,
+    });
+    if (studyRepo.getWordTapAutoAudio()) {
+      void wordAudioService.playWord(
+        payload.surahId,
+        payload.verseNumber,
+        payload.wordIndex
+      );
+    }
+  }, []);
+
+  const handleCanvasWordTap = useCallback(
+    (token: CenteredLineToken) => {
+      handleWordTap({
+        surahId: token.verse.surahId,
+        verseNumber: token.verse.verseNumber,
+        wordIndex: token.wordIndex,
+        uthmaniText: token.text,
+      });
+    },
+    [handleWordTap]
+  );
+
+  const handleSwitchReaderMode = useCallback(
+    (nextMode: ReaderStudyMode) => {
+      if (nextMode === readerMode) return;
+      setAutoScrollActive(false);
+      setReaderMode(nextMode);
+      studyRepo.saveReaderStudyMode(nextMode);
+      setStudyJumpVerse(currentReadingVerseNumber);
+      if (nextMode === "mushaf") {
+        initialScrollDoneRef.current = false;
+        window.setTimeout(() => {
+          const neededChunk = getChunkForVerse(currentReadingVerseNumber);
+          if (neededChunk > readyChunks) {
+            pendingJumpVerseRef.current = currentReadingVerseNumber;
+            setRequestedChunks((curr) => Math.max(curr, neededChunk));
+          } else {
+            const idx = centeredLines.findIndex((l) =>
+              l.tokens.some(
+                (t) => t.verse.verseNumber === currentReadingVerseNumber
+              )
+            );
+            if (idx >= 0) {
+              scrollToLineIndex(
+                idx,
+                "auto",
+                currentReadingVerseNumber > 1 ? 0.14 : 0.36
+              );
+            }
+          }
+        }, 45);
+      }
+    },
+    [
+      readerMode,
+      currentReadingVerseNumber,
+      getChunkForVerse,
+      readyChunks,
+      centeredLines,
+      scrollToLineIndex,
+    ]
+  );
+
+  const activeInspectedWordKey =
+    wordAudioState.playingWordKey ??
+    (inspectedWord
+      ? `${inspectedWord.surahId}:${inspectedWord.verseNumber}:${inspectedWord.wordIndex}`
+      : null);
+
   const handleVoiceToggleClick = async () => {
     if (isVoiceSessionActive) {
       await tilawaEngine.stopListening();
@@ -1694,7 +1887,147 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         overflow: "hidden",
       }}
     >
-      {/* Main Virtualized Scroll Container */}
+      {/* Dual-Mode Body: Verse-by-Verse Tadabbur Study View OR King Fahd COLR Mushaf Canvas */}
+      {readerMode === "tadabbur" ? (
+        <TadabburStudyView
+          surahId={surahId}
+          verses={verses}
+          initialVerse={studyJumpVerse}
+          fontSizeSp={fontSizeSp}
+          isTajweedEnabled={isTajweedEnabled}
+          bookmarkedSet={bookmarkedSet}
+          activeVoiceWordKey={activeVoiceKey}
+          activeVoiceAyah={activeAyah}
+          playingWbwWordKey={activeInspectedWordKey}
+          strings={strings}
+          colors={colors}
+          activeWirdSlot={activeWirdSlot}
+          pagesReadToday={pagesReadToday}
+          dailyPagesGoal={dailyPagesGoal}
+          onLogFreeWirdPages={onLogFreeWirdPages}
+          onOpenPage={onOpenPage}
+          onToggleBookmark={(sid, vid) => {
+            onToggleBookmark(sid, vid);
+          }}
+          onWordTap={handleWordTap}
+          onJumpToConnectedVerse={handleJumpWithReturn}
+          onCurrentVerseChange={(vNum) => {
+            markUserActed();
+            setCurrentReadingVerseNumber(vNum);
+          }}
+          headerSlot={
+            <div>
+              <SurahOrnamentHeaderBanner
+                surah={surah}
+                availableWidthPx={Math.min(620, containerWidth)}
+                isDarkTheme={colors.isDark}
+                onTap={handleSingleTap}
+              />
+              <NiyyahSessionPill
+                surahId={surahId}
+                currentPage={currentPage}
+                activePages={activeWirdSlot?.pages ?? [currentPage]}
+                renewedInSession={niyyahRenewedInSession}
+                strings={strings}
+                colors={colors}
+                onOpen={() => setShowNiyyahModal(true)}
+              />
+              <SurahIntroCard
+                surahId={surahId}
+                strings={strings}
+                colors={colors}
+                onJumpToAyah={(ay) => jumpToVerseDirect(surahId, ay)}
+                onNavigateToSurah={(targetSid) =>
+                  handleJumpWithReturn(
+                    targetSid,
+                    1,
+                    surahId,
+                    currentReadingVerseNumber
+                  )
+                }
+              />
+              {hasBismillah && (
+                <div style={{ paddingTop: 6, paddingBottom: 12 }}>
+                  <BismillahOrnamentBanner
+                    surahId={surahId}
+                    availableWidthPx={Math.min(620, containerWidth)}
+                    isDarkTheme={colors.isDark}
+                    onTap={handleSingleTap}
+                  />
+                </div>
+              )}
+            </div>
+          }
+          footerSlot={
+            <div
+              dir="rtl"
+              style={{
+                width: "100%",
+                display: "flex",
+                gap: 12,
+                padding: "16px 4px 36px",
+              }}
+            >
+              <button
+                type="button"
+                disabled={surahId <= 1}
+                onClick={() => onNavigateToSurah(surahId - 1, 1)}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  borderRadius: 999,
+                  backgroundColor:
+                    surahId > 1 ? `${colors.accentEmerald}1f` : colors.cardSurface,
+                  border: `1.5px solid ${
+                    surahId > 1 ? `${colors.accentEmerald}73` : colors.cardBorder
+                  }`,
+                  color:
+                    surahId > 1 ? colors.accentEmerald : `${colors.textSubtle}66`,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  padding: "12px 10px",
+                }}
+              >
+                {strings.prevSurahButton(
+                  surahId > 1
+                    ? strings.surahTitlePrefix(
+                        strings.surahName(quranRepo.getSurah(surahId - 1))
+                      )
+                    : strings.surahStartLabel
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={surahId >= 114}
+                onClick={() => onNavigateToSurah(surahId + 1, 1)}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  borderRadius: 999,
+                  backgroundColor:
+                    surahId < 114 ? `${colors.accentEmerald}1f` : colors.cardSurface,
+                  border: `1.5px solid ${
+                    surahId < 114 ? `${colors.accentEmerald}73` : colors.cardBorder
+                  }`,
+                  color:
+                    surahId < 114 ? colors.accentEmerald : `${colors.textSubtle}66`,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  padding: "12px 10px",
+                }}
+              >
+                {strings.nextSurahButton(
+                  surahId < 114
+                    ? strings.surahTitlePrefix(
+                        strings.surahName(quranRepo.getSurah(surahId + 1))
+                      )
+                    : strings.surahEndLabel
+                )}
+              </button>
+            </div>
+          }
+        />
+      ) : (
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
@@ -1740,27 +2073,53 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             flexDirection: "column",
           }}
         >
-          {/* 0: Surah Ornamental Header */}
-          <SurahOrnamentHeaderBanner
-            surah={surah}
-            availableWidthPx={containerWidth}
-            isDarkTheme={colors.isDark}
-            onTap={handleSingleTap}
-          />
+          {/* Measured Mushaf Header: Surah Banner + Niyyah Pill + Surah Intro Card + Bismillah */}
+          <div ref={mushafHeaderRef}>
+            <SurahOrnamentHeaderBanner
+              surah={surah}
+              availableWidthPx={containerWidth}
+              isDarkTheme={colors.isDark}
+              onTap={handleSingleTap}
+            />
 
-          {/* 1: Bismillah Banner */}
-          {hasBismillah ? (
-            <div style={{ paddingTop: 18, paddingBottom: 20 }}>
-              <BismillahOrnamentBanner
-                surahId={surahId}
-                availableWidthPx={containerWidth}
-                isDarkTheme={colors.isDark}
-                onTap={handleSingleTap}
-              />
-            </div>
-          ) : (
-            <div style={{ height: 20 }} />
-          )}
+            <NiyyahSessionPill
+              surahId={surahId}
+              currentPage={currentPage}
+              activePages={activeWirdSlot?.pages ?? [currentPage]}
+              renewedInSession={niyyahRenewedInSession}
+              strings={strings}
+              colors={colors}
+              onOpen={() => setShowNiyyahModal(true)}
+            />
+
+            <SurahIntroCard
+              surahId={surahId}
+              strings={strings}
+              colors={colors}
+              onJumpToAyah={(ay) => jumpToVerseDirect(surahId, ay)}
+              onNavigateToSurah={(targetSid) =>
+                handleJumpWithReturn(
+                  targetSid,
+                  1,
+                  surahId,
+                  currentReadingVerseNumber
+                )
+              }
+            />
+
+            {hasBismillah ? (
+              <div style={{ paddingTop: 12, paddingBottom: 18 }}>
+                <BismillahOrnamentBanner
+                  surahId={surahId}
+                  availableWidthPx={containerWidth}
+                  isDarkTheme={colors.isDark}
+                  onTap={handleSingleTap}
+                />
+              </div>
+            ) : (
+              <div style={{ height: 14 }} />
+            )}
+          </div>
 
           {/* 2: Virtualized Quran Lines + Inline Mushaf Page-by-Page Dividers */}
           {!fontsReady ? (
@@ -1804,9 +2163,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                       isDarkTheme={colors.isDark}
                       isTajweedEnabled={isTajweedEnabled}
                       activeVoiceWordKey={activeVoiceKey}
+                      activeInspectedWordKey={activeInspectedWordKey}
                       mistakeWordKeys={mistakeWordMap}
                       voiceHighlightOpacity={voiceHighlightOpacity}
                       onSingleTapEmptyOrWord={handleSingleTap}
+                      onWordTap={handleCanvasWordTap}
                       onAyahNumberTap={handleAyahNumberTap}
                       onLongPressVerse={handleLongPressVerse}
                     />
@@ -1926,6 +2287,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Whisper-Thin Ambient Page & Goal Pill when bars auto-hide during reading */}
       {!controlsVisible && (
@@ -2128,15 +2490,108 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             </div>
           </button>
 
-          {/* Right Action Cluster: Aa Display Popover + Full Settings */}
+          {/* Right Action Cluster: Mushaf/Study Mode Switch + Niyyah + Aa + Settings */}
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 6,
+              gap: 5,
               flexShrink: 0,
             }}
           >
+            {/* 1-Tap Mushaf Flow <-> Tadabbur Study Toggle */}
+            <div
+              role="group"
+              aria-label={isAr ? "وضع القراءة والتدبر" : "Reading and Study Mode"}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                height: 36,
+                padding: 2,
+                borderRadius: 11,
+                backgroundColor: colors.pillBackground,
+                border: `1px solid ${colors.pillBorder}`,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => handleSwitchReaderMode("tadabbur")}
+                style={{
+                  height: 30,
+                  padding: "0 8px",
+                  borderRadius: 9,
+                  border: "none",
+                  backgroundColor:
+                    readerMode === "tadabbur"
+                      ? colors.accentEmerald
+                      : "transparent",
+                  color:
+                    readerMode === "tadabbur" ? "#FFFFFF" : colors.textSubtle,
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {isAr ? "تدبر" : "Study"}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchReaderMode("mushaf")}
+                style={{
+                  height: 30,
+                  padding: "0 8px",
+                  borderRadius: 9,
+                  border: "none",
+                  backgroundColor:
+                    readerMode === "mushaf"
+                      ? colors.accentEmerald
+                      : "transparent",
+                  color:
+                    readerMode === "mushaf" ? "#FFFFFF" : colors.textSubtle,
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {isAr ? "مصحف" : "Mushaf"}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              aria-label={isAr ? "تجديد النية وفضائل التلاوة" : "Renew Intentions & Rewards"}
+              title={isAr ? "تجديد النية وفضائل السور" : "Renew Intentions & Rewards"}
+              onClick={() => {
+                setShowDisplayMenu(false);
+                setShowNiyyahModal(true);
+              }}
+              style={{
+                width: 36,
+                height: 38,
+                borderRadius: 12,
+                backgroundColor: niyyahRenewedInSession
+                  ? `${colors.accentEmerald}22`
+                  : `${colors.accentGold}20`,
+                border: `1px solid ${
+                  niyyahRenewedInSession
+                    ? `${colors.accentEmerald}77`
+                    : `${colors.accentGold}77`
+                }`,
+                color: niyyahRenewedInSession
+                  ? colors.accentEmerald
+                  : colors.accentGold,
+                fontSize: 14,
+                fontWeight: 800,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              ✦
+            </button>
+
             <button
               type="button"
               aria-label="Reader display options"
@@ -2605,108 +3060,150 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         </div>
       )}
 
-      {/* Selected Specific Ayah Popover (when tapping an Ayah end medallion) */}
-      {selectedVerse && (
-        <div
-          dir={isAr ? "rtl" : "ltr"}
-          style={{
-            position: "fixed",
-            bottom: controlsVisible
-              ? "calc(126px + env(safe-area-inset-bottom, 0px))"
-              : "calc(20px + env(safe-area-inset-bottom, 0px))",
-            left: 12,
-            right: 12,
-            margin: "0 auto",
-            width: "fit-content",
-            maxWidth: "calc(100vw - 24px)",
-            zIndex: 46,
-            borderRadius: 22,
-            backgroundColor: colors.cardSurface,
-            border: `1.5px solid ${colors.accentEmerald}a6`,
-            padding: "8px 14px",
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 10,
-            boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
-            transition: "bottom 0.2s ease",
-          }}
-        >
-          <span
+      {/* Floating Return-to-Wird Pill after jumping to a Cross-Quran or Root-Connected Verse */}
+      {returnOrigin &&
+        (returnOrigin.surahId !== surahId ||
+          returnOrigin.verseNumber !== currentReadingVerseNumber) && (
+          <div
+            dir={isAr ? "rtl" : "ltr"}
             style={{
-              color: colors.textPrimary,
-              fontSize: 14,
-              fontWeight: 750,
-              whiteSpace: "nowrap",
-            }}
-          >
-            {strings.ayahModalTitle(
-              strings.surahName(surah),
-              selectedVerse.verseNumber
-            )}
-          </span>
-
-          {(() => {
-            const isSaved = bookmarkedSet.has(selectedVerse.verseNumber);
-            const bg = isSaved
-              ? colors.isDark
-                ? "#3F1D24"
-                : "#FEE2E2"
-              : colors.accentEmerald;
-            const fg = isSaved
-              ? colors.isDark
-                ? "#FCA5A5"
-                : "#DC2626"
-              : "#FFFFFF";
-            return (
-              <button
-                type="button"
-                onClick={() => {
-                  onToggleBookmark(
-                    selectedVerse.surahId,
-                    selectedVerse.verseNumber
-                  );
-                  setSelectedVerse(null);
-                }}
-                style={{
-                  borderRadius: 999,
-                  backgroundColor: bg,
-                  color: fg,
-                  fontSize: 13,
-                  fontWeight: 750,
-                  padding: "7px 15px",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {isSaved
-                  ? strings.removeBookmarkAction
-                  : strings.saveBookmarkAction}
-              </button>
-            );
-          })()}
-
-          <button
-            type="button"
-            onClick={() => setSelectedVerse(null)}
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: "50%",
-              backgroundColor: colors.pillBackground,
-              border: `1px solid ${colors.pillBorder}`,
-              color: colors.textPrimary,
-              fontSize: 13,
-              fontWeight: 700,
+              position: "fixed",
+              bottom: controlsVisible
+                ? "calc(112px + env(safe-area-inset-bottom, 0px))"
+                : "calc(18px + env(safe-area-inset-bottom, 0px))",
+              left: 12,
+              right: 12,
+              margin: "0 auto",
+              width: "fit-content",
+              maxWidth: "calc(100vw - 24px)",
+              zIndex: 47,
+              borderRadius: 999,
+              backgroundColor: colors.cardSurface,
+              border: `1.5px solid ${colors.accentGold}`,
+              padding: "6px 12px",
               display: "flex",
               alignItems: "center",
-              justifyContent: "center",
+              gap: 8,
+              boxShadow: "0 10px 28px rgba(0, 0, 0, 0.42)",
+              transition: "bottom 0.2s ease",
             }}
           >
-            ✕
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => {
+                const origin = returnOrigin;
+                setReturnOrigin(null);
+                jumpToVerseDirect(origin.surahId, origin.verseNumber);
+              }}
+              style={{
+                border: "none",
+                background: "transparent",
+                color: colors.accentGold,
+                fontSize: 12.5,
+                fontWeight: 800,
+                cursor: "pointer",
+                padding: "2px 4px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {(() => {
+                const originSurah = quranRepo.getSurah(returnOrigin.surahId);
+                return isAr
+                  ? `↩ العودة إلى ${strings.surahName(originSurah)} (${strings.formatNumber(returnOrigin.surahId)}:${strings.formatNumber(returnOrigin.verseNumber)})`
+                  : `↩ Return to ${strings.surahName(originSurah)} ${returnOrigin.surahId}:${returnOrigin.verseNumber}`;
+              })()}
+            </button>
+            <button
+              type="button"
+              onClick={() => setReturnOrigin(null)}
+              aria-label={isAr ? "إخفاء زر العودة" : "Dismiss return pill"}
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: "50%",
+                border: `1px solid ${colors.pillBorder}`,
+                backgroundColor: colors.pillBackground,
+                color: colors.textSubtle,
+                fontSize: 11,
+                cursor: "pointer",
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+      {/* Full Ayah Study Bottom Sheet (when tapping ۝ in Mushaf Mode) */}
+      <AyahStudyBottomSheet
+        verse={selectedVerse}
+        strings={strings}
+        colors={colors}
+        isBookmarked={
+          selectedVerse ? bookmarkedSet.has(selectedVerse.verseNumber) : false
+        }
+        playingWbwWordKey={activeInspectedWordKey}
+        onToggleBookmark={() => {
+          if (!selectedVerse) return;
+          onToggleBookmark(selectedVerse.surahId, selectedVerse.verseNumber);
+        }}
+        onClose={() => setSelectedVerse(null)}
+        onWordTap={handleWordTap}
+        onJumpToConnectedVerse={handleJumpWithReturn}
+      />
+
+      {/* Single-Word Meaning, Root Lexicography & Official Quran.com Voice Sheet */}
+      <WordInspectorSheet
+        target={inspectedWord}
+        activeWirdPages={activeWirdSlot?.pages}
+        currentPage={currentPage}
+        strings={strings}
+        colors={colors}
+        onClose={() => setInspectedWord(null)}
+        onSelectWord={(next) => setInspectedWord(next)}
+        onJumpToVerse={(targetSid, targetAy) =>
+          handleJumpWithReturn(
+            targetSid,
+            targetAy,
+            surahId,
+            inspectedWord?.verseNumber ?? currentReadingVerseNumber
+          )
+        }
+        onOpenAyahStudy={(sid, vid) => {
+          const found = quranRepo
+            .getVersesForSurah(sid)
+            .find((v) => v.verseNumber === vid);
+          if (found) {
+            setSelectedVerse(found);
+          }
+        }}
+      />
+
+      {/* Niyyah Renewal & Authenticated Fada'il Special Rewards Modal */}
+      <NiyyahRewardsModal
+        isOpen={showNiyyahModal}
+        surahId={surahId}
+        currentPage={currentPage}
+        activePages={activeWirdSlot?.pages ?? [currentPage]}
+        strings={strings}
+        colors={colors}
+        onClose={() => setShowNiyyahModal(false)}
+        onConfirmed={(count) => {
+          setNiyyahRenewedInSession(true);
+          onShowToast(
+            isAr
+              ? `تقبّل الله • تم استحضار ${strings.formatNumber(count)} نوايا للتلاوة والتدبر`
+              : `Intentions renewed (${count} active intentions)`
+          );
+        }}
+        onJumpToVerse={(targetSid, targetAy) =>
+          handleJumpWithReturn(
+            targetSid,
+            targetAy,
+            surahId,
+            currentReadingVerseNumber
+          )
+        }
+      />
 
       {/* PRIME BOTTOM THUMB DOCK: Dedicated exclusively to high-frequency reading actions */}
       <div
@@ -3125,25 +3622,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           onSelectSurahAndVerse={(targetSurahId, targetVerseNum) => {
             setShowQuickJumpModal(false);
             setControlsVisible(false);
-            if (targetSurahId === surahId) {
-              if (targetVerseNum <= 1) {
-                scrollToLineIndex(0, "smooth", 0.36);
-              } else {
-                const neededChunk = getChunkForVerse(targetVerseNum);
-                if (neededChunk > readyChunks) {
-                  pendingJumpVerseRef.current = targetVerseNum;
-                  setRequestedChunks((curr) => Math.max(curr, neededChunk));
-                } else {
-                  const idx = centeredLines.findIndex((l) =>
-                    l.tokens.some((t) => t.verse.verseNumber === targetVerseNum)
-                  );
-                  scrollToLineIndex(Math.max(0, idx), "smooth", 0.36);
-                }
-              }
-            } else {
-              setAutoScrollActive(false);
-              onNavigateToSurah(targetSurahId, targetVerseNum);
-            }
+            jumpToVerseDirect(targetSurahId, targetVerseNum);
           }}
         />
       )}

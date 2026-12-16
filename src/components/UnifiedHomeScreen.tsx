@@ -22,6 +22,8 @@ import {
   getCairoDateParts,
   type NextSlotCountdown,
 } from "../lib/prayers";
+import { hasRenewedNiyyahToday } from "../data/niyyahRewardsData";
+import { NiyyahRewardsModal, NiyyahSessionPill } from "./NiyyahRewardsModal";
 import {
   BellAlarmIcon,
   CalendarPlanIcon,
@@ -118,6 +120,10 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
   const [surahSubTab, setSurahSubTab] = useState<"all" | "bookmarks">("all");
   const [tableMode, setTableMode] = useState<"reading" | "adhan">("reading");
   const [dismissedCatchup, setDismissedCatchup] = useState(false);
+  const [showHomeNiyyahModal, setShowHomeNiyyahModal] = useState(false);
+  const [homeNiyyahRenewed, setHomeNiyyahRenewed] = useState<boolean>(() =>
+    hasRenewedNiyyahToday()
+  );
 
   const isAr = strings.isArabic;
 
@@ -694,6 +700,23 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
               >
                 <VoiceWaveIcon size={21} />
               </button>
+            </div>
+
+            {/* Optional Session Niyyah Renewal & Contextual Fada'il Pill on Wird Page */}
+            <div style={{ margin: "-4px -10px -6px" }}>
+              <NiyyahSessionPill
+                surahId={
+                  quranRepo.getFirstVerseForPage(
+                    countdown.pages[0] ?? state.cursorPage
+                  ).surahId
+                }
+                currentPage={countdown.pages[0] ?? state.cursorPage}
+                activePages={countdown.pages}
+                renewedInSession={homeNiyyahRenewed}
+                strings={strings}
+                colors={colors}
+                onOpen={() => setShowHomeNiyyahModal(true)}
+              />
             </div>
 
             {isDirectActive && (
@@ -2286,6 +2309,31 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
           )}
         </main>
       </div>
+
+      <NiyyahRewardsModal
+        isOpen={showHomeNiyyahModal}
+        surahId={
+          quranRepo.getFirstVerseForPage(
+            countdown.pages[0] ?? state.cursorPage
+          ).surahId
+        }
+        currentPage={countdown.pages[0] ?? state.cursorPage}
+        activePages={countdown.pages}
+        strings={strings}
+        colors={colors}
+        onClose={() => setShowHomeNiyyahModal(false)}
+        onConfirmed={(count) => {
+          setHomeNiyyahRenewed(true);
+          onShowToast(
+            isAr
+              ? `تقبّل الله • تم استحضار ${strings.formatNumber(count)} نوايا للتلاوة والتدبر`
+              : `Intentions renewed (${count} active intentions)`
+          );
+        }}
+        onJumpToVerse={(targetSid, targetAy) =>
+          onOpenSurah(targetSid, targetAy)
+        }
+      />
     </div>
   );
 };
