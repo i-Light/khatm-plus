@@ -94,6 +94,7 @@ class QuranRepository {
   surahs: SurahInfo[] = [];
   private surahMap = new Map<number, SurahInfo>();
   private versesBySurah = new Map<number, VerseData[]>();
+  private versesByPage = new Map<number, VerseData[]>();
   allVerses: VerseData[] = [];
 
   // fontId (1..604 = page fonts, 605 = bismillah, 606 = chapter_headers) -> Map<baseCodepoint, Int32Array of packed (layerCp << 8) | colorId>
@@ -179,20 +180,30 @@ class QuranRepository {
     return promise;
   }
 
-  async ensureFontsForVerses(verses: VerseData[]): Promise<void> {
-    const pages = new Set<number>();
-    for (const v of verses) {
-      if (!this.loadedFonts.has(v.page)) {
-        pages.add(v.page);
-      }
-    }
-    const pageList = Array.from(pages);
-    if (pageList.length === 0) return;
+  async ensureFontsForPages(pages: number[]): Promise<void> {
+    const missing = Array.from(
+      new Set(
+        pages
+          .map((p) => ((((p - 1) % 604) + 604) % 604) + 1)
+          .filter((p) => !this.loadedFonts.has(p))
+      )
+    );
+    if (missing.length === 0) return;
     const batchSize = 8;
-    for (let i = 0; i < pageList.length; i += batchSize) {
-      const batch = pageList.slice(i, i + batchSize);
+    for (let i = 0; i < missing.length; i += batchSize) {
+      const batch = missing.slice(i, i + batchSize);
       await Promise.all(batch.map((p) => this.ensureFontLoaded(p)));
     }
+  }
+
+  async ensureFontsForVerses(verses: VerseData[]): Promise<void> {
+    const pages: number[] = [];
+    for (const v of verses) {
+      if (!this.loadedFonts.has(v.page)) {
+        pages.push(v.page);
+      }
+    }
+    return this.ensureFontsForPages(pages);
   }
 
   async ensureFontsForSurah(surahId: number): Promise<void> {
@@ -233,9 +244,13 @@ class QuranRepository {
 
   private parseVerses(text: string): void {
     this.versesBySurah.clear();
+    this.versesByPage.clear();
     this.allVerses = [];
     for (let i = 1; i <= 114; i++) {
       this.versesBySurah.set(i, []);
+    }
+    for (let p = 1; p <= 604; p++) {
+      this.versesByPage.set(p, []);
     }
     const lines = text.split(/\r?\n/);
     for (const line of lines) {
@@ -263,6 +278,7 @@ class QuranRepository {
         verseKey: `${surahId}:${verseNumber}`,
       };
       this.versesBySurah.get(surahId)?.push(verse);
+      this.versesByPage.get(page)?.push(verse);
       this.allVerses.push(verse);
     }
   }
@@ -305,6 +321,22 @@ class QuranRepository {
 
   getVersesForSurah(surahId: number): VerseData[] {
     return this.versesBySurah.get(surahId) ?? [];
+  }
+
+  getVersesForPage(page: number): VerseData[] {
+    const p = ((((page - 1) % 604) + 604) % 604) + 1;
+    return this.versesByPage.get(p) ?? [];
+  }
+
+  getVersesForPages(pages: number[]): VerseData[] {
+    const out: VerseData[] = [];
+    for (const rawPage of pages) {
+      const pVerses = this.getVersesForPage(rawPage);
+      for (const v of pVerses) {
+        out.push(v);
+      }
+    }
+    return out;
   }
 
   getColrLayers(fontId: number, baseCodepoint: number): Int32Array | null {

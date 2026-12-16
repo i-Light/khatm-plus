@@ -9,6 +9,11 @@ import {
 } from "../data/studyRepository";
 import { SwipeableTafsirCarousel } from "./SwipeableTafsirCarousel";
 import { AyahThreeLensPanel } from "./AyahThreeLensPanel";
+import { SurahIntroCard } from "./SurahIntroCard";
+import {
+  BismillahOrnamentBanner,
+  SurahOrnamentHeaderBanner,
+} from "./TajweedCanvasRenderer";
 
 export interface TadabburWordTapPayload {
   surahId: number;
@@ -21,10 +26,16 @@ export interface TadabburStudyViewProps {
   surahId: number;
   verses: VerseData[];
   initialVerse: number;
+  isWirdStream?: boolean;
+  renderInlineSurahHeaders?: boolean;
+  externalScrollRef?: React.RefObject<HTMLDivElement | null>;
+  containerWidth?: number;
   fontSizeSp: number;
   isTajweedEnabled: boolean;
   bookmarkedSet: Set<number>;
+  bookmarkedKeySet?: Set<string>;
   activeVoiceWordKey: string | null;
+  activeVoiceSurah?: number | null;
   activeVoiceAyah: number | null;
   playingWbwWordKey?: string | null;
   strings: AppStrings;
@@ -35,6 +46,7 @@ export interface TadabburStudyViewProps {
     done: boolean;
     onToggleDone: () => void;
   } | null;
+  effectiveWirdPages?: number[];
   pagesReadToday: number;
   dailyPagesGoal: number;
   onLogFreeWirdPages: () => void;
@@ -47,7 +59,7 @@ export interface TadabburStudyViewProps {
     fromSurahId: number,
     fromAyah: number
   ) => void;
-  onCurrentVerseChange?: (verseNumber: number) => void;
+  onCurrentVerseChange?: (verseNumber: number, verseSurahId?: number) => void;
   onBackgroundTap?: () => void;
   headerSlot?: React.ReactNode;
   footerSlot?: React.ReactNode;
@@ -60,18 +72,23 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
   surahId,
   verses,
   initialVerse,
+  isWirdStream = false,
+  renderInlineSurahHeaders = false,
+  externalScrollRef,
+  containerWidth = 600,
   fontSizeSp,
   bookmarkedSet,
+  bookmarkedKeySet,
   activeVoiceWordKey,
+  activeVoiceSurah = null,
   activeVoiceAyah,
   playingWbwWordKey = null,
   strings,
   colors,
   activeWirdSlot,
+  effectiveWirdPages,
   pagesReadToday,
   dailyPagesGoal,
-  onLogFreeWirdPages,
-  onOpenPage,
   onToggleBookmark,
   onWordTap,
   onJumpToConnectedVerse,
@@ -80,11 +97,23 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
   footerSlot,
 }) => {
   const isAr = strings.isArabic;
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const internalRef = useRef<HTMLDivElement | null>(null);
+  const setScrollNode = useCallback(
+    (node: HTMLDivElement | null) => {
+      internalRef.current = node;
+      if (externalScrollRef) {
+        (
+          externalScrollRef as React.MutableRefObject<HTMLDivElement | null>
+        ).current = node;
+      }
+    },
+    [externalScrollRef]
+  );
 
-  const [wbwSurah, setWbwSurah] = useState<WbwSurahData | null>(null);
-  const [insightsSurah, setInsightsSurah] =
-    useState<SurahInsightsData | null>(null);
+  const [wbwMap, setWbwMap] = useState<Record<number, WbwSurahData>>({});
+  const [insightsMap, setInsightsMap] = useState<
+    Record<number, SurahInsightsData>
+  >({});
 
   const [activeEditionId, setActiveEditionId] = useState<string>(() =>
     studyRepo.getPreferredTafsirEdition(strings.isArabic)
@@ -109,56 +138,89 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
     }
   });
 
+  const initialTargetKey = `${surahId}:${initialVerse}`;
   const [expandedTafsirMap, setExpandedTafsirMap] = useState<
-    Record<number, boolean>
-  >(() => ({ [initialVerse]: true }));
+    Record<string, boolean>
+  >(() => ({ [initialTargetKey]: true }));
   const [expandedLensMap, setExpandedLensMap] = useState<
-    Record<number, boolean>
+    Record<string, boolean>
   >({});
 
   const [visibleLimit, setVisibleLimit] = useState<number>(() =>
-    Math.min(verses.length, Math.max(24, initialVerse + 16))
+    isWirdStream
+      ? verses.length
+      : Math.min(verses.length, Math.max(24, initialVerse + 16))
   );
 
   useEffect(() => {
-    setVisibleLimit(Math.min(verses.length, Math.max(24, initialVerse + 16)));
-    setExpandedTafsirMap((prev) => ({ ...prev, [initialVerse]: true }));
-  }, [surahId, initialVerse, verses.length]);
+    if (isWirdStream) {
+      setVisibleLimit(verses.length);
+    } else {
+      setVisibleLimit(Math.min(verses.length, Math.max(24, initialVerse + 16)));
+    }
+    setExpandedTafsirMap((prev) => ({
+      ...prev,
+      [`${surahId}:${initialVerse}`]: true,
+    }));
+  }, [surahId, initialVerse, verses.length, isWirdStream]);
+
+  const distinctSurahIds = useMemo(() => {
+    const s = new Set<number>();
+    s.add(surahId);
+    for (const v of verses) s.add(v.surahId);
+    return Array.from(s);
+  }, [surahId, verses]);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      studyRepo.loadSurahWbw(surahId),
-      studyRepo.loadSurahInsights(surahId),
-    ]).then(([wbw, ins]) => {
+    Promise.all(
+      distinctSurahIds.map(async (sid) => {
+        const [wbw, ins] = await Promise.all([
+          studyRepo.loadSurahWbw(sid),
+          studyRepo.loadSurahInsights(sid),
+        ]);
+        return { sid, wbw, ins };
+      })
+    ).then((entries) => {
       if (cancelled) return;
-      setWbwSurah(wbw);
-      setInsightsSurah(ins);
+      const nextWbw: Record<number, WbwSurahData> = {};
+      const nextIns: Record<number, SurahInsightsData> = {};
+      for (const e of entries) {
+        if (e.wbw) nextWbw[e.sid] = e.wbw;
+        if (e.ins) nextIns[e.sid] = e.ins;
+      }
+      setWbwMap((prev) => ({ ...prev, ...nextWbw }));
+      setInsightsMap((prev) => ({ ...prev, ...nextIns }));
     });
     return () => {
       cancelled = true;
     };
-  }, [surahId]);
+  }, [distinctSurahIds]);
 
-  // Smooth scroll to initialVerse whenever surahId or initialVerse changes
+  // Smooth scroll to initialVerse whenever target changes
   const lastScrolledTargetRef = useRef<string>("");
   useEffect(() => {
     const targetKey = `${surahId}:${initialVerse}`;
     if (lastScrolledTargetRef.current === targetKey) return;
     lastScrolledTargetRef.current = targetKey;
 
-    if (initialVerse <= 1) {
-      if (containerRef.current) {
-        containerRef.current.scrollTop = 0;
+    const firstV = verses[0];
+    if (
+      firstV &&
+      firstV.surahId === surahId &&
+      firstV.verseNumber === initialVerse
+    ) {
+      if (internalRef.current) {
+        internalRef.current.scrollTop = 0;
       }
       return;
     }
 
     const timer = window.setTimeout(() => {
-      const root = containerRef.current;
+      const root = internalRef.current;
       if (!root) return;
       const card = root.querySelector<HTMLElement>(
-        `[data-ayah="${initialVerse}"]`
+        `[data-verse-key="${surahId}:${initialVerse}"]`
       );
       if (card) {
         card.scrollIntoView({
@@ -168,7 +230,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
       }
     }, 60);
     return () => window.clearTimeout(timer);
-  }, [surahId, initialVerse]);
+  }, [surahId, initialVerse, verses]);
 
   const handleSelectEdition = useCallback(
     (editionId: string) => {
@@ -210,21 +272,16 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
     });
   };
 
-  const initialAnchorPage = useMemo(() => {
-    const found =
-      verses.find((v) => v.verseNumber === initialVerse) ?? verses[0];
-    return found?.page ?? 1;
-  }, [verses, initialVerse]);
-
   const renderedVerses = useMemo(
-    () => verses.slice(0, visibleLimit),
-    [verses, visibleLimit]
+    () => (isWirdStream ? verses : verses.slice(0, visibleLimit)),
+    [isWirdStream, verses, visibleLimit]
   );
 
   const handleScroll = useCallback(
     (e: React.UIEvent<HTMLDivElement>) => {
       const el = e.currentTarget;
       if (
+        !isWirdStream &&
         visibleLimit < verses.length &&
         el.scrollTop + el.clientHeight >= el.scrollHeight - 750
       ) {
@@ -232,22 +289,32 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
       }
 
       if (onCurrentVerseChange) {
-        const cards = el.querySelectorAll<HTMLElement>("[data-ayah]");
-        const probeY = el.getBoundingClientRect().top + 130;
+        const cards = el.querySelectorAll<HTMLElement>("[data-verse-key]");
+        const probeY = el.getBoundingClientRect().top + 96;
         let currentAyah = initialVerse;
+        let currentSid = surahId;
         for (let i = 0; i < cards.length; i++) {
           const rect = cards[i].getBoundingClientRect();
           const num = Number(cards[i].dataset.ayah);
+          const sid = Number(cards[i].dataset.surah);
           if (rect.top <= probeY && Number.isInteger(num)) {
             currentAyah = num;
+            if (Number.isInteger(sid) && sid > 0) currentSid = sid;
           } else if (rect.top > probeY) {
             break;
           }
         }
-        onCurrentVerseChange(currentAyah);
+        onCurrentVerseChange(currentAyah, currentSid);
       }
     },
-    [visibleLimit, verses.length, onCurrentVerseChange, initialVerse]
+    [
+      isWirdStream,
+      visibleLimit,
+      verses.length,
+      onCurrentVerseChange,
+      initialVerse,
+      surahId,
+    ]
   );
 
   const activeEditionMeta = useMemo(
@@ -257,17 +324,21 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
     [activeEditionId]
   );
 
-  const arabicFontSizePx = Math.max(22, Math.min(40, Math.round(fontSizeSp * 1.05)));
+  const arabicFontSizePx = Math.max(
+    22,
+    Math.min(40, Math.round(fontSizeSp * 1.05))
+  );
+  const wirdPages = effectiveWirdPages ?? activeWirdSlot?.pages ?? [];
 
   return (
     <div
-      ref={containerRef}
+      ref={setScrollNode}
       onScroll={handleScroll}
       style={{
         height: "100%",
         overflowY: "auto",
         overflowX: "hidden",
-        padding: "76px 12px 120px",
+        padding: "10px 12px 24px",
         WebkitOverflowScrolling: "touch",
       }}
     >
@@ -360,13 +431,28 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
           </span>
         </div>
 
-        {/* Ayah Study Cards + Inline Mushaf Page-by-Page Dividers */}
+        {/* Ayah Study Cards + Inline Surah Headers + Quiet Intermediate Page Markers */}
         {renderedVerses.map((v, idx) => {
+          const vSid = v.surahId;
+          const vSurah = quranRepo.getSurah(vSid);
+          const wbwSurah = wbwMap[vSid] ?? null;
+          const insightsSurah = insightsMap[vSid] ?? null;
           const verseWbw = wbwSurah?.verses[String(v.verseNumber)] ?? null;
           const insight =
             insightsSurah?.verses[String(v.verseNumber)] ?? null;
-          const isBookmarked = bookmarkedSet.has(v.verseNumber);
-          const isVoiceActiveAyah = activeVoiceAyah === v.verseNumber;
+          const isBookmarked = bookmarkedKeySet
+            ? bookmarkedKeySet.has(v.verseKey)
+            : vSid === surahId && bookmarkedSet.has(v.verseNumber);
+          const isVoiceActiveAyah =
+            activeVoiceAyah === v.verseNumber &&
+            (activeVoiceSurah === null || activeVoiceSurah === vSid);
+
+          const isNewSurahBlock =
+            renderInlineSurahHeaders &&
+            (idx === 0 || vSid !== renderedVerses[idx - 1].surahId);
+          const showSurahStartHeader = isNewSurahBlock && v.verseNumber === 1;
+          const showSurahContinuationLabel =
+            isNewSurahBlock && v.verseNumber > 1;
 
           const uthmaniWords =
             verseWbw && verseWbw.words.length > 0
@@ -389,27 +475,81 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
           const nextVerseInFullList = verses[idx + 1];
           const isEndOfMushafPage =
             !nextVerseInFullList || nextVerseInFullList.page !== v.page;
+          const isVeryLastVerseInStream = idx === verses.length - 1;
 
-          const wirdPages = activeWirdSlot?.pages ?? [];
           const wirdStepIdx = wirdPages.indexOf(v.page);
           const stepInWird = wirdStepIdx >= 0 ? wirdStepIdx + 1 : null;
-          const totalWirdPages = wirdPages.length > 0 ? wirdPages.length : 4;
-          const sessionPageCount = Math.max(1, v.page - initialAnchorPage + 1);
-          const isGoalReached =
-            stepInWird !== null
-              ? stepInWird === totalWirdPages
-              : sessionPageCount % 4 === 0;
-          const nextCrossSurahPage =
-            !nextVerseInFullList &&
-            stepInWird !== null &&
-            stepInWird < totalWirdPages
-              ? wirdPages[wirdStepIdx + 1] ?? null
-              : null;
+          const totalWirdPages = wirdPages.length;
 
           return (
-            <React.Fragment key={v.verseKey}>
+            <React.Fragment key={`${v.verseKey}_p${v.page}_${idx}`}>
+              {showSurahStartHeader && (
+                <div style={{ margin: idx === 0 ? "0 0 10px" : "20px 0 10px" }}>
+                  <SurahOrnamentHeaderBanner
+                    surah={vSurah}
+                    availableWidthPx={Math.min(620, containerWidth)}
+                    isDarkTheme={colors.isDark}
+                    onTap={() => {}}
+                  />
+                  <SurahIntroCard
+                    surahId={vSid}
+                    strings={strings}
+                    colors={colors}
+                    onJumpToAyah={(ay) =>
+                      onJumpToConnectedVerse(vSid, ay, vSid, v.verseNumber)
+                    }
+                    onNavigateToSurah={(targetSid) =>
+                      onJumpToConnectedVerse(targetSid, 1, vSid, v.verseNumber)
+                    }
+                  />
+                  {vSid !== 1 && vSid !== 9 && (
+                    <div style={{ paddingTop: 4, paddingBottom: 10 }}>
+                      <BismillahOrnamentBanner
+                        surahId={vSid}
+                        availableWidthPx={Math.min(620, containerWidth)}
+                        isDarkTheme={colors.isDark}
+                        onTap={() => {}}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {showSurahContinuationLabel && (
+                <div
+                  dir={isAr ? "rtl" : "ltr"}
+                  style={{
+                    margin: "4px 0 10px",
+                    padding: "7px 12px",
+                    borderRadius: 12,
+                    backgroundColor: colors.cardSurface,
+                    border: `1px solid ${colors.cardBorder}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    fontSize: 12.2,
+                    fontWeight: 800,
+                    color: colors.accentGold,
+                  }}
+                >
+                  <span>
+                    {strings.surahName(vSurah)} •{" "}
+                    {isAr
+                      ? `من الآية ${strings.formatNumber(v.verseNumber)}`
+                      : `From Ayah ${v.verseNumber}`}
+                  </span>
+                  <span style={{ color: colors.textSubtle, fontWeight: 650 }}>
+                    {isAr
+                      ? `ص ${strings.formatNumber(v.page)}`
+                      : `Page ${v.page}`}
+                  </span>
+                </div>
+              )}
+
               <article
                 data-ayah={v.verseNumber}
+                data-surah={vSid}
+                data-verse-key={v.verseKey}
                 style={{
                   marginBottom: 14,
                   padding: "13px 14px",
@@ -456,7 +596,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                         fontWeight: 800,
                       }}
                     >
-                      {strings.formatNumber(surahId)}:
+                      {distinctSurahIds.length > 1
+                        ? `${strings.surahName(vSurah)} `
+                        : ""}
+                      {strings.formatNumber(vSid)}:
                       {strings.formatNumber(v.verseNumber)}
                     </span>
 
@@ -498,7 +641,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => onToggleBookmark(surahId, v.verseNumber)}
+                    onClick={() => onToggleBookmark(vSid, v.verseNumber)}
                     aria-label={isAr ? "حفظ العلامة" : "Toggle Bookmark"}
                     style={{
                       padding: "4px 9px",
@@ -522,8 +665,8 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                         ? "★ محفوظة"
                         : "★ Saved"
                       : isAr
-                      ? "☆ علامة"
-                      : "☆ Save"}
+                        ? "☆ علامة"
+                        : "☆ Save"}
                   </button>
                 </div>
 
@@ -540,7 +683,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                   }}
                 >
                   {uthmaniWords.map((w) => {
-                    const wKey = `${surahId}:${v.verseNumber}:${w.index}`;
+                    const wKey = `${vSid}:${v.verseNumber}:${w.index}`;
                     const isTilawaWord = activeVoiceWordKey === wKey;
                     const isWbwPlaying = playingWbwWordKey === wKey;
                     const gloss = isAr ? w.arGloss || w.enGloss : w.enGloss;
@@ -551,7 +694,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                         type="button"
                         onClick={() =>
                           onWordTap({
-                            surahId,
+                            surahId: vSid,
                             verseNumber: v.verseNumber,
                             wordIndex: w.index,
                             uthmaniText: w.text,
@@ -561,26 +704,24 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                           display: "inline-flex",
                           flexDirection: "column",
                           alignItems: "center",
-                          padding: showInlineGlosses
-                            ? "5px 8px"
-                            : "2px 5px",
+                          padding: showInlineGlosses ? "5px 8px" : "2px 5px",
                           borderRadius: 10,
                           border: isWbwPlaying
                             ? `1.5px solid ${colors.accentGold}`
                             : isTilawaWord
-                            ? `1.5px solid ${colors.accentEmerald}`
-                            : showInlineGlosses
-                            ? `1px solid ${colors.cardBorder}`
-                            : "1.5px solid transparent",
+                              ? `1.5px solid ${colors.accentEmerald}`
+                              : showInlineGlosses
+                                ? `1px solid ${colors.cardBorder}`
+                                : "1.5px solid transparent",
                           background: isWbwPlaying
                             ? `${colors.accentGold}26`
                             : isTilawaWord
-                            ? `${colors.accentEmerald}24`
-                            : showInlineGlosses
-                            ? colors.isDark
-                              ? "rgba(255, 255, 255, 0.025)"
-                              : "rgba(0, 0, 0, 0.018)"
-                            : "transparent",
+                              ? `${colors.accentEmerald}24`
+                              : showInlineGlosses
+                                ? colors.isDark
+                                  ? "rgba(255, 255, 255, 0.025)"
+                                  : "rgba(0, 0, 0, 0.018)"
+                                : "transparent",
                           cursor: "pointer",
                           transition: "background 130ms ease",
                         }}
@@ -660,13 +801,13 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
 
                 {/* 1. Single-Press Expandable & Swipeable Multi-Tafsir Carousel */}
                 <SwipeableTafsirCarousel
-                  surahId={surahId}
+                  surahId={vSid}
                   verseNumber={v.verseNumber}
-                  isExpanded={Boolean(expandedTafsirMap[v.verseNumber])}
+                  isExpanded={Boolean(expandedTafsirMap[v.verseKey])}
                   onToggleExpand={() =>
                     setExpandedTafsirMap((prev) => ({
                       ...prev,
-                      [v.verseNumber]: !prev[v.verseNumber],
+                      [v.verseKey]: !prev[v.verseKey],
                     }))
                   }
                   activeEditionId={activeEditionId}
@@ -679,14 +820,14 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
 
                 {/* 2. Single-Press Expandable 3-Lens Tadabbur & Connections Panel */}
                 <AyahThreeLensPanel
-                  surahId={surahId}
+                  surahId={vSid}
                   verseNumber={v.verseNumber}
                   insight={insight}
-                  isExpanded={Boolean(expandedLensMap[v.verseNumber])}
+                  isExpanded={Boolean(expandedLensMap[v.verseKey])}
                   onToggleExpand={() =>
                     setExpandedLensMap((prev) => ({
                       ...prev,
-                      [v.verseNumber]: !prev[v.verseNumber],
+                      [v.verseKey]: !prev[v.verseKey],
                     }))
                   }
                   strings={strings}
@@ -695,171 +836,54 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                 />
               </article>
 
-              {/* Inline Mushaf Page-by-Page & 4th-Page Wird Goal Divider */}
-              {isEndOfMushafPage && (
+              {/* Quiet Single-Line Mushaf Page Marker (Zero mid-Wird popups or buttons!) */}
+              {isEndOfMushafPage && !(isWirdStream && isVeryLastVerseInStream) && (
                 <div
                   dir={isAr ? "rtl" : "ltr"}
                   style={{
-                    margin: "12px 0 18px",
-                    padding: isGoalReached ? "14px 16px" : "10px 14px",
-                    borderRadius: 15,
-                    border: `1.5px solid ${
-                      isGoalReached ? colors.accentGold : colors.cardBorder
-                    }`,
-                    background: isGoalReached
-                      ? colors.isDark
-                        ? "linear-gradient(135deg, rgba(16,185,129,0.16), rgba(217,164,65,0.14))"
-                        : "linear-gradient(135deg, rgba(16,185,129,0.1), rgba(217,164,65,0.1))"
-                      : colors.cardSurface,
+                    margin: "8px 0 14px",
+                    padding: "7px 13px",
+                    borderRadius: 999,
+                    border: `1px solid ${colors.cardBorder}`,
+                    background: colors.cardSurface,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    fontSize: 11.4,
+                    color: colors.textSubtle,
                   }}
                 >
-                  <div
+                  <span style={{ fontWeight: 750, color: colors.textPrimary }}>
+                    {isAr
+                      ? `صفحة ${strings.formatNumber(v.page)} من ٦٠٤ • الجزء ${strings.formatNumber(v.juz)}`
+                      : `Page ${v.page} of 604 • Juz ${v.juz}`}
+                  </span>
+
+                  <span
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      flexWrap: "wrap",
+                      fontWeight: 750,
+                      color:
+                        stepInWird !== null
+                          ? colors.accentEmerald
+                          : colors.textSubtle,
                     }}
                   >
-                    <span
-                      style={{
-                        fontSize: 12.2,
-                        fontWeight: 800,
-                        color: isGoalReached
-                          ? colors.accentGold
-                          : colors.textPrimary,
-                      }}
-                    >
-                      {isAr
-                        ? `نهاية صفحة ${strings.formatNumber(v.page)} من ٦٠٤ • الجزء ${strings.formatNumber(v.juz)} • الحزب ${strings.formatNumber(v.hizb)}`
-                        : `End of Page ${v.page} of 604 • Juz ${v.juz} • Hizb ${v.hizb}`}
-                    </span>
-
-                    <span
-                      style={{
-                        padding: "2px 9px",
-                        borderRadius: 999,
-                        fontSize: 11.2,
-                        fontWeight: 700,
-                        background: colors.pillBackground,
-                        border: `1px solid ${colors.pillBorder}`,
-                        color: colors.accentEmerald,
-                      }}
-                    >
-                      {stepInWird !== null
-                        ? isAr
-                          ? `${strings.formatNumber(stepInWird)} من ${strings.formatNumber(totalWirdPages)} صفحات الورد`
-                          : `${stepInWird} of ${totalWirdPages} Wird pages`
-                        : isAr
-                        ? `اليوم: ${strings.formatNumber(pagesReadToday)}/${strings.formatNumber(dailyPagesGoal)} ص`
-                        : `Today: ${pagesReadToday}/${dailyPagesGoal} pages`}
-                    </span>
-                  </div>
-
-                  {isGoalReached && (
-                    <div
-                      style={{
-                        marginTop: 10,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 10,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: 12.6,
-                          fontWeight: 800,
-                          color: colors.textPrimary,
-                        }}
-                      >
-                        {isAr
-                          ? "★ أتممت نصاب الورد (٤ صفحات مباركة)!"
-                          : "★ Wird Goal Reached • 4 / 4 Pages Read!"}
-                      </span>
-
-                      {activeWirdSlot ? (
-                        <button
-                          type="button"
-                          onClick={activeWirdSlot.onToggleDone}
-                          style={{
-                            padding: "6px 14px",
-                            borderRadius: 999,
-                            border: "none",
-                            background: activeWirdSlot.done
-                              ? colors.pillBackground
-                              : colors.accentEmerald,
-                            color: activeWirdSlot.done
-                              ? colors.accentEmerald
-                              : "#FFFFFF",
-                            fontSize: 12.2,
-                            fontWeight: 800,
-                            cursor: "pointer",
-                          }}
-                        >
-                          {activeWirdSlot.done
-                            ? isAr
-                              ? "✓ تم تسجيل الورد"
-                              : "✓ Wird Completed"
-                            : isAr
-                            ? `✓ إتمام ${activeWirdSlot.label}`
-                            : `✓ Complete ${activeWirdSlot.label}`}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={onLogFreeWirdPages}
-                          style={{
-                            padding: "6px 14px",
-                            borderRadius: 999,
-                            border: "none",
-                            background: colors.accentEmerald,
-                            color: "#FFFFFF",
-                            fontSize: 12.2,
-                            fontWeight: 800,
-                            cursor: "pointer",
-                          }}
-                        >
-                          {isAr
-                            ? "✓ تسجيل +٤ صفحات في ورد اليوم"
-                            : "✓ Log +4 Pages Toward Daily Goal"}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {nextCrossSurahPage !== null && (
-                    <div style={{ marginTop: 9 }}>
-                      <button
-                        type="button"
-                        onClick={() => onOpenPage(nextCrossSurahPage)}
-                        style={{
-                          width: "100%",
-                          padding: "7px 12px",
-                          borderRadius: 10,
-                          border: `1px solid ${colors.accentEmerald}`,
-                          background: `${colors.accentEmerald}18`,
-                          color: colors.accentEmerald,
-                          fontSize: 12.2,
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                      >
-                        {isAr
-                          ? `متابعة بقية الورد في الصفحة ${strings.formatNumber(nextCrossSurahPage)} ←`
-                          : `Continue Wird on Page ${nextCrossSurahPage} →`}
-                      </button>
-                    </div>
-                  )}
+                    {stepInWird !== null && totalWirdPages > 0
+                      ? isAr
+                        ? `${strings.formatNumber(stepInWird)} / ${strings.formatNumber(totalWirdPages)} من الورد`
+                        : `${stepInWird} / ${totalWirdPages} of Wird`
+                      : isAr
+                        ? `الحزب ${strings.formatNumber(v.hizb)}`
+                        : `Hizb ${v.hizb}`}
+                  </span>
                 </div>
               )}
             </React.Fragment>
           );
         })}
 
-        {visibleLimit < verses.length && (
+        {!isWirdStream && visibleLimit < verses.length && (
           <div style={{ textAlign: "center", margin: "12px 0 18px" }}>
             <button
               type="button"

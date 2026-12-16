@@ -15,6 +15,7 @@ export interface CenteredLineToken {
 
 export interface CenteredSurahLine {
   lineIndex: number;
+  surahId: number;
   page: number;
   juz: number;
   hizb: number;
@@ -221,6 +222,7 @@ export function buildCenteredSurahLines(
     const firstVerse = rawTokens[firstIdx].verse;
     resultLines.push({
       lineIndex: resultLines.length,
+      surahId: firstVerse.surahId,
       page: firstVerse.page,
       juz: firstVerse.juz,
       hizb: firstVerse.hizb,
@@ -235,8 +237,12 @@ export function buildCenteredSurahLines(
   while (i < rawTokens.length) {
     const rt = rawTokens[i];
 
-    // Never mix two Madinah Mushaf pages on the same line so page-by-page dividers align 1:1
-    if (i > lineStart && rt.verse.page !== rawTokens[lineStart].verse.page) {
+    // Never mix two Madinah Mushaf pages or two Surahs on the same line
+    if (
+      i > lineStart &&
+      (rt.verse.page !== rawTokens[lineStart].verse.page ||
+        rt.verse.surahId !== rawTokens[lineStart].verse.surahId)
+    ) {
       emitCenteredLine(lineStart, i - 1);
       lineStart = i;
       currentSpan = rt.widthPx;
@@ -282,6 +288,7 @@ interface TajweedCenteredLineRowProps {
   fontSizePx: number;
   selectedVerseKey: string | null;
   bookmarkedVerseNums: Set<number>;
+  bookmarkedVerseKeys?: Set<string>;
   isDarkTheme: boolean;
   isTajweedEnabled: boolean;
   activeVoiceWordKey: string | null;
@@ -301,6 +308,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
     fontSizePx,
     selectedVerseKey,
     bookmarkedVerseNums,
+    bookmarkedVerseKeys,
     isDarkTheme,
     isTajweedEnabled,
     activeVoiceWordKey,
@@ -407,7 +415,12 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
         }
 
         // Bookmarked ayah glow
-        if (t.isAyahEnd && bookmarkedVerseNums.has(t.verse.verseNumber)) {
+        if (
+          t.isAyahEnd &&
+          (bookmarkedVerseKeys
+            ? bookmarkedVerseKeys.has(t.verse.verseKey)
+            : bookmarkedVerseNums.has(t.verse.verseNumber))
+        ) {
           const cx = (tLeft + tRight) * 0.5;
           const cy = rowHeight * 0.5;
           const r = Math.max(t.widthPx, fontSizePx * 0.85) * 0.56;
@@ -435,6 +448,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
       fontSizePx,
       selectedVerseKey,
       bookmarkedVerseNums,
+      bookmarkedVerseKeys,
       isDarkTheme,
       isTajweedEnabled,
       activeVoiceWordKey,

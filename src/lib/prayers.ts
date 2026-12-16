@@ -29,21 +29,45 @@ export function wrapMushafPage(page: number): number {
   return ((((page - 1) % 604) + 604) % 604) + 1;
 }
 
-export function getFourPageRange(startPage: number): number[] {
+export function getPageRangeOfLength(startPage: number, length: number): number[] {
+  const count = Math.max(0, Math.round(length));
+  if (count <= 0) return [];
   const base = wrapMushafPage(startPage);
-  return [
-    base,
-    wrapMushafPage(base + 1),
-    wrapMushafPage(base + 2),
-    wrapMushafPage(base + 3),
-  ];
+  return Array.from({ length: count }, (_, idx) => wrapMushafPage(base + idx));
+}
+
+export function getFourPageRange(startPage: number): number[] {
+  return getPageRangeOfLength(startPage, 4);
 }
 
 export function formatPageRange(pages: number[]): string {
-  if (!pages.length) return 'p. 1–4';
+  if (!pages.length) return '0p (Covered)';
   const first = pages[0];
   const last = pages[pages.length - 1];
+  if (pages.length === 1 || first === last) return `p. ${first}`;
   return `p. ${first}–${last}`;
+}
+
+export function computePagesReadOnDay(state: AppState, dateKey: string): number {
+  const doneSlots = state.completedSlots[dateKey] ?? [];
+  const slotMap = state.slotPagesRead?.[dateKey] ?? {};
+  let total = 0;
+  for (const pid of doneSlots) {
+    const recorded = slotMap[pid];
+    total += Array.isArray(recorded) && recorded.length > 0 ? recorded.length : 4;
+  }
+  if (state.completedExtra[dateKey]) {
+    const recordedExtra = slotMap.extra;
+    total +=
+      Array.isArray(recordedExtra) && recordedExtra.length > 0
+        ? recordedExtra.length
+        : 4;
+  }
+  const bonus = state.bonusPagesByDay?.[dateKey];
+  if (typeof bonus === 'number' && Number.isFinite(bonus) && bonus > 0) {
+    total += Math.round(bonus);
+  }
+  return total;
 }
 
 export function getCairoDateParts(instant: Date = new Date()): {
@@ -150,13 +174,17 @@ export function addMinutes(date: Date, minutes: number): Date {
 }
 
 /**
- * Builds the full schedule for a single Cairo calendar day, assigning 4-page ranges
+ * Builds the full schedule for a single Cairo calendar day, assigning page ranges
  * sequentially across uncompleted slots starting from `startingCursorPage`.
+ * On today's schedule, any extra pages read (via unlocked extra pages, Pre-Fajr extra,
+ * or bonus pages) automatically reduce the next upcoming uncompleted Salahs so total
+ * daily pages stay aligned with `dailyPagesGoal`.
  */
 export function buildDaySchedule(
   state: AppState,
   dayInstant: Date,
-  startingCursorPage: number
+  startingCursorPage: number,
+  referenceNow: Date = new Date()
 ): { schedule: ComputedDaySchedule; nextCursorPage: number } {
   const raw = computeEgyptianPrayerTimesForCairoDay(
     dayInstant,
@@ -165,6 +193,7 @@ export function buildDaySchedule(
   );
   const doneList = state.completedSlots[raw.dateKey] ?? [];
   const extraDone = Boolean(state.completedExtra[raw.dateKey]);
+  const savedSlotPages = state.slotPagesRead?.[raw.dateKey] ?? {};
 
   const weekdayShort = new Intl.DateTimeFormat('en-US', {
     timeZone: CAIRO_TZ,
@@ -177,30 +206,95 @@ export function buildDaySchedule(
     day: 'numeric',
   }).format(dayInstant);
 
-  let runningCursor = wrapMushafPage(startingCursorPage);
-  const todayKey = getCairoDateParts(new Date()).dateKey;
-  const isToday = raw.dateKey === todayKey;
-
-  // For today, completed slots already advanced state.cursorPage by +4 each.
-  // Reconstruct the day's starting page so completed slots display the 4 pages that were read,
-  // while remaining slots start strictly at state.cursorPage!
-  let completedBackCursor = wrapMushafPage(
-    state.cursorPage - doneList.length * 4
+  const dailyGoal = Math.max(4, state.dailyPagesGoal || 20);
+  const baseFloor = Math.floor(dailyGoal / 5);
+  const baseRem = dailyGoal % 5;
+  const baseAllocations = PRAYER_META.map(
+    (_, idx) => baseFloor + (idx < baseRem ? 1 : 0)
   );
 
-  const slots: ComputedPrayerSlot[] = PRAYER_META.map((meta) => {
+  let runningCursor = wrapMushafPage(startingCursorPage);
+  const todayKey = getCairoDateParts(referenceNow).dateKey;
+  const isToday = raw.dateKey === todayKey;
+
+  // Reconstruct legacy completed slots that did not persist explicit slotPagesRead
+  const legacyDoneCount = doneList.filter((pid) => {
+    const s = savedSlotPages[pid];
+    return !Array.isArray(s) || s.length === 0;
+  }).length;
+  const savedDonePagesCount = doneList.reduce((sum, pid) => {
+    const s = savedSlotPages[pid];
+    return sum + (Array.isArray(s) && s.length > 0 ? s.length : 0);
+  }, 0);
+  let completedBackCursor = wrapMushafPage(
+    state.cursorPage - savedDonePagesCount - legacyDoneCount * 4
+  );
+
+  // Dynamic allocation for today's remaining uncompleted prayer slots
+  const uncompletedCounts = [...baseAllocations];
+  if (isToday) {
+    const pagesReadToday = computePagesReadOnDay(state, raw.dateKey);
+    const remainingNeeded = Math.max(0, dailyGoal - pagesReadToday);
+    const uncompletedIndices = PRAYER_META.map((_, idx) => idx).filter(
+      (idx) => !doneList.includes(PRAYER_META[idx].id)
+    );
+    const sumBaseUncompleted = uncompletedIndices.reduce(
+      (sum, idx) => sum + baseAllocations[idx],
+      0
+    );
+
+    if (uncompletedIndices.length > 0 && remainingNeeded < sumBaseUncompleted) {
+      let creditToDeduct = sumBaseUncompleted - remainingNeeded;
+      // Start deducting from the very next Salah right after the latest completed prayer
+      let lastCompletedIdx = -1;
+      for (let idx = 0; idx < PRAYER_META.length; idx++) {
+        if (doneList.includes(PRAYER_META[idx].id)) {
+          lastCompletedIdx = idx;
+        }
+      }
+      const orderedUncompleted = [
+        ...uncompletedIndices.filter((idx) => idx > lastCompletedIdx),
+        ...uncompletedIndices.filter((idx) => idx <= lastCompletedIdx),
+      ];
+      for (const idx of orderedUncompleted) {
+        if (creditToDeduct <= 0) break;
+        const deduct = Math.min(uncompletedCounts[idx], creditToDeduct);
+        uncompletedCounts[idx] -= deduct;
+        creditToDeduct -= deduct;
+      }
+    }
+  }
+
+  const slots: ComputedPrayerSlot[] = PRAYER_META.map((meta, idx) => {
     const prayerTime = raw[meta.id];
     const spacing = state.spacingMin[meta.id] ?? 20;
     const readingTime = addMinutes(prayerTime, spacing);
     const done = doneList.includes(meta.id);
+    const basePageCount = baseAllocations[idx];
 
     let assignedPages: number[];
+    let reducedByExtra = 0;
+    let coveredByExtra = false;
+
     if (isToday && done) {
-      assignedPages = getFourPageRange(completedBackCursor);
-      completedBackCursor = wrapMushafPage(completedBackCursor + 4);
+      const saved = savedSlotPages[meta.id];
+      if (Array.isArray(saved) && saved.length > 0) {
+        assignedPages = [...saved];
+      } else {
+        assignedPages = getFourPageRange(completedBackCursor);
+        completedBackCursor = wrapMushafPage(completedBackCursor + 4);
+      }
+    } else if (isToday) {
+      const targetCount = uncompletedCounts[idx];
+      assignedPages = getPageRangeOfLength(runningCursor, targetCount);
+      if (targetCount > 0) {
+        runningCursor = wrapMushafPage(runningCursor + targetCount);
+      }
+      reducedByExtra = Math.max(0, basePageCount - targetCount);
+      coveredByExtra = targetCount === 0 && reducedByExtra > 0;
     } else {
-      assignedPages = getFourPageRange(runningCursor);
-      runningCursor = wrapMushafPage(runningCursor + 4);
+      assignedPages = getPageRangeOfLength(runningCursor, basePageCount);
+      runningCursor = wrapMushafPage(runningCursor + basePageCount);
     }
 
     return {
@@ -212,6 +306,9 @@ export function buildDaySchedule(
       spacingMin: spacing,
       done,
       assignedPages,
+      basePageCount,
+      reducedByExtra,
+      coveredByExtra,
     };
   });
 
@@ -248,7 +345,8 @@ export function buildSevenDayPreview(
     const { schedule, nextCursorPage } = buildDaySchedule(
       state,
       dayInstant,
-      cursor
+      cursor,
+      now
     );
     days.push(schedule);
     cursor = nextCursorPage;
@@ -270,19 +368,21 @@ export function computeStreakAndTodayStats(
 } {
   const todayKey = getCairoDateParts(now).dateKey;
   const slotsDoneToday = (state.completedSlots[todayKey] ?? []).length;
-  const extraBonusPages = state.completedExtra[todayKey] ? 4 : 0;
-  const pagesReadToday = slotsDoneToday * 4 + extraBonusPages;
+  const pagesReadToday = computePagesReadOnDay(state, todayKey);
 
   // Streak counts consecutive days (including today if active, otherwise starting yesterday)
-  // with at least 1 completed prayer reading slot.
+  // with at least 1 completed prayer reading slot or extra pages read.
   let streakDays = 0;
   const startOffset =
-    slotsDoneToday > 0 || state.completedExtra[todayKey] ? 0 : -1;
+    slotsDoneToday > 0 || pagesReadToday > 0 || state.completedExtra[todayKey]
+      ? 0
+      : -1;
   for (let offset = startOffset; offset >= -365; offset--) {
     const key = getCairoDateParts(addCairoDays(now, offset)).dateKey;
     const count =
       (state.completedSlots[key]?.length ?? 0) +
-      (state.completedExtra[key] ? 1 : 0);
+      (state.completedExtra[key] ? 1 : 0) +
+      ((state.bonusPagesByDay?.[key] ?? 0) > 0 ? 1 : 0);
     if (count > 0) {
       streakDays++;
     } else {
@@ -347,17 +447,21 @@ export function getNextSlotCountdown(
 
   const pushDay = (d: ComputedDaySchedule, prefix: string) => {
     if (d.extraSlot.enabled && !d.extraSlot.done) {
+      const firstNonEmpty =
+        d.slots.find((sl) => sl.assignedPages.length > 0)?.assignedPages ?? [
+          1, 2, 3, 4,
+        ];
       candidates.push({
         label: `${prefix}Pre-Fajr Extra Reading`,
         sublabel: `Locked at Fajr ${d.extraSlot.offsetMin} min`,
         targetTime: d.extraSlot.readingTime,
         windowStart: addMinutes(d.extraSlot.readingTime, -60),
-        pages: d.slots[0]?.assignedPages ?? [1, 2, 3, 4],
+        pages: firstNonEmpty,
         slotId: 'extra',
       });
     }
     for (const s of d.slots) {
-      if (!s.done) {
+      if (!s.done && !s.coveredByExtra && s.assignedPages.length > 0) {
         candidates.push({
           label: `${prefix}${s.nameEn} Reading`,
           sublabel: `${formatCairoTime(s.prayerTime)} Adhan + ${s.spacingMin}m`,

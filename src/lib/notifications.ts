@@ -14,11 +14,12 @@ export function build48HourAlarmPlan(
   state: AppState,
   now: Date = new Date()
 ): QueuedAlarmItem[] {
-  const todayBuild = buildDaySchedule(state, now, state.cursorPage);
+  const todayBuild = buildDaySchedule(state, now, state.cursorPage, now);
   const tomorrowBuild = buildDaySchedule(
     state,
     addCairoDays(now, 1),
-    todayBuild.nextCursorPage
+    todayBuild.nextCursorPage,
+    now
   );
 
   const items: QueuedAlarmItem[] = [];
@@ -37,7 +38,12 @@ export function build48HourAlarmPlan(
       }
     }
     for (const slot of day.slots) {
-      if (!slot.done && slot.readingTime.getTime() > now.getTime()) {
+      if (
+        !slot.done &&
+        !slot.coveredByExtra &&
+        slot.assignedPages.length > 0 &&
+        slot.readingTime.getTime() > now.getTime()
+      ) {
         items.push({
           id: nextId++,
           slotLabel: `${slot.nameEn} Wird (+${slot.spacingMin}m)`,

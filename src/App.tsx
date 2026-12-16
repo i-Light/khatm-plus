@@ -47,6 +47,9 @@ export const App: React.FC = () => {
   const [activeWirdSlotId, setActiveWirdSlotId] = useState<
     PrayerId | "extra" | null
   >(null);
+  const [pendingExtraBySlot, setPendingExtraBySlot] = useState<
+    Record<string, number[]>
+  >({});
 
   // Quran-Tajweed-Web preferences synced cleanly with quranRepo
   const [currentTheme, setCurrentTheme] = useState<AppThemeId>(() => {
@@ -360,52 +363,233 @@ export const App: React.FC = () => {
   );
 
   const handleToggleSlotDone = useCallback(
-    (slotId: PrayerId) => {
+    (slotId: PrayerId, explicitPages?: number[]) => {
       const todayKey = getCairoDateParts(new Date()).dateKey;
+      const schedSlot = todaySchedule.slots.find((s) => s.id === slotId);
+      const pendingExtras = pendingExtraBySlot[slotId] ?? [];
+
+      let completedCountForToast = 4;
+      let wasAlreadyDone = false;
+
       setState((prev) => {
         const currentDone = prev.completedSlots[todayKey] ?? [];
         const alreadyDone = currentDone.includes(slotId);
-        const nextDone = alreadyDone
-          ? currentDone.filter((id) => id !== slotId)
-          : [...currentDone, slotId];
-        const nextCursor = alreadyDone
-          ? wrapMushafPage(prev.cursorPage - 4)
-          : wrapMushafPage(prev.cursorPage + 4);
+        wasAlreadyDone = alreadyDone;
+        const prevDayMap = { ...(prev.slotPagesRead?.[todayKey] ?? {}) };
+
+        if (alreadyDone) {
+          const prevPages = prevDayMap[slotId];
+          const revertCount =
+            Array.isArray(prevPages) && prevPages.length > 0
+              ? prevPages.length
+              : 4;
+          delete prevDayMap[slotId];
+          return {
+            ...prev,
+            cursorPage: wrapMushafPage(prev.cursorPage - revertCount),
+            completedSlots: {
+              ...prev.completedSlots,
+              [todayKey]: currentDone.filter((id) => id !== slotId),
+            },
+            slotPagesRead: {
+              ...(prev.slotPagesRead ?? {}),
+              [todayKey]: prevDayMap,
+            },
+          };
+        }
+
+        const baseAssigned =
+          schedSlot && schedSlot.assignedPages.length > 0
+            ? schedSlot.assignedPages
+            : [prev.cursorPage];
+        const pagesToSave =
+          explicitPages && explicitPages.length > 0
+            ? explicitPages
+            : [
+                ...baseAssigned,
+                ...pendingExtras.filter((p) => !baseAssigned.includes(p)),
+              ];
+        completedCountForToast = pagesToSave.length;
+        prevDayMap[slotId] = pagesToSave;
+
         return {
           ...prev,
-          cursorPage: nextCursor,
+          cursorPage: wrapMushafPage(prev.cursorPage + pagesToSave.length),
           completedSlots: {
             ...prev.completedSlots,
-            [todayKey]: nextDone,
+            [todayKey]: [...currentDone, slotId],
+          },
+          slotPagesRead: {
+            ...(prev.slotPagesRead ?? {}),
+            [todayKey]: prevDayMap,
           },
         };
       });
+
+      setPendingExtraBySlot((curr) => {
+        if (!(slotId in curr)) return curr;
+        const next = { ...curr };
+        delete next[slotId];
+        return next;
+      });
+
       showToast(
-        isArabic
-          ? "تم تحديث ورد الصلاة (+٤ صفحات)"
-          : "Prayer Wird updated (+4 pages)"
+        wasAlreadyDone
+          ? isArabic
+            ? "تم إلغاء إتمام الورد"
+            : "Wird completion undone"
+          : isArabic
+            ? `تم تسجيل الورد (+${strings.formatNumber(completedCountForToast)} صفحات)`
+            : `Prayer Wird completed (+${completedCountForToast} pages)`
       );
     },
-    [isArabic, showToast]
+    [todaySchedule.slots, pendingExtraBySlot, isArabic, showToast, strings]
   );
 
-  const handleToggleExtraDone = useCallback(() => {
-    const todayKey = getCairoDateParts(new Date()).dateKey;
-    setState((prev) => {
-      const wasDone = Boolean(prev.completedExtra[todayKey]);
-      const nextCursor = !prev.extraSlot.locked
-        ? wrapMushafPage(prev.cursorPage + (wasDone ? -4 : 4))
-        : prev.cursorPage;
-      return {
-        ...prev,
-        cursorPage: nextCursor,
-        completedExtra: {
-          ...prev.completedExtra,
-          [todayKey]: !wasDone,
-        },
-      };
-    });
-  }, []);
+  const handleToggleExtraDone = useCallback(
+    (explicitPages?: number[]) => {
+      const todayKey = getCairoDateParts(new Date()).dateKey;
+      const pendingExtras = pendingExtraBySlot.extra ?? [];
+      setState((prev) => {
+        const wasDone = Boolean(prev.completedExtra[todayKey]);
+        const prevDayMap = { ...(prev.slotPagesRead?.[todayKey] ?? {}) };
+        if (wasDone) {
+          const prevPages = prevDayMap.extra;
+          const revertCount =
+            Array.isArray(prevPages) && prevPages.length > 0
+              ? prevPages.length
+              : 4;
+          delete prevDayMap.extra;
+          const nextCursor = !prev.extraSlot.locked
+            ? wrapMushafPage(prev.cursorPage - revertCount)
+            : prev.cursorPage;
+          return {
+            ...prev,
+            cursorPage: nextCursor,
+            completedExtra: {
+              ...prev.completedExtra,
+              [todayKey]: false,
+            },
+            slotPagesRead: {
+              ...(prev.slotPagesRead ?? {}),
+              [todayKey]: prevDayMap,
+            },
+          };
+        }
+
+        const defaultBase =
+          todaySchedule.slots.find((s) => s.assignedPages.length > 0)
+            ?.assignedPages ?? [prev.cursorPage];
+        const pagesToSave =
+          explicitPages && explicitPages.length > 0
+            ? explicitPages
+            : [
+                ...defaultBase,
+                ...pendingExtras.filter((p) => !defaultBase.includes(p)),
+              ];
+        prevDayMap.extra = pagesToSave;
+        const nextCursor = !prev.extraSlot.locked
+          ? wrapMushafPage(prev.cursorPage + pagesToSave.length)
+          : prev.cursorPage;
+        return {
+          ...prev,
+          cursorPage: nextCursor,
+          completedExtra: {
+            ...prev.completedExtra,
+            [todayKey]: true,
+          },
+          slotPagesRead: {
+            ...(prev.slotPagesRead ?? {}),
+            [todayKey]: prevDayMap,
+          },
+        };
+      });
+
+      setPendingExtraBySlot((curr) => {
+        if (!("extra" in curr)) return curr;
+        const next = { ...curr };
+        delete next.extra;
+        return next;
+      });
+    },
+    [pendingExtraBySlot, todaySchedule.slots]
+  );
+
+  const handleUnlockExtraPageInWird = useCallback(
+    (slotId: PrayerId | "extra", nextPage: number) => {
+      const todayKey = getCairoDateParts(new Date()).dateKey;
+      const wrappedNext = wrapMushafPage(nextPage);
+
+      if (slotId === "extra") {
+        if (todaySchedule.extraSlot.done) {
+          setState((prev) => {
+            const prevDayMap = { ...(prev.slotPagesRead?.[todayKey] ?? {}) };
+            const existing = prevDayMap.extra ?? [];
+            if (existing.includes(wrappedNext)) return prev;
+            prevDayMap.extra = [...existing, wrappedNext];
+            return {
+              ...prev,
+              cursorPage: !prev.extraSlot.locked
+                ? wrapMushafPage(prev.cursorPage + 1)
+                : prev.cursorPage,
+              slotPagesRead: {
+                ...(prev.slotPagesRead ?? {}),
+                [todayKey]: prevDayMap,
+              },
+            };
+          });
+        } else {
+          setPendingExtraBySlot((curr) => {
+            const list = curr.extra ?? [];
+            if (list.includes(wrappedNext)) return curr;
+            return { ...curr, extra: [...list, wrappedNext] };
+          });
+        }
+        showToast(
+          isArabic
+            ? `تم فتح صفحة ${strings.formatNumber(wrappedNext)} الإضافية • تخفّف ورد اليوم`
+            : `Unlocked extra Page ${wrappedNext} • Reduces remaining daily quota`
+        );
+        return;
+      }
+
+      const schedSlot = todaySchedule.slots.find((s) => s.id === slotId);
+      if (schedSlot?.done) {
+        setState((prev) => {
+          const prevDayMap = { ...(prev.slotPagesRead?.[todayKey] ?? {}) };
+          const existing =
+            prevDayMap[slotId] ?? schedSlot.assignedPages ?? [];
+          if (existing.includes(wrappedNext)) return prev;
+          prevDayMap[slotId] = [...existing, wrappedNext];
+          return {
+            ...prev,
+            cursorPage: wrapMushafPage(prev.cursorPage + 1),
+            slotPagesRead: {
+              ...(prev.slotPagesRead ?? {}),
+              [todayKey]: prevDayMap,
+            },
+          };
+        });
+        showToast(
+          isArabic
+            ? `تمت إضافة ص ${strings.formatNumber(wrappedNext)} • خُفّفت الصلاة القادمة بصفحة`
+            : `Added extra Page ${wrappedNext} • Next Salah reduced by 1 page`
+        );
+      } else {
+        setPendingExtraBySlot((curr) => {
+          const list = curr[slotId] ?? [];
+          if (list.includes(wrappedNext)) return curr;
+          return { ...curr, [slotId]: [...list, wrappedNext] };
+        });
+        showToast(
+          isArabic
+            ? `تم فتح ص ${strings.formatNumber(wrappedNext)} الإضافية • تُخفّف الصلاة القادمة عند الإتمام`
+            : `Unlocked extra Page ${wrappedNext} • Reduces next Salah on completion`
+        );
+      }
+    },
+    [todaySchedule, isArabic, showToast, strings]
+  );
 
   const handleThemeSelect = useCallback((theme: AppThemeId) => {
     setCurrentTheme(theme);
@@ -423,41 +607,87 @@ export const App: React.FC = () => {
   }, [currentTheme, handleThemeSelect]);
 
   const handleLogFreeWirdPages = useCallback(() => {
-    const nextPendingSlot = todaySchedule.slots.find((s) => !s.done);
+    const nextPendingSlot = todaySchedule.slots.find(
+      (s) => !s.done && !s.coveredByExtra && s.assignedPages.length > 0
+    );
     if (nextPendingSlot) {
       handleToggleSlotDone(nextPendingSlot.id);
       return;
     }
+    const todayKey = getCairoDateParts(new Date()).dateKey;
     setState((prev) => ({
       ...prev,
       cursorPage: wrapMushafPage(prev.cursorPage + 4),
+      bonusPagesByDay: {
+        ...(prev.bonusPagesByDay ?? {}),
+        [todayKey]: (prev.bonusPagesByDay?.[todayKey] ?? 0) + 4,
+      },
     }));
     showToast(
       isArabic
-        ? "تم تسجيل +٤ صفحات في تقدم الختمة"
-        : "Logged +4 pages toward Khatma cursor"
+        ? "تم تسجيل +٤ صفحات إضافية في ورد اليوم والختمة"
+        : "Logged +4 extra pages toward today's quota & Khatma"
     );
   }, [todaySchedule, handleToggleSlotDone, isArabic, showToast]);
 
   const activeWirdReaderSlot: ActiveWirdReaderSlot | null = useMemo(() => {
     if (!activeWirdSlotId) return null;
     if (activeWirdSlotId === "extra") {
+      const basePages =
+        todaySchedule.slots.find((s) => s.assignedPages.length > 0)
+          ?.assignedPages ?? [state.cursorPage];
+      const savedExtraPages =
+        todaySchedule.extraSlot.done &&
+        state.slotPagesRead?.[todaySchedule.dateKey]?.extra?.length
+          ? state.slotPagesRead[todaySchedule.dateKey]!.extra!
+          : basePages;
+      const pendingExtras = todaySchedule.extraSlot.done
+        ? []
+        : (pendingExtraBySlot.extra ?? []).filter(
+            (p) => !savedExtraPages.includes(p)
+          );
+      const effectivePages = [...savedExtraPages, ...pendingExtras];
+      const extraCount = Math.max(0, effectivePages.length - basePages.length);
+
       return {
+        slotKey: "extra",
         label: isArabic ? "ورد السحر" : "Extra Wird",
-        pages: todaySchedule.slots[0]?.assignedPages ?? [state.cursorPage],
+        basePageCount: basePages.length,
+        pages: effectivePages,
+        extraCount,
         done: todaySchedule.extraSlot.done,
-        onToggleDone: handleToggleExtraDone,
+        onToggleDone: () => handleToggleExtraDone(effectivePages),
+        onUnlockExtraPage: (nextPg) =>
+          handleUnlockExtraPageInWird("extra", nextPg),
         onJumpPage: (pg) => handleOpenPage(pg, true),
         onDismiss: () => setActiveWirdSlotId(null),
       };
     }
     const found = todaySchedule.slots.find((s) => s.id === activeWirdSlotId);
     if (!found) return null;
+    const basePages =
+      found.assignedPages.length > 0 ? found.assignedPages : [state.cursorPage];
+    const pendingExtras = found.done
+      ? []
+      : (pendingExtraBySlot[found.id] ?? []).filter(
+          (p) => !basePages.includes(p)
+        );
+    const effectivePages = [...basePages, ...pendingExtras];
+    const standardBase = found.done
+      ? (found.basePageCount ?? 4)
+      : basePages.length;
+    const extraCount = Math.max(0, effectivePages.length - standardBase);
+
     return {
+      slotKey: found.id,
       label: isArabic ? `ورد ${found.nameAr}` : `${found.nameEn} Wird`,
-      pages: found.assignedPages,
+      basePageCount: standardBase,
+      pages: effectivePages,
+      extraCount,
       done: found.done,
-      onToggleDone: () => handleToggleSlotDone(found.id),
+      onToggleDone: () => handleToggleSlotDone(found.id, effectivePages),
+      onUnlockExtraPage: (nextPg) =>
+        handleUnlockExtraPageInWird(found.id, nextPg),
       onJumpPage: (pg) => handleOpenPage(pg, true),
       onDismiss: () => setActiveWirdSlotId(null),
     };
@@ -466,8 +696,11 @@ export const App: React.FC = () => {
     isArabic,
     todaySchedule,
     state.cursorPage,
+    state.slotPagesRead,
+    pendingExtraBySlot,
     handleToggleExtraDone,
     handleToggleSlotDone,
+    handleUnlockExtraPageInWird,
     handleOpenPage,
   ]);
 

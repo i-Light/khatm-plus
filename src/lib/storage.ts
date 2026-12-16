@@ -28,6 +28,8 @@ export const DEFAULT_STATE: AppState = {
   dailyPagesGoal: 20,
   completedSlots: {},
   completedExtra: {},
+  slotPagesRead: {},
+  bonusPagesByDay: {},
   reader: {
     theme: "dark",
     fontPx: 30,
@@ -115,6 +117,14 @@ export function sanitizeState(raw: unknown): AppState {
     completedExtra:
       r.completedExtra && typeof r.completedExtra === "object"
         ? r.completedExtra
+        : {},
+    slotPagesRead:
+      r.slotPagesRead && typeof r.slotPagesRead === "object"
+        ? r.slotPagesRead
+        : {},
+    bonusPagesByDay:
+      r.bonusPagesByDay && typeof r.bonusPagesByDay === "object"
+        ? r.bonusPagesByDay
         : {},
     reader: {
       theme:

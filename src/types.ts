@@ -21,6 +21,8 @@ export interface AppState {
   dailyPagesGoal: number; // default 20 (5 x 4)
   completedSlots: Record<string, PrayerId[]>; // 'YYYY-MM-DD' -> done slots
   completedExtra: Record<string, boolean>; // 'YYYY-MM-DD' -> extra slot done
+  slotPagesRead?: Record<string, Partial<Record<PrayerId | "extra", number[]>>>; // 'YYYY-MM-DD' -> exact pages read per slot (including extra unlocked pages)
+  bonusPagesByDay?: Record<string, number>; // 'YYYY-MM-DD' -> standalone extra pages read today
   reader: {
     theme: ReaderTheme;
     fontPx: number;
@@ -47,7 +49,10 @@ export interface ComputedPrayerSlot {
   readingTime: Date;
   spacingMin: number;
   done: boolean;
-  assignedPages: number[]; // 4 pages [p1, p2, p3, p4]
+  assignedPages: number[]; // Dynamic pages (default 4, reduced when extra pages read earlier today)
+  basePageCount?: number;
+  reducedByExtra?: number;
+  coveredByExtra?: boolean;
 }
 
 export interface ComputedDaySchedule {

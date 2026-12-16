@@ -10,6 +10,7 @@ import {
   computeEgyptianPrayerTimesForCairoDay,
   computeStreakAndTodayStats,
   getFourPageRange,
+  getNextSlotCountdown,
   wrapMushafPage,
 } from "../lib/prayers";
 import { build48HourAlarmPlan } from "../lib/notifications";
@@ -336,5 +337,46 @@ describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
       isFriday: true,
     });
     expect(fri.matchedRewards.map((r) => r.id)).toContain("al_kahf");
+  });
+
+  it("rebalances remaining daily Salah quotas when extra pages are read in an earlier prayer", () => {
+    const now = new Date("2026-12-16T08:00:00Z");
+
+    // Case 1: Read 6 pages at Fajr (+2 extra) -> Dhuhr drops to 2 pages (p. 7-8), total day stays 20 pages
+    const statePlus2 = sanitizeState({
+      ...DEFAULT_STATE,
+      cursorPage: 7,
+      completedSlots: { "2026-12-16": ["fajr"] },
+      slotPagesRead: {
+        "2026-12-16": { fajr: [1, 2, 3, 4, 5, 6] },
+      },
+    });
+    const build1 = buildDaySchedule(statePlus2, now, statePlus2.cursorPage, now);
+    expect(build1.schedule.slots[0].assignedPages).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(build1.schedule.slots[1].assignedPages).toEqual([7, 8]);
+    expect(build1.schedule.slots[1].reducedByExtra).toBe(2);
+    expect(build1.schedule.slots[2].assignedPages).toEqual([9, 10, 11, 12]);
+    expect(build1.schedule.slots[3].assignedPages).toEqual([13, 14, 15, 16]);
+    expect(build1.schedule.slots[4].assignedPages).toEqual([17, 18, 19, 20]);
+    expect(build1.nextCursorPage).toBe(21);
+    expect(computeStreakAndTodayStats(statePlus2, now).pagesReadToday).toBe(6);
+
+    // Case 2: Read 9 pages at Fajr (+5 extra) -> Dhuhr is 100% covered (0p), Asr drops to 3p (p. 10-12), countdown skips Dhuhr to Asr
+    const statePlus5 = sanitizeState({
+      ...DEFAULT_STATE,
+      cursorPage: 10,
+      completedSlots: { "2026-12-16": ["fajr"] },
+      slotPagesRead: {
+        "2026-12-16": { fajr: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
+      },
+    });
+    const days = buildSevenDayPreview(statePlus5, now);
+    expect(days[0].slots[1].assignedPages).toEqual([]);
+    expect(days[0].slots[1].coveredByExtra).toBe(true);
+    expect(days[0].slots[2].assignedPages).toEqual([10, 11, 12]);
+    expect(days[0].slots[2].reducedByExtra).toBe(1);
+    const nextCd = getNextSlotCountdown(days[0], days[1], now);
+    expect(nextCd.slotId).toBe("asr");
+    expect(nextCd.pages).toEqual([10, 11, 12]);
   });
 });

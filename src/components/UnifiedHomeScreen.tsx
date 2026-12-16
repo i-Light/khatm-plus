@@ -217,8 +217,14 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
   const nextVisual = PRAYER_VISUALS[countdown.slotId] ?? PRAYER_VISUALS.fajr;
 
   const formatRangeLocalized = (pages: number[]) => {
+    if (!pages.length) {
+      return isAr ? "٠ ص (مُغطّى بالزيادة)" : "0p (Covered by extra)";
+    }
     const first = pages[0] ?? 1;
     const last = pages[pages.length - 1] ?? first;
+    if (pages.length === 1 || first === last) {
+      return isAr ? `ص ${strings.formatNumber(first)}` : `p. ${first}`;
+    }
     return isAr
       ? `ص ${strings.formatNumber(first)}–${strings.formatNumber(last)}`
       : formatPageRange(pages);
@@ -1291,7 +1297,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                         )}
                       </div>
 
-                      {/* Bottom Row: Assigned 4-Page Range + Tactile Read & Complete Buttons */}
+                      {/* Bottom Row: Assigned Dynamic Page Range + Tactile Read & Complete Buttons */}
                       <div
                         style={{
                           display: "flex",
@@ -1308,35 +1314,97 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                             style={{
                               fontSize: 14,
                               fontWeight: 800,
-                              color: colors.textPrimary,
+                              color: slot.coveredByExtra
+                                ? colors.accentEmerald
+                                : colors.textPrimary,
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
+                              flexWrap: "wrap",
                             }}
                           >
-                            {formatRangeLocalized(slot.assignedPages)}{" "}
-                            <span
-                              style={{
-                                fontSize: 11.5,
-                                fontWeight: 650,
-                                color: colors.accentGold,
-                              }}
-                            >
-                              •{" "}
-                              {isAr
-                                ? `الجزء ${strings.formatNumber(ctx.juz)}`
-                                : `Juz ${ctx.juz}`}
+                            <span>
+                              {formatRangeLocalized(slot.assignedPages)}
                             </span>
+                            {!slot.coveredByExtra &&
+                              slot.assignedPages.length > 0 && (
+                                <span
+                                  style={{
+                                    fontSize: 11.5,
+                                    fontWeight: 650,
+                                    color: colors.accentGold,
+                                  }}
+                                >
+                                  •{" "}
+                                  {isAr
+                                    ? `الجزء ${strings.formatNumber(ctx.juz)}`
+                                    : `Juz ${ctx.juz}`}
+                                </span>
+                              )}
+                            {!slot.done &&
+                              !slot.coveredByExtra &&
+                              (slot.reducedByExtra ?? 0) > 0 && (
+                                <span
+                                  style={{
+                                    fontSize: 10.8,
+                                    fontWeight: 800,
+                                    padding: "1px 7px",
+                                    borderRadius: 999,
+                                    backgroundColor: `${colors.accentGold}24`,
+                                    border: `1px solid ${colors.accentGold}66`,
+                                    color: colors.accentGold,
+                                  }}
+                                >
+                                  {isAr
+                                    ? `−${strings.formatNumber(slot.reducedByExtra ?? 0)} ص بفضل الزيادة`
+                                    : `−${slot.reducedByExtra}p from extra`}
+                                </span>
+                              )}
+                            {slot.done &&
+                              slot.assignedPages.length >
+                                (slot.basePageCount ?? 4) && (
+                                <span
+                                  style={{
+                                    fontSize: 10.8,
+                                    fontWeight: 800,
+                                    padding: "1px 7px",
+                                    borderRadius: 999,
+                                    backgroundColor: `${colors.accentEmerald}22`,
+                                    border: `1px solid ${colors.accentEmerald}66`,
+                                    color: colors.accentEmerald,
+                                  }}
+                                >
+                                  {isAr
+                                    ? `+${strings.formatNumber(slot.assignedPages.length - (slot.basePageCount ?? 4))} زيادة`
+                                    : `+${slot.assignedPages.length - (slot.basePageCount ?? 4)} extra`}
+                                </span>
+                              )}
                           </div>
-                          {surahRangeText && (
+                          {slot.coveredByExtra ? (
                             <div
                               style={{
                                 fontSize: 12,
                                 color: colors.textSubtle,
-                                whiteSpace: "nowrap",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
                               }}
                             >
-                              {surahRangeText}
+                              {isAr
+                                ? "تم تغطية ورد هذه الصلاة من قراءتك الإضافية اليوم"
+                                : "Quota covered by your extra reading today"}
                             </div>
+                          ) : (
+                            surahRangeText && (
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  color: colors.textSubtle,
+                                  whiteSpace: "nowrap",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                }}
+                              >
+                                {surahRangeText}
+                              </div>
+                            )
                           )}
                         </div>
 
@@ -1345,7 +1413,12 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                             type="button"
                             className="qt-tap-btn"
                             onClick={() =>
-                              onOpenWirdSlot(slot.assignedPages, slot.id)
+                              onOpenWirdSlot(
+                                slot.assignedPages.length > 0
+                                  ? slot.assignedPages
+                                  : [state.cursorPage],
+                                slot.id
+                              )
                             }
                             style={{
                               height: 38,
@@ -1362,43 +1435,72 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                             }}
                           >
                             <OpenMushafIcon size={15} />
-                            <span>{isAr ? "المصحف" : "Read"}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            className="qt-tap-btn"
-                            onClick={() => onToggleSlotDone(slot.id)}
-                            aria-pressed={slot.done}
-                            style={{
-                              height: 38,
-                              padding: "0 13px",
-                              borderRadius: 12,
-                              backgroundColor: slot.done
-                                ? colors.accentEmerald
-                                : `${colors.accentEmerald}18`,
-                              border: `1.2px solid ${colors.accentEmerald}`,
-                              color: slot.done
-                                ? "#FFFFFF"
-                                : colors.accentEmerald,
-                              fontSize: 12.5,
-                              fontWeight: 800,
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 5,
-                            }}
-                          >
-                            <CheckCircleIcon size={15} />
                             <span>
-                              {slot.done
+                              {slot.coveredByExtra
                                 ? isAr
-                                  ? "مكتمل"
-                                  : "Done"
+                                  ? "+ زيادة"
+                                  : "+ Extra"
                                 : isAr
-                                  ? "+٤ ص"
-                                  : "+4p"}
+                                  ? "المصحف"
+                                  : "Read"}
                             </span>
                           </button>
+
+                          {slot.coveredByExtra && !slot.done ? (
+                            <span
+                              style={{
+                                height: 38,
+                                padding: "0 12px",
+                                borderRadius: 12,
+                                backgroundColor: `${colors.accentEmerald}1c`,
+                                border: `1px solid ${colors.accentEmerald}66`,
+                                color: colors.accentEmerald,
+                                fontSize: 12,
+                                fontWeight: 800,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                              }}
+                            >
+                              <CheckCircleIcon size={14} />
+                              <span>{isAr ? "مُغطّى" : "Covered"}</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="qt-tap-btn"
+                              onClick={() => onToggleSlotDone(slot.id)}
+                              aria-pressed={slot.done}
+                              style={{
+                                height: 38,
+                                padding: "0 13px",
+                                borderRadius: 12,
+                                backgroundColor: slot.done
+                                  ? colors.accentEmerald
+                                  : `${colors.accentEmerald}18`,
+                                border: `1.2px solid ${colors.accentEmerald}`,
+                                color: slot.done
+                                  ? "#FFFFFF"
+                                  : colors.accentEmerald,
+                                fontSize: 12.5,
+                                fontWeight: 800,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                              }}
+                            >
+                              <CheckCircleIcon size={15} />
+                              <span>
+                                {slot.done
+                                  ? isAr
+                                    ? "مكتمل"
+                                    : "Done"
+                                  : isAr
+                                    ? `+${strings.formatNumber(slot.assignedPages.length || 4)} ص`
+                                    : `+${slot.assignedPages.length || 4}p`}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </article>
