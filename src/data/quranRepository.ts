@@ -452,7 +452,7 @@ class QuranRepository {
   getAppLanguage(): AppLanguageCode {
     const v = this.getItem("app_language");
     if (v === "ar" || v === "en" || v === "system") return v;
-    return "system";
+    return "ar";
   }
 
   saveAppLanguage(lang: AppLanguageCode): void {

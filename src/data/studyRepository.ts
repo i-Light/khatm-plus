@@ -67,6 +67,8 @@ export interface CrossQuranConnection {
   surahId: number;
   ayah: number;
   type: "citation" | "topic" | "root";
+  sourceAr?: string;
+  sourceEn?: string;
   reasonAr: string;
   reasonEn: string;
   previewAr: string;
@@ -82,6 +84,7 @@ export interface PropheticEraContext {
 }
 
 export interface TadabburReflectionAr {
+  quote?: string;
   text: string;
   question: string;
   scholar: string;
@@ -89,6 +92,7 @@ export interface TadabburReflectionAr {
 
 export interface LifeTodayInsight {
   reflectionsAr: TadabburReflectionAr[];
+  directivesAr?: string[];
   actionsAr: string[];
   reflectionEn: string;
   actionPromptEn: string;
@@ -125,6 +129,7 @@ export interface SurahRoadmapItem {
   to: number;
   topicAr: string;
   categoryAr: string;
+  familyAr?: string;
   color: string;
 }
 
@@ -132,6 +137,72 @@ export interface SisterSurahLink {
   surahId: number;
   relationAr: string;
   relationEn: string;
+  sourceAr?: string;
+  sourceEn?: string;
+}
+
+export interface MushafDivisionBadge {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  sourceAr: string;
+  sourceEn: string;
+}
+
+export interface SurahClusterMembership {
+  id: string;
+  kind: "prophetic_pair" | "sunnah_recitation" | "canonical_family";
+  titleAr: string;
+  titleEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  sourceAr: string;
+  sourceEn: string;
+  memberSurahs: number[];
+}
+
+export interface InternalSurahSymmetry {
+  openingFrom: number;
+  openingTo: number;
+  openingTopicAr: string;
+  closingFrom: number;
+  closingTo: number;
+  closingTopicAr: string;
+  synthesisAr: string;
+  synthesisEn: string;
+  sourceAr: string;
+  sourceEn: string;
+}
+
+export interface CitationVersePair {
+  fromAyah: number;
+  targetAyah: number;
+  sourceBookAr: string;
+  sourceBookEn: string;
+  direction: "outbound" | "inbound" | "mutual";
+}
+
+export interface SurahCitationBridge {
+  surahId: number;
+  pairCount: number;
+  pairs: CitationVersePair[];
+}
+
+export interface ThematicPassageAnchor {
+  myFrom: number;
+  myTo: number;
+  myTopicAr?: string;
+  targetFrom: number;
+  targetTo: number;
+  targetTopicAr?: string;
+  categoryAr: string;
+}
+
+export interface SurahThematicBridge {
+  surahId: number;
+  sharedCategoryCount: number;
+  sharedCategoriesAr: string[];
+  anchors: ThematicPassageAnchor[];
 }
 
 export interface SurahIntroEntry {
@@ -145,6 +216,9 @@ export interface SurahIntroEntry {
   fullInfoAr: string;
   shortInfoEn: string;
   fullInfoEn: string;
+  mushafDivision?: MushafDivisionBadge;
+  clusters?: SurahClusterMembership[];
+  internalSymmetry?: InternalSurahSymmetry;
   maqsadAr?: string;
   maqsadEn?: string;
   prevConnectionAr?: string;
@@ -153,7 +227,11 @@ export interface SurahIntroEntry {
   nextConnectionEn?: string;
   keyTakeawaysAr?: string[];
   keyTakeawaysEn?: string[];
+  scholarlyReflectionsAr?: TadabburReflectionAr[];
+  practicalDirectivesAr?: string[];
   sisterSurahs?: SisterSurahLink[];
+  citationLinks?: SurahCitationBridge[];
+  thematicLinks?: SurahThematicBridge[];
   topMacroGroups: SurahMacroGroupStat[];
   topFamilies: SurahFamilyStat[];
   roadmap: SurahRoadmapItem[];
@@ -584,6 +662,20 @@ class StudyRepository {
           for (const entry of doc.surahs ?? []) {
             map.set(entry.surahId, entry);
           }
+          // Hydrate omitted anchor topic titles directly from in-memory roadmaps
+          for (const entry of map.values()) {
+            for (const tLink of entry.thematicLinks ?? []) {
+              const targetEntry = map.get(tLink.surahId);
+              for (const anc of tLink.anchors ?? []) {
+                if (!anc.myTopicAr) {
+                  anc.myTopicAr = entry.roadmap.find((r) => r.from === anc.myFrom)?.topicAr;
+                }
+                if (!anc.targetTopicAr && targetEntry) {
+                  anc.targetTopicAr = targetEntry.roadmap.find((r) => r.from === anc.targetFrom)?.topicAr;
+                }
+              }
+            }
+          }
         }
       } catch {
         // ignore
@@ -600,6 +692,10 @@ class StudyRepository {
   async getSurahIntro(surahId: number): Promise<SurahIntroEntry | null> {
     const map = await this.loadSurahIntros();
     return map.get(surahId) ?? null;
+  }
+
+  getSurahIntroSync(surahId: number): SurahIntroEntry | null {
+    return this.introsCache?.get(surahId) ?? null;
   }
 
   getPreferredTafsirEdition(isArabicUi: boolean): string {

@@ -11,3 +11,6 @@ coverage/
 .mcp_screenshots/
 *.tsbuildinfo
 .worktrees/
+
+__pycache__/
+*.pyc

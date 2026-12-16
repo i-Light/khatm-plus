@@ -137,6 +137,21 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
       return !strings.isArabic;
     }
   });
+  const [continuationMapOpen, setContinuationMapOpen] = useState<
+    Record<number, boolean>
+  >({});
+
+  useEffect(() => {
+    setActiveEditionId(studyRepo.getPreferredTafsirEdition(strings.isArabic));
+    setLangFilter(studyRepo.getTafsirLangFilter(strings.isArabic));
+    try {
+      if (localStorage.getItem(PREF_INLINE_EN) === null) {
+        setShowEnglishLine(!strings.isArabic);
+      }
+    } catch {
+      setShowEnglishLine(!strings.isArabic);
+    }
+  }, [strings.isArabic]);
 
   const initialTargetKey = `${surahId}:${initialVerse}`;
   const [expandedTafsirMap, setExpandedTafsirMap] = useState<
@@ -501,6 +516,14 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                     onNavigateToSurah={(targetSid) =>
                       onJumpToConnectedVerse(targetSid, 1, vSid, v.verseNumber)
                     }
+                    onJumpToVerse={(targetSid, targetAyah) =>
+                      onJumpToConnectedVerse(
+                        targetSid,
+                        targetAyah,
+                        vSid,
+                        v.verseNumber
+                      )
+                    }
                   />
                   {vSid !== 1 && vSid !== 9 && (
                     <div style={{ paddingTop: 4, paddingBottom: 10 }}>
@@ -516,33 +539,96 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
               )}
 
               {showSurahContinuationLabel && (
-                <div
-                  dir={isAr ? "rtl" : "ltr"}
-                  style={{
-                    margin: "4px 0 10px",
-                    padding: "7px 12px",
-                    borderRadius: 12,
-                    backgroundColor: colors.cardSurface,
-                    border: `1px solid ${colors.cardBorder}`,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    fontSize: 12.2,
-                    fontWeight: 800,
-                    color: colors.accentGold,
-                  }}
-                >
-                  <span>
-                    {strings.surahName(vSurah)} •{" "}
-                    {isAr
-                      ? `من الآية ${strings.formatNumber(v.verseNumber)}`
-                      : `From Ayah ${v.verseNumber}`}
-                  </span>
-                  <span style={{ color: colors.textSubtle, fontWeight: 650 }}>
-                    {isAr
-                      ? `ص ${strings.formatNumber(v.page)}`
-                      : `Page ${v.page}`}
-                  </span>
+                <div style={{ margin: "4px 0 10px" }}>
+                  <div
+                    dir={isAr ? "rtl" : "ltr"}
+                    style={{
+                      padding: "7px 12px",
+                      borderRadius: 12,
+                      backgroundColor: colors.cardSurface,
+                      border: `1px solid ${colors.cardBorder}`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      flexWrap: "wrap",
+                      fontSize: 12.2,
+                      fontWeight: 800,
+                      color: colors.accentGold,
+                    }}
+                  >
+                    <span>
+                      {strings.surahName(vSurah)} •{" "}
+                      {isAr
+                        ? `من الآية ${strings.formatNumber(v.verseNumber)}`
+                        : `From Ayah ${v.verseNumber}`}
+                    </span>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setContinuationMapOpen((prev) => ({
+                            ...prev,
+                            [vSid]: !prev[vSid],
+                          }))
+                        }
+                        style={{
+                          padding: "3px 9px",
+                          borderRadius: 999,
+                          border: `1px solid ${colors.accentEmerald}66`,
+                          background: continuationMapOpen[vSid]
+                            ? `${colors.accentEmerald}22`
+                            : colors.pillBackground,
+                          color: colors.accentEmerald,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {isAr ? "🧭 خريطة وعلاقات السورة" : "🧭 Surah Map"}
+                      </button>
+                      <span
+                        style={{ color: colors.textSubtle, fontWeight: 650 }}
+                      >
+                        {isAr
+                          ? `ص ${strings.formatNumber(v.page)}`
+                          : `Page ${v.page}`}
+                      </span>
+                    </div>
+                  </div>
+                  {continuationMapOpen[vSid] && (
+                    <SurahIntroCard
+                      surahId={vSid}
+                      strings={strings}
+                      colors={colors}
+                      defaultExpanded={true}
+                      onJumpToAyah={(ay) =>
+                        onJumpToConnectedVerse(vSid, ay, vSid, v.verseNumber)
+                      }
+                      onNavigateToSurah={(targetSid) =>
+                        onJumpToConnectedVerse(
+                          targetSid,
+                          1,
+                          vSid,
+                          v.verseNumber
+                        )
+                      }
+                      onJumpToVerse={(targetSid, targetAyah) =>
+                        onJumpToConnectedVerse(
+                          targetSid,
+                          targetAyah,
+                          vSid,
+                          v.verseNumber
+                        )
+                      }
+                    />
+                  )}
                 </div>
               )}
 

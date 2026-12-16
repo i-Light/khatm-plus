@@ -6,7 +6,7 @@ import type {
   LastReadPosition,
   SurahInfo,
 } from "../data/quranRepository";
-import type { AppStrings } from "../data/strings";
+import { toWesternNumerals, type AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
 import { tilawaEngine, useTilawaState } from "../engine/tilawaWebEngine";
 import type {
@@ -217,6 +217,61 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
   }, [state.completedSlots, isAr]);
 
   const nextVisual = PRAYER_VISUALS[countdown.slotId] ?? PRAYER_VISUALS.fajr;
+
+  const localizedHeaderDate = useMemo(() => {
+    if (!isAr) {
+      return `${todaySchedule.weekdayShort}, ${todaySchedule.dateLabel}${
+        todaySchedule.hijriLabel ? ` • ${todaySchedule.hijriLabel}` : ""
+      }`;
+    }
+    const nowDate = new Date();
+    const greg = toWesternNumerals(
+      new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
+        timeZone: "Africa/Cairo",
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+      }).format(nowDate)
+    );
+    let hijri = "";
+    try {
+      hijri = toWesternNumerals(
+        new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura-nu-latn", {
+          timeZone: "Africa/Cairo",
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        }).format(nowDate)
+      );
+    } catch {
+      hijri = todaySchedule.hijriLabel;
+    }
+    return hijri ? `${greg} • ${hijri}` : greg;
+  }, [isAr, todaySchedule]);
+
+  const localizedCountdownLabel = useMemo(() => {
+    if (!isAr) return countdown.label;
+    const slotNamesAr: Record<string, string> = {
+      fajr: "ورد الفجر",
+      dhuhr: "ورد الظهر",
+      asr: "ورد العصر",
+      maghrib: "ورد المغرب",
+      isha: "ورد العشاء",
+      extra: "ورد السحر والقيام",
+    };
+    const base = slotNamesAr[countdown.slotId] ?? countdown.label;
+    return countdown.label.includes("Tomorrow") ? `${base} (غداً)` : base;
+  }, [isAr, countdown.slotId, countdown.label]);
+
+  const localizedCountdownSublabel = useMemo(() => {
+    if (!isAr) return countdown.sublabel;
+    return toWesternNumerals(
+      countdown.sublabel
+        .replace(/Tomorrow\s*•\s*/i, "غداً • ")
+        .replace(/Adhan\s*\+\s*(\d+)m/i, "الأذان + $1 د")
+        .replace(/Fajr\s*-\s*(\d+)m/i, "الفجر -$1 د")
+    );
+  }, [isAr, countdown.sublabel]);
 
   const formatRangeLocalized = (pages: number[]) => {
     if (!pages.length) {
@@ -470,12 +525,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 >
                   <CalendarPlanIcon size={13} />
                 </span>
-                <span>
-                  {todaySchedule.weekdayShort}, {todaySchedule.dateLabel}
-                  {todaySchedule.hijriLabel
-                    ? ` • ${todaySchedule.hijriLabel}`
-                    : ""}
-                </span>
+                <span>{localizedHeaderDate}</span>
               </div>
 
               <div
@@ -608,7 +658,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     textOverflow: "ellipsis",
                   }}
                 >
-                  {countdown.label}
+                  {localizedCountdownLabel}
                 </div>
 
                 <div
@@ -638,7 +688,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 >
                   <BellAlarmIcon size={13} />
                   <span>
-                    {countdown.sublabel} →{" "}
+                    {localizedCountdownSublabel} ←{" "}
                     <strong style={{ color: colors.textPrimary }}>
                       {formatCairoTime(countdown.targetTime)}
                     </strong>

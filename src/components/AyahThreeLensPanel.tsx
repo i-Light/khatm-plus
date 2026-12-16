@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import type { ThemeColors } from "../data/themes";
 import type { AppStrings } from "../data/strings";
 import { quranRepo } from "../data/quranRepository";
@@ -24,6 +24,7 @@ export interface AyahThreeLensPanelProps {
 }
 
 type LensFilter = "all" | "connections" | "prophetic" | "life";
+type ConnSubFilter = "all" | "citation" | "topic" | "root";
 
 export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
   surahId,
@@ -37,14 +38,36 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
 }) => {
   const isAr = strings.isArabic;
   const [activeLens, setActiveLens] = useState<LensFilter>("all");
+  const [connSubFilter, setConnSubFilter] = useState<ConnSubFilter>("all");
+  const [showAllConns, setShowAllConns] = useState<boolean>(false);
   const [peekedKeys, setPeekedKeys] = useState<Record<string, boolean>>({});
   const [showArabicSababHadith, setShowArabicSababHadith] =
     useState<boolean>(false);
   const [showArabicReflectionsInEn, setShowArabicReflectionsInEn] =
     useState<boolean>(false);
 
-  const connCount = insight?.connections.length ?? 0;
+  const allConns = insight?.connections ?? [];
+  const connCount = allConns.length;
   const hasSabab = Boolean(insight?.prophetic.hasSabab);
+
+  const connCountsByType = useMemo(() => {
+    let citation = 0;
+    let topic = 0;
+    let root = 0;
+    for (const c of allConns) {
+      if (c.type === "citation") citation += 1;
+      else if (c.type === "topic") topic += 1;
+      else root += 1;
+    }
+    return { citation, topic, root };
+  }, [allConns]);
+
+  const filteredConns = useMemo(() => {
+    if (connSubFilter === "all") return allConns;
+    return allConns.filter((c) => c.type === connSubFilter);
+  }, [allConns, connSubFilter]);
+
+  const visibleConns = showAllConns ? filteredConns : filteredConns.slice(0, 6);
 
   const togglePeek = (verseKey: string) => {
     setPeekedKeys((prev) => ({
@@ -53,26 +76,53 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
     }));
   };
 
-  const renderConnectionTypeBadge = (type: CrossQuranConnection["type"]) => {
+  const getFullUthmani = (
+    targetSid: number,
+    ayahNum: number,
+    fallback: string
+  ): string => {
+    const found = quranRepo
+      .getVersesForSurah(targetSid)
+      .find((v) => v.verseNumber === ayahNum);
+    return found?.uthmaniText || fallback;
+  };
+
+  const renderConnectionTypeBadge = (c: CrossQuranConnection) => {
     const labels: Record<
       CrossQuranConnection["type"],
-      { ar: string; en: string }
+      { ar: string; en: string; isGold?: boolean }
     > = {
-      citation: { ar: "تفسير بالمأثور", en: "Classical Cross-Ref" },
-      topic: { ar: "وحدة موضوعية", en: "Thematic Link" },
-      root: { ar: "جذر لغوي مشترك", en: "Trilateral Root Bridge" },
+      citation: {
+        ar: c.sourceAr ? `تفسير بالقرآن • ${c.sourceAr}` : "تفسير بالقرآن",
+        en: c.sourceEn
+          ? `Tafsir Citation • ${c.sourceEn}`
+          : "Classical Cross-Ref",
+        isGold: true,
+      },
+      topic: {
+        ar: "نظير موضوعي • التفسير الموضوعي",
+        en: "Thematic Parallel • Al-Mawdu'i",
+      },
+      root: {
+        ar: "جذر قرآني مشترك",
+        en: "Trilateral Root Bridge",
+      },
     };
-    const item = labels[type];
+    const item = labels[c.type];
     return (
       <span
         style={{
           fontSize: 10.5,
-          fontWeight: 600,
+          fontWeight: 700,
           padding: "2px 7px",
           borderRadius: 999,
-          background: colors.pillBackground,
-          border: `1px solid ${colors.pillBorder}`,
-          color: colors.textSubtle,
+          background: item.isGold
+            ? `${colors.accentGold}20`
+            : colors.pillBackground,
+          border: `1px solid ${
+            item.isGold ? `${colors.accentGold}77` : colors.pillBorder
+          }`,
+          color: item.isGold ? colors.accentGold : colors.textSubtle,
         }}
       >
         {isAr ? item.ar : item.en}
@@ -87,7 +137,9 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
     },
     {
       id: "connections",
-      label: isAr ? "🔗 ربط بالقرآن" : "🔗 Qur'an Links",
+      label: isAr
+        ? `🔗 ربط بالقرآن (${strings.formatNumber(connCount)})`
+        : `🔗 Qur'an Links (${connCount})`,
     },
     {
       id: "prophetic",
@@ -95,7 +147,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
     },
     {
       id: "life",
-      label: isAr ? "🌱 حياتنا اليوم" : "🌱 Real Life Today",
+      label: isAr ? "🌱 التدبر والعمل" : "🌱 Real Life Today",
     },
   ];
 
@@ -103,6 +155,13 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
     activeLens === "all" || activeLens === "connections";
   const showPropheticCard = activeLens === "all" || activeLens === "prophetic";
   const showLifeCard = activeLens === "all" || activeLens === "life";
+
+  const directivesAr = insight?.lifeToday.directivesAr ?? [];
+  const actionsAr = insight?.lifeToday.actionsAr ?? [];
+  const tadabburCount =
+    (insight?.lifeToday.reflectionsAr.length ?? 0) +
+    directivesAr.length +
+    actionsAr.length;
 
   return (
     <div
@@ -193,8 +252,8 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                 ? "🕌 سبب نزول صحيح"
                 : "🕌 Sahih Sabab"
               : isAr
-              ? "🕌 سياق التنزيل"
-              : "🕌 Prophetic Era"}
+                ? "🕌 سياق التنزيل"
+                : "🕌 Prophetic Era"}
           </span>
 
           {/* Chip 3: Real Life Today */}
@@ -212,7 +271,13 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
               color: colors.accentEmerald,
             }}
           >
-            {isAr ? "🌱 التدبر والحياة اليوم" : "🌱 Real Life Today"}
+            {isAr
+              ? `🌱 التدبر والعمل${
+                  tadabburCount > 0
+                    ? ` (${strings.formatNumber(tadabburCount)})`
+                    : ""
+                }`
+              : "🌱 Real Life Today"}
           </span>
         </div>
 
@@ -302,7 +367,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                 gap: 10,
               }}
             >
-              {/* CARD 1: CROSS-QURAN CONNECTIONS */}
+              {/* CARD 1: CROSS-QURAN CONNECTIONS (FULL MAP FOR THIS VERSE) */}
               {showConnectionsCard && (
                 <div
                   style={{
@@ -317,15 +382,98 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                       fontSize: 12.6,
                       fontWeight: 800,
                       color: colors.accentEmerald,
-                      marginBottom: 8,
+                      marginBottom: 7,
                     }}
                   >
                     {isAr
-                      ? "🔗 ترابط الآية بالقرآن — تفسير القرآن بالقرآن"
-                      : "🔗 Cross-Qur'an Connections — Explaining Qur'an by Qur'an"}
+                      ? `🔗 خريطة ترابط الآية بالقرآن (${strings.formatNumber(
+                          connCount
+                        )} مواضع موثقة)`
+                      : `🔗 Cross-Qur'an Connections (${connCount} Verified Links)`}
                   </div>
 
-                  {insight.connections.length === 0 ? (
+                  {/* Connection Sub-Filter Chips */}
+                  {connCount > 2 && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 5,
+                        flexWrap: "wrap",
+                        marginBottom: 9,
+                      }}
+                    >
+                      {(
+                        [
+                          {
+                            id: "all" as ConnSubFilter,
+                            show: true,
+                            label: isAr
+                              ? `الكل (${strings.formatNumber(connCount)})`
+                              : `All (${connCount})`,
+                          },
+                          {
+                            id: "citation" as ConnSubFilter,
+                            show: connCountsByType.citation > 0,
+                            label: isAr
+                              ? `تفسير بالقرآن (${strings.formatNumber(
+                                  connCountsByType.citation
+                                )})`
+                              : `Tafsir Refs (${connCountsByType.citation})`,
+                          },
+                          {
+                            id: "topic" as ConnSubFilter,
+                            show: connCountsByType.topic > 0,
+                            label: isAr
+                              ? `نظائر موضوعية (${strings.formatNumber(
+                                  connCountsByType.topic
+                                )})`
+                              : `Thematic (${connCountsByType.topic})`,
+                          },
+                          {
+                            id: "root" as ConnSubFilter,
+                            show: connCountsByType.root > 0,
+                            label: isAr
+                              ? `جذور قرآنية (${strings.formatNumber(
+                                  connCountsByType.root
+                                )})`
+                              : `Shared Roots (${connCountsByType.root})`,
+                          },
+                        ] as const
+                      )
+                        .filter((x) => x.show)
+                        .map((sub) => {
+                          const active = connSubFilter === sub.id;
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => setConnSubFilter(sub.id)}
+                              style={{
+                                padding: "3px 9px",
+                                borderRadius: 999,
+                                border: `1px solid ${
+                                  active ? colors.accentGold : colors.pillBorder
+                                }`,
+                                background: active
+                                  ? `${colors.accentGold}22`
+                                  : colors.pillBackground,
+                                color: active
+                                  ? colors.accentGold
+                                  : colors.textSubtle,
+                                fontSize: 10.9,
+                                fontWeight: active ? 800 : 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {sub.label}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
+
+                  {filteredConns.length === 0 ? (
                     <div style={{ fontSize: 12.5, color: colors.textSubtle }}>
                       {isAr
                         ? `محور الآية الموضوعي: ${insight.topic.topicAr} (${insight.topic.categoryAr})`
@@ -339,7 +487,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                         gap: 8,
                       }}
                     >
-                      {insight.connections.map((c) => {
+                      {visibleConns.map((c) => {
                         const targetSurah = quranRepo.getSurah(c.surahId);
                         const isPeeked = Boolean(peekedKeys[c.verseKey]);
                         return (
@@ -379,9 +527,10 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                                     color: colors.textPrimary,
                                   }}
                                 >
-                                  {strings.surahName(targetSurah)} ({c.verseKey})
+                                  {strings.surahName(targetSurah)} ({c.verseKey}
+                                  )
                                 </span>
-                                {renderConnectionTypeBadge(c.type)}
+                                {renderConnectionTypeBadge(c)}
                               </div>
 
                               <div
@@ -410,8 +559,8 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                                       ? "إخفاء الآية"
                                       : "Hide Peek"
                                     : isAr
-                                    ? "معاينة الآية"
-                                    : "Peek Ayah"}
+                                      ? "معاينة الآية"
+                                      : "Peek Ayah"}
                                 </button>
                                 <button
                                   type="button"
@@ -444,7 +593,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                             <div
                               style={{
                                 fontSize: 12.5,
-                                lineHeight: 1.6,
+                                lineHeight: 1.62,
                                 color: colors.textSubtle,
                               }}
                             >
@@ -467,14 +616,18 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                                     fontFamily:
                                       '"QuranUthmani", "Amiri Quran", "Traditional Arabic", serif',
                                     fontSize: 18,
-                                    lineHeight: 1.75,
+                                    lineHeight: 1.78,
                                     color: colors.textPrimary,
                                     textAlign: "right",
                                   }}
                                 >
-                                  {c.previewAr}
+                                  {getFullUthmani(
+                                    c.surahId,
+                                    c.ayah,
+                                    c.previewAr
+                                  )}
                                 </div>
-                                {c.previewEn && (
+                                {!isAr && c.previewEn && (
                                   <div
                                     dir="ltr"
                                     style={{
@@ -493,6 +646,34 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                           </div>
                         );
                       })}
+
+                      {filteredConns.length > 6 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllConns((prev) => !prev)}
+                          style={{
+                            width: "100%",
+                            padding: "7px 10px",
+                            borderRadius: 9,
+                            border: `1px solid ${colors.accentEmerald}66`,
+                            background: `${colors.accentEmerald}14`,
+                            color: colors.accentEmerald,
+                            fontSize: 11.8,
+                            fontWeight: 800,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {showAllConns
+                            ? isAr
+                              ? "طيّ القائمة إلى أول 6 روابط ▴"
+                              : "Show Top 6 Links ▴"
+                            : isAr
+                              ? `عرض جميع الروابط الموثقة للآية (${strings.formatNumber(
+                                  filteredConns.length
+                                )} روابط كاملة) ▾`
+                              : `Show All ${filteredConns.length} Verified Links ▾`}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -556,8 +737,8 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                           ? "✓ سبب نزول صحيح مسند"
                           : "✓ Hadith-Authenticated Sabab al-Nuzul"
                         : isAr
-                        ? "سياق مرحلة التنزيل (لا يثبت سبب نزول خاص)"
-                        : "Verified Revelation Stage (No specific Sabab narrated)"}
+                          ? "سياق مرحلة التنزيل (لا يثبت سبب نزول خاص)"
+                          : "Verified Revelation Stage (No specific Sabab narrated)"}
                     </span>
                   </div>
 
@@ -608,6 +789,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                             lineHeight: 1.85,
                             color: colors.textPrimary,
                             textAlign: "right",
+                            whiteSpace: "pre-line",
                             fontFamily:
                               '"Amiri", "Traditional Arabic", serif',
                           }}
@@ -636,7 +818,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                 </div>
               )}
 
-              {/* CARD 3: REAL LIFE TODAY — TADABBUR & PRACTICAL ACTION */}
+              {/* CARD 3: REAL LIFE TODAY — FULL TADABBUR, DIRECTIVES & PRACTICAL ACTIONS */}
               {showLifeCard && (
                 <div
                   style={{
@@ -655,7 +837,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                     }}
                   >
                     {isAr
-                      ? "🌱 التدبر والعمل بالآية في حياتنا اليوم"
+                      ? "🌱 التدبر والتوجيهات والعمل بالآية في حياتنا اليوم"
                       : "🌱 Living This Verse Today — Reflection & Action"}
                   </div>
 
@@ -676,6 +858,20 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                                 : "none",
                           }}
                         >
+                          {ref.quote && (
+                            <div
+                              style={{
+                                fontFamily:
+                                  '"QuranUthmani", "Amiri Quran", serif',
+                                fontSize: 15.5,
+                                lineHeight: 1.7,
+                                color: colors.accentGold,
+                                marginBottom: 4,
+                              }}
+                            >
+                              {ref.quote}
+                            </div>
+                          )}
                           {ref.text && (
                             <div
                               style={{
@@ -723,7 +919,45 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                         </div>
                       ))}
 
-                      {insight.lifeToday.actionsAr.length > 0 && (
+                      {directivesAr.length > 0 && (
+                        <div
+                          style={{
+                            marginTop: 8,
+                            padding: "9px 11px",
+                            borderRadius: 10,
+                            background: colors.isDark
+                              ? "rgba(217, 164, 65, 0.08)"
+                              : "rgba(217, 164, 65, 0.06)",
+                            border: `1px solid ${colors.accentGold}55`,
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 800,
+                              color: colors.accentGold,
+                              marginBottom: 4,
+                            }}
+                          >
+                            🧭 التوجيهات الإيمانية والتربوية:
+                          </div>
+                          {directivesAr.map((dir, dIdx) => (
+                            <div
+                              key={dIdx}
+                              style={{
+                                fontSize: 13,
+                                lineHeight: 1.72,
+                                color: colors.textPrimary,
+                                marginTop: dIdx > 0 ? 4 : 0,
+                              }}
+                            >
+                              • {dir}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {actionsAr.length > 0 && (
                         <div
                           style={{
                             marginTop: 8,
@@ -743,14 +977,14 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                               marginBottom: 4,
                             }}
                           >
-                            🎯 العمل التطبيقي اليوم:
+                            🎯 العمل التطبيقي بالآية اليوم:
                           </div>
-                          {insight.lifeToday.actionsAr.map((act, aIdx) => (
+                          {actionsAr.map((act, aIdx) => (
                             <div
                               key={aIdx}
                               style={{
                                 fontSize: 13,
-                                lineHeight: 1.7,
+                                lineHeight: 1.72,
                                 color: colors.textPrimary,
                                 marginTop: aIdx > 0 ? 4 : 0,
                               }}
@@ -839,8 +1073,8 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                                   key={i}
                                   style={{ marginBottom: i > 0 ? 6 : 0 }}
                                 >
-                                  {r.text}{" "}
-                                  {r.scholar ? `[${r.scholar}]` : ""}
+                                  {r.quote ? `${r.quote} — ` : ""}
+                                  {r.text} {r.scholar ? `[${r.scholar}]` : ""}
                                 </div>
                               ))}
                             </div>

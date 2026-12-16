@@ -537,9 +537,9 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                 <div style={{ display: "flex", gap: 7 }}>
                   {(
                     [
-                      ["system", strings.langSystem],
                       ["ar", strings.langArabic],
                       ["en", strings.langEnglish],
+                      ["system", strings.langSystem],
                     ] as [AppLanguageCode, string][]
                   ).map(([code, label]) => {
                     const sel = code === currentLanguage;

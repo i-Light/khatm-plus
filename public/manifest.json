@@ -1,7 +1,9 @@
 {
-  "name": "القرآن الكريم — Quran Tajweed",
-  "short_name": "Quran Tajweed",
-  "description": "Color-coded Tajweed Mushaf with 604 Madinah fonts and on-device AI voice recitation tracking",
+  "name": "القرآن الكريم والورد اليومي — Quran & Prayer Wird",
+  "short_name": "القرآن والورد",
+  "lang": "ar",
+  "dir": "rtl",
+  "description": "مصحف التجويد الملون والورد اليومي مع التدبر ومتابعة التلاوة — Offline Color-Tajweed Mushaf, Prayer Wird & Tadabbur",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#000000",

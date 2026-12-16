@@ -30,7 +30,8 @@ import {
   detectContextualRewards,
   NIYYAH_INTENTIONS,
 } from "../data/niyyahRewardsData";
-import { ArabicStrings, toArabicDigits } from "../data/strings";
+import { ArabicStrings, resolveIsArabic, toArabicDigits } from "../data/strings";
+import { quranRepo } from "../data/quranRepository";
 
 describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
   it("computes strictly ordered Egyptian Survey prayer times for Imbaba (30.0763, 31.2089)", () => {
@@ -405,5 +406,66 @@ describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
 
     scanDir(path.join(process.cwd(), "src"));
     scanDir(path.join(process.cwd(), "public/assets/study"));
+  });
+
+  it("defaults application language to Arabic ('ar', RTL) out-of-the-box", () => {
+    expect(quranRepo.getAppLanguage()).toBe("ar");
+    expect(resolveIsArabic(quranRepo.getAppLanguage())).toBe(true);
+
+    const indexHtml = fs.readFileSync(
+      path.join(process.cwd(), "index.html"),
+      "utf-8"
+    );
+    expect(indexHtml).toContain('<html lang="ar" dir="rtl">');
+  });
+
+  it("provides the full multi-layered authenticated Surah Relationship & Insights Map without artificial truncation", () => {
+    const raw = fs.readFileSync(
+      path.join(process.cwd(), "public/assets/study/surah-intros.json"),
+      "utf-8"
+    );
+    const parsed = JSON.parse(raw) as { surahs: SurahIntroEntry[] };
+    expect(parsed.surahs).toHaveLength(114);
+
+    let totalRoadmapSections = 0;
+    let totalCitationBridges = 0;
+    let totalSisterLinks = 0;
+    let totalClusterMemberships = 0;
+
+    for (const s of parsed.surahs) {
+      expect(s.mushafDivision?.nameAr.length).toBeGreaterThan(3);
+      expect(s.internalSymmetry?.synthesisAr.length).toBeGreaterThan(25);
+      totalRoadmapSections += s.roadmap.length;
+      totalCitationBridges += (s.citationLinks ?? []).length;
+      totalSisterLinks += (s.sisterSurahs ?? []).length;
+      totalClusterMemberships += (s.clusters ?? []).length;
+    }
+
+    // Al-Baqarah has all 111 sections from Al-Tafsir al-Mawdu'i (no longer capped at 16)
+    const baqarah = parsed.surahs[1];
+    expect(baqarah.roadmap.length).toBeGreaterThanOrEqual(100);
+    expect((baqarah.citationLinks ?? []).length).toBeGreaterThanOrEqual(30);
+    expect((baqarah.clusters ?? []).map((c) => c.id)).toContain("zahrawan");
+
+    // Total roadmap covers all 1,231 topical sections across the Mushaf
+    expect(totalRoadmapSections).toBeGreaterThanOrEqual(1200);
+    expect(totalCitationBridges).toBeGreaterThanOrEqual(1000);
+    expect(totalSisterLinks).toBeGreaterThanOrEqual(320);
+    expect(totalClusterMemberships).toBeGreaterThanOrEqual(90);
+
+    // Verify Ayah-level connections and Sahih Asbab al-Nuzul are uncapped
+    const baqarahInsights = JSON.parse(
+      fs.readFileSync(
+        path.join(process.cwd(), "public/assets/study/insights/s002.json"),
+        "utf-8"
+      )
+    ) as SurahInsightsData;
+    expect(baqarahInsights.verses["37"].connections.length).toBeGreaterThan(4);
+    expect(baqarahInsights.verses["89"].prophetic.ar.length).toBeGreaterThan(
+      1000
+    );
+    expect(
+      baqarahInsights.verses["255"].lifeToday.reflectionsAr.length
+    ).toBeGreaterThanOrEqual(3);
   });
 });
