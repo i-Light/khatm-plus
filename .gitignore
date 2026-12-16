@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-ssr/
+.capacitor/
+android/
+ios/
+*.local
+.DS_Store
+Thumbs.db
+coverage/
+.mcp_screenshots/
+*.tsbuildinfo
