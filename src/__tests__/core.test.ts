@@ -30,6 +30,7 @@ import {
   detectContextualRewards,
   NIYYAH_INTENTIONS,
 } from "../data/niyyahRewardsData";
+import { ArabicStrings, toArabicDigits } from "../data/strings";
 
 describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
   it("computes strictly ordered Egyptian Survey prayer times for Imbaba (30.0763, 31.2089)", () => {
@@ -378,5 +379,31 @@ describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
     const nextCd = getNextSlotCountdown(days[0], days[1], now);
     expect(nextCd.slotId).toBe("asr");
     expect(nextCd.pages).toEqual([10, 11, 12]);
+  });
+
+  it("enforces standard Arabic numerals (0-9) everywhere with zero Eastern Indian digits (0x0660-0x0669)", () => {
+    expect(ArabicStrings.formatNumber(604)).toBe("604");
+    expect(ArabicStrings.formatNumber(0)).toBe("0");
+    expect(toArabicDigits(1234567890)).toBe("1234567890");
+    expect(toArabicDigits("\u0661\u0662\u0663")).toBe("123");
+
+    const easternDigitRegex = /[\u0660-\u0669\u06F0-\u06F9]/;
+    const scanDir = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          scanDir(full);
+        } else if (/\.(ts|tsx|json)$/.test(entry.name)) {
+          const content = fs.readFileSync(full, "utf-8");
+          expect(
+            easternDigitRegex.test(content),
+            `Unexpected Eastern Indian digit in ${full}`
+          ).toBe(false);
+        }
+      }
+    };
+
+    scanDir(path.join(process.cwd(), "src"));
+    scanDir(path.join(process.cwd(), "public/assets/study"));
   });
 });

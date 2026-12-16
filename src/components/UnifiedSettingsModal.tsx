@@ -92,7 +92,7 @@ const TAJWEED_GUIDE_ITEMS: ReadonlyArray<{
 }> = [
   {
     color: "#E30000",
-    arTitle: "المد اللازم (٦ حركات)",
+    arTitle: "المد اللازم (6 حركات)",
     enTitle: "Necessary Madd Lazim (6 counts)",
     arDesc: "يمد ست حركات لزوماً عند سكون أصلي أو شدة بعد حرف المد.",
     enDesc: "Hold strictly for 6 counts before permanent sukoon or shaddah.",
@@ -100,7 +100,7 @@ const TAJWEED_GUIDE_ITEMS: ReadonlyArray<{
   },
   {
     color: "#FF8E3B",
-    arTitle: "المد الواجب المتصل (٤–٥ حركات)",
+    arTitle: "المد الواجب المتصل (4–5 حركات)",
     enTitle: "Obligatory Madd Wajib (4–5 counts)",
     arDesc: "حرف مد تلاه همز في نفس الكلمة.",
     enDesc: "Madd letter followed by Hamzah within the same word.",
@@ -108,7 +108,7 @@ const TAJWEED_GUIDE_ITEMS: ReadonlyArray<{
   },
   {
     color: "#FF5E8E",
-    arTitle: "المد الجائز والطبيعي (٢–٦ حركات)",
+    arTitle: "المد الجائز والطبيعي (2–6 حركات)",
     enTitle: "Permissible & Normal Madd (2–6 counts)",
     arDesc: "المد المنفصل والعارض للسكون والمد الطبيعي.",
     enDesc: "Munfasil, Arid lis-Sukoon (on pause), and 2-count natural madd.",
@@ -446,7 +446,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     </div>
                     <div style={{ fontSize: 12, color: colors.textSubtle }}>
                       {isAr
-                        ? "٤ سمات مريحة للعين مع دعم كامل للعربية والإنجليزية"
+                        ? "4 سمات مريحة للعين مع دعم كامل للعربية والإنجليزية"
                         : "4 eye-comfort reading surfaces & bilingual RTL/LTR"}
                     </div>
                   </div>
@@ -951,7 +951,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     >
                       <span>
                         {isAr
-                          ? `تنبيهات الـ ٤٨ ساعة القادمة (${strings.formatNumber(queuedAlarms.length)})`
+                          ? `تنبيهات الـ 48 ساعة القادمة (${strings.formatNumber(queuedAlarms.length)})`
                           : `48-Hour Alarm Queue (${queuedAlarms.length})`}
                       </span>
                       <span style={{ fontSize: 10 }}>
@@ -1040,7 +1040,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     </div>
                     <div style={{ fontSize: 12, color: colors.textSubtle }}>
                       {isAr
-                        ? "٦٠٤ خطوط مجمع الملك فهد مع تلوين التجويد السباعي"
+                        ? "604 خطوط مجمع الملك فهد مع تلوين التجويد السباعي"
                         : "604 Madinah Mushaf fonts with 7-rule COLR layers"}
                     </div>
                   </div>
@@ -1344,13 +1344,13 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                         {
                           id: "lite",
                           label: isAr
-                            ? "خفيف ٢٥ ميجا (للجوال)"
+                            ? "خفيف 25 ميجا (للجوال)"
                             : "Lite • 25 MB (Phones)",
                         },
                         {
                           id: "full",
                           label: isAr
-                            ? "كامل ٦٥ ميجا (دقة قصوى)"
+                            ? "كامل 65 ميجا (دقة قصوى)"
                             : "Full • 65 MB (Max)",
                         },
                       ] as const
@@ -1493,10 +1493,10 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     >
                       {selectedModelTier === "lite"
                         ? isAr
-                          ? "تفعيل النموذج الخفيف المدمج (٢٥ ميجا)"
+                          ? "تفعيل النموذج الخفيف المدمج (25 ميجا)"
                           : "Activate 25 MB Lite Model (Bundled Offline)"
                         : isAr
-                          ? "تحميل النموذج الكامل (٦٥ ميجا • دقة قصوى)"
+                          ? "تحميل النموذج الكامل (65 ميجا • دقة قصوى)"
                           : "Download 65 MB Full Model (Max Accuracy)"}
                     </button>
                   )}
@@ -1551,7 +1551,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     </div>
                     <div style={{ fontSize: 11.5, color: colors.textSubtle }}>
                       {isAr
-                        ? "ينتقل بعد ١.٥ ثانية من آخر كلمة مع استمرار التتبع"
+                        ? "ينتقل بعد 1.5 ثانية من آخر كلمة مع استمرار التتبع"
                         : "Moves to next Surah 1.5s after final word"}
                     </div>
                   </div>
@@ -1843,7 +1843,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                   >
                     <span style={{ fontSize: 12.5, fontWeight: 750 }}>
                       {isAr
-                        ? "تخزين خطوط المصحف الـ ٦٠٤ بالكامل بدون إنترنت"
+                        ? "تخزين خطوط المصحف الـ 604 بالكامل بدون إنترنت"
                         : "Pre-cache All 604 Mushaf Page Fonts Offline"}
                     </span>
                     {offlineSnap.isDownloaded ? (

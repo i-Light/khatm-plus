@@ -1,4 +1,4 @@
-const CACHE_NAME = "quran-tajweed-offline-v1";
+const CACHE_NAME = "quran-tajweed-offline-v3";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
@@ -25,12 +25,12 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests (HTML): Network first, fallback to cached index.html when offline
+  // Navigation requests (HTML): Network first with no-store so remote deploys update immediately
   if (req.mode === "navigate") {
     event.respondWith(
       (async () => {
         try {
-          const netRes = await fetch(req);
+          const netRes = await fetch(req, { cache: "no-store" });
           if (netRes && netRes.ok) {
             const cache = await caches.open(CACHE_NAME);
             cache.put(req, netRes.clone());
@@ -54,21 +54,51 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets (fonts, TSV/BIN data, JS/CSS bundles, ORT WASM/MJS, icons): Cache first, then network
+  // Immutable heavy binary assets (604 Mushaf fonts, ONNX model, ORT WASM, colr_layers.bin): Cache-first
+  const isImmutableBinary =
+    url.pathname.includes("/assets/fonts/") ||
+    url.pathname.includes("/model/") ||
+    url.pathname.includes("/ort/") ||
+    url.pathname.includes("/assets/data/") ||
+    url.pathname.includes("/assets/tilawa/");
+
+  if (isImmutableBinary) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match(req, { ignoreSearch: false });
+        if (cached) return cached;
+        try {
+          const netRes = await fetch(req);
+          if (netRes && netRes.ok) {
+            cache.put(req, netRes.clone());
+          }
+          return netRes;
+        } catch {
+          return (
+            (await cache.match(req, { ignoreSearch: true })) ||
+            new Response("", { status: 503, statusText: "Offline" })
+          );
+        }
+      })()
+    );
+    return;
+  }
+
+  // App JS/CSS bundles & study JSON: Network-first with offline cache fallback
   event.respondWith(
     (async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(req, { ignoreSearch: false });
-      if (cached) return cached;
-
       try {
-        const netRes = await fetch(req);
+        const netRes = await fetch(req, { cache: "no-cache" });
         if (netRes && netRes.ok) {
+          const cache = await caches.open(CACHE_NAME);
           cache.put(req, netRes.clone());
         }
         return netRes;
       } catch {
+        const cache = await caches.open(CACHE_NAME);
         return (
+          (await cache.match(req, { ignoreSearch: false })) ||
           (await cache.match(req, { ignoreSearch: true })) ||
           new Response("", { status: 503, statusText: "Offline" })
         );

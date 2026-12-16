@@ -1558,7 +1558,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           </span>
           <span className="tnum">
             {isAr
-              ? `صفحة ${strings.formatNumber(item.page)} من ٦٠٤`
+              ? `صفحة ${strings.formatNumber(item.page)} من 604`
               : `Page ${item.page} of 604`}
           </span>
         </div>
@@ -1709,7 +1709,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               }}
             >
               {isAr
-                ? `ص ${strings.formatNumber(currentPage)}/٦٠٤ • جزء ${strings.formatNumber(currentJuz)} • آية ${strings.formatNumber(currentReadingVerseNumber)}`
+                ? `ص ${strings.formatNumber(currentPage)}/604 • جزء ${strings.formatNumber(currentJuz)} • آية ${strings.formatNumber(currentReadingVerseNumber)}`
                 : `p. ${currentPage}/604 • Juz ${currentJuz} • Ayah ${currentReadingVerseNumber}`}
             </div>
           </button>
@@ -2291,7 +2291,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                                 </span>
                                 <span className="tnum">
                                   {isAr
-                                    ? `صفحة ${strings.formatNumber(block.page)} من ٦٠٤`
+                                    ? `صفحة ${strings.formatNumber(block.page)} من 604`
                                     : `Page ${block.page} of 604`}
                                 </span>
                               </div>
@@ -2853,7 +2853,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 onClick={onLogFreeWirdPages}
                 title={
                   isAr
-                    ? "تسجيل ٤ صفحات مكتملة في ورد اليوم"
+                    ? "تسجيل 4 صفحات مكتملة في ورد اليوم"
                     : "Log +4 pages toward today's prayer Wird"
                 }
                 className="qt-tap-btn tnum"
@@ -2896,7 +2896,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                   }}
                 >
                   {isAr
-                    ? `+٤ص (${strings.formatNumber(pagesReadToday)}/${strings.formatNumber(dailyPagesGoal)})`
+                    ? `+4ص (${strings.formatNumber(pagesReadToday)}/${strings.formatNumber(dailyPagesGoal)})`
                     : `+4p (${pagesReadToday}/${dailyPagesGoal})`}
                 </span>
               </button>

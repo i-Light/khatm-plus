@@ -83,7 +83,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
   const filterTabs: Array<{ id: LensFilter; label: string }> = [
     {
       id: "all",
-      label: isAr ? "الكل (٣)" : "All 3",
+      label: isAr ? "الكل (3)" : "All 3",
     },
     {
       id: "connections",

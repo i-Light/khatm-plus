@@ -356,17 +356,26 @@ async function idbPutJson<T>(key: string, val: T): Promise<void> {
   });
 }
 
+function normalizeToWesternNumerals(raw: string): string {
+  return raw.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (ch) => {
+    const cp = ch.charCodeAt(0);
+    return String(cp >= 0x06f0 ? cp - 0x06f0 : cp - 0x0660);
+  });
+}
+
 function stripHtmlTags(raw: string): string {
-  return raw
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|h[1-6]|li)>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return normalizeToWesternNumerals(
+    raw
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|h[1-6]|li)>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, "&")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+  );
 }
 
 class StudyRepository {
@@ -433,17 +442,25 @@ class StudyRepository {
         const doc = (await resp.json()) as {
           ayahs?: Record<string, string>;
         };
-        const ayahs = doc.ayahs ?? {};
+        const rawAyahs = doc.ayahs ?? {};
+        const ayahs: Record<string, string> = {};
+        for (const [k, val] of Object.entries(rawAyahs)) {
+          ayahs[k] = normalizeToWesternNumerals(String(val ?? ""));
+        }
         this.tafsirCache.set(key, ayahs);
         return ayahs;
       }
 
-      // Check IndexedDB cache first for non-bundled editions (Ibn Kathir / Ibn Ashur / Maariful Quran)
+      // Check IndexedDB cache first for non-bundled editions (Ibn Kathir / Al-Baghawi / Al-Tabari)
       const idbKey = `tafsir:${key}`;
       const cached = await idbGetJson<Record<string, string>>(idbKey);
       if (cached) {
-        this.tafsirCache.set(key, cached);
-        return cached;
+        const normalizedCached: Record<string, string> = {};
+        for (const [k, val] of Object.entries(cached)) {
+          normalizedCached[k] = normalizeToWesternNumerals(String(val ?? ""));
+        }
+        this.tafsirCache.set(key, normalizedCached);
+        return normalizedCached;
       }
 
       const slug = meta.cdnSlug ?? meta.id;

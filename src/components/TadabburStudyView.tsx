@@ -856,7 +856,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                 >
                   <span style={{ fontWeight: 750, color: colors.textPrimary }}>
                     {isAr
-                      ? `صفحة ${strings.formatNumber(v.page)} من ٦٠٤ • الجزء ${strings.formatNumber(v.juz)}`
+                      ? `صفحة ${strings.formatNumber(v.page)} من 604 • الجزء ${strings.formatNumber(v.juz)}`
                       : `Page ${v.page} of 604 • Juz ${v.juz}`}
                   </span>
 

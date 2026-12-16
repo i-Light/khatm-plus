@@ -406,8 +406,11 @@ class QuranRepository {
     const trimmed = query.trim();
     if (!trimmed) return [];
 
-    // Convert Arabic-Indic digits to Western digits for key search like ٢:٢٥٥
-    const asciiDigits = trimmed.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+    // Normalize any Eastern Arabic-Indic keyboard input digits to standard Arabic numerals (0-9)
+    const asciiDigits = trimmed.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => {
+      const cp = d.charCodeAt(0);
+      return String(cp >= 0x06f0 ? cp - 0x06f0 : cp - 0x0660);
+    });
     const keyMatch = /^(\d{1,3})\s*[:/\s]\s*(\d{1,3})$/.exec(asciiDigits);
     if (keyMatch) {
       const sid = parseInt(keyMatch[1], 10);

@@ -625,7 +625,7 @@ export const App: React.FC = () => {
     }));
     showToast(
       isArabic
-        ? "تم تسجيل +٤ صفحات إضافية في ورد اليوم والختمة"
+        ? "تم تسجيل +4 صفحات إضافية في ورد اليوم والختمة"
         : "Logged +4 extra pages toward today's quota & Khatma"
     );
   }, [todaySchedule, handleToggleSlotDone, isArabic, showToast]);

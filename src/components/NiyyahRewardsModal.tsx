@@ -665,7 +665,7 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
                       whiteSpace: "nowrap",
                     }}
                   >
-                    {isAr ? "تحديد الكل (٨)" : "Select All 8"}
+                    {isAr ? "تحديد الكل (8)" : "Select All 8"}
                   </button>
                 )}
               </div>

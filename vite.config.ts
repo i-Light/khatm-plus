@@ -33,5 +33,10 @@ export default defineConfig({
     port: 4179,
     host: true,
     allowedHosts: true,
+    headers: {
+      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+      Pragma: "no-cache",
+      Expires: "0",
+    },
   },
 });

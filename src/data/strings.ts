@@ -13,10 +13,18 @@ export function resolveIsArabic(language: AppLanguageCode): boolean {
   return true;
 }
 
-const ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
+/**
+ * Always format numbers with standard Arabic numerals (0-9), never Eastern Arabic-Indic (Indian) numerals.
+ */
+export function toWesternNumerals(input: number | string): string {
+  return String(input).replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (ch) => {
+    const cp = ch.charCodeAt(0);
+    return String(cp >= 0x06f0 ? cp - 0x06f0 : cp - 0x0660);
+  });
+}
 
 export function toArabicDigits(num: number | string): string {
-  return String(num).replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)] ?? d);
+  return toWesternNumerals(num);
 }
 
 export const ENGLISH_SURAH_NAMES: readonly string[] = [
@@ -240,7 +248,7 @@ export const ArabicStrings: AppStrings = {
   continueReadingPrefix: (name) => `إكمال القراءة: سورة ${name}`,
   continueSubtext: (page, verse) => `صفحة ${toArabicDigits(page)} • آية ${toArabicDigits(verse)}`,
   continueArrow: "متابعة ◀",
-  searchPlaceholder: "ابحث باسم السورة، رقم الصفحة، أو نص الآية (مثال: الكرسي، ٢:٢٥٥)...",
+  searchPlaceholder: "ابحث باسم السورة، رقم الصفحة، أو نص الآية (مثال: الكرسي، 2:255)...",
   surahsTabTitle: (count) => `سور القرآن (${toArabicDigits(count)})`,
   bookmarksTabTitle: (count) => `العلامات المرجعية (${toArabicDigits(count)})`,
   surahTitlePrefix: (name) => `سورة ${name}`,
@@ -304,19 +312,19 @@ export const ArabicStrings: AppStrings = {
   closeGuideButton: "إغلاق الدليل",
   tajweedRules: [
     {
-      title: "المد اللازم (٦ حركات)",
+      title: "المد اللازم (6 حركات)",
       subtitle: "أحمر داكن • أطول المدود",
       description: "المد اللازم الكلمي والحرفي، المثقل والمخفف.",
       example: "مثل: الحَاقَّةُ، دَابَّةٍ، الٓمٓ، قٓ",
     },
     {
-      title: "المد الواجب والمنفصل (٤ أو ٥ حركات)",
+      title: "المد الواجب والمنفصل (4 أو 5 حركات)",
       subtitle: "برتقالي • مد متصل ومنفصل",
       description: "المد المتصل والمد المنفصل ومد الصلة الكبرى.",
       example: "مثل: جَآءَ، سُوٓءَ، بِمَآ أُنزِلَ، أَنفُسَكُمْ",
     },
     {
-      title: "المد الجائز والبدل والصلة (٢ أو ٤ أو ٦ حركات)",
+      title: "المد الجائز والبدل والصلة (2 أو 4 أو 6 حركات)",
       subtitle: "وردي • عارض وبدل ولين",
       description: "المد العارض للسكون، ومد البدل، ومد اللين.",
       example: "مثل: الرَّحِيمِ، ءَامَنُوا، إِيمَانًا، خَوْفٍ",

@@ -111,7 +111,7 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
               max={604}
               value={pageJump}
               onChange={(e) => setPageJump(e.target.value)}
-              placeholder={strings.isArabic ? "صفحة ١-٦٠٤" : "Page 1–604"}
+              placeholder={strings.isArabic ? "صفحة 1-604" : "Page 1–604"}
               style={{
                 width: 98,
                 borderRadius: 999,

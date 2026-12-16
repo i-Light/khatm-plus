@@ -199,7 +199,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
     return Array.from({ length: 7 }, (_, i) => {
       const d = addCairoDays(now, i - 6);
       const parts = getCairoDateParts(d);
-      const weekday = new Intl.DateTimeFormat(isAr ? "ar-EG" : "en-US", {
+      const weekday = new Intl.DateTimeFormat(
+        isAr ? "ar-EG-u-nu-latn" : "en-US",
+        {
         timeZone: "Africa/Cairo",
         weekday: "narrow",
       }).format(d);
@@ -218,7 +220,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
 
   const formatRangeLocalized = (pages: number[]) => {
     if (!pages.length) {
-      return isAr ? "٠ ص (مُغطّى بالزيادة)" : "0p (Covered by extra)";
+      return isAr ? "0 ص (مُغطّى بالزيادة)" : "0p (Covered by extra)";
     }
     const first = pages[0] ?? 1;
     const last = pages[pages.length - 1] ?? first;
@@ -329,7 +331,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     : state.location.label}{" "}
                   •{" "}
                   {isAr
-                    ? `صفحة ${strings.formatNumber(state.cursorPage)}/٦٠٤`
+                    ? `صفحة ${strings.formatNumber(state.cursorPage)}/604`
                     : `p. ${state.cursorPage}/604`}
                 </span>
               </div>
@@ -778,12 +780,12 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 },
                 {
                   id: "surahs",
-                  label: isAr ? "المصحف (١١٤)" : "Mushaf (114)",
+                  label: isAr ? "المصحف (114)" : "Mushaf (114)",
                   icon: <OpenMushafIcon size={16} />,
                 },
                 {
                   id: "schedule",
-                  label: isAr ? "خطة ٧ أيام" : "7-Day Plan",
+                  label: isAr ? "خطة 7 أيام" : "7-Day Plan",
                   icon: <CalendarPlanIcon size={16} />,
                 },
               ] as const
@@ -890,7 +892,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                       }}
                     >
                       {isAr
-                        ? "قرأتها ورقياً (+٤ صفحات) ←"
+                        ? "قرأتها ورقياً (+4 صفحات) ←"
                         : "Advance +4p read on paper →"}
                     </button>
                   </div>
@@ -914,7 +916,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                   }}
                 >
                   {isAr
-                    ? "مواقيت إمبابة وأوراد اليوم (٤ صفحات لكل صلاة)"
+                    ? "مواقيت إمبابة وأوراد اليوم (4 صفحات لكل صلاة)"
                     : "Imbaba Prayer Schedule & 4-Page Wirds"}
                 </span>
                 <span
@@ -2075,7 +2077,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     }}
                   >
                     {isAr
-                      ? `ص ${strings.formatNumber(state.cursorPage)} / ٦٠٤ (${strings.formatNumber(mushafPct)}%)`
+                      ? `ص ${strings.formatNumber(state.cursorPage)} / 604 (${strings.formatNumber(mushafPct)}%)`
                       : `p. ${state.cursorPage} / 604 (${mushafPct}%)`}
                   </span>
                 </div>
@@ -2111,7 +2113,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 >
                   <span>
                     {isAr
-                      ? `الجزء ${strings.formatNumber(currentJuz)} من ٣٠`
+                      ? `الجزء ${strings.formatNumber(currentJuz)} من 30`
                       : `Juz ${currentJuz} of 30`}
                   </span>
                   <button
@@ -2149,10 +2151,10 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                   }}
                 >
                   <span style={{ fontSize: 13.5, fontWeight: 800 }}>
-                    {isAr ? "انتظام آخر ٧ أيام" : "Last 7 Days Consistency"}
+                    {isAr ? "انتظام آخر 7 أيام" : "Last 7 Days Consistency"}
                   </span>
                   <span style={{ fontSize: 11.5, color: colors.textSubtle }}>
-                    {isAr ? "٥ نقاط = ٢٠ صفحة" : "5 dots = 20 pages"}
+                    {isAr ? "5 نقاط = 20 صفحة" : "5 dots = 20 pages"}
                   </span>
                 </div>
 

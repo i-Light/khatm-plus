@@ -50,7 +50,7 @@ ASBAB_SAHIH_URL = "https://raw.githubusercontent.com/mostafaahmed97/asbab-al-nuz
 
 AR_DIACRITICS_RE = re.compile(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640﴿﴾()\[\]«»\"'،؛:.؟!]")
 HTML_TAG_RE = re.compile(r"<[^>]+>")
-ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+ARABIC_DIGITS = str.maketrans("0123456789", "0123456789")
 
 
 def normalize_ar(s: str) -> str:
@@ -299,7 +299,7 @@ def parse_tadabbur_wa_amal(raw_text: str, target_ayah: int, target_uthmani: str)
             continue
 
         if section == "reflections":
-            m_num = re.match(r"^[٠-٩\d]+\s*[-–.]\s*(.*)$", ln)
+            m_num = re.match(r"^[0-9\d]+\s*[-–.]\s*(.*)$", ln)
             if m_num:
                 flush_reflection()
                 rest = m_num.group(1).strip()
@@ -314,7 +314,7 @@ def parse_tadabbur_wa_amal(raw_text: str, target_ayah: int, target_uthmani: str)
             else:
                 cur_body.append(ln)
         elif section == "actions":
-            cleaned = re.sub(r"^[٠-٩\d]+\s*[-–.]\s*", "", ln).strip()
+            cleaned = re.sub(r"^[0-9\d]+\s*[-–.]\s*", "", ln).strip()
             if not cleaned:
                 continue
             norm_c = normalize_ar(cleaned)
@@ -348,7 +348,7 @@ def parse_tadabbur_wa_amal(raw_text: str, target_ayah: int, target_uthmani: str)
 def extract_explicit_citations(texts: list[str], surah_name_to_id: dict[str, int], current_sid: int, current_v: int, verse_lookup: dict) -> list[tuple[str, str]]:
     found = []
     seen = set()
-    pattern = re.compile(r"\[([^\[\]:]{2,22})\s*:\s*([٠-٩\d]+)\]")
+    pattern = re.compile(r"\[([^\[\]:]{2,22})\s*:\s*([0-9\d]+)\]")
     for txt in texts:
         if not txt:
             continue

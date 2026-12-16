@@ -42,7 +42,7 @@ const dayKey = (ms: number): string => {
 export const ReadingHistoryPage: React.FC<Props> = ({ strings, colors, refreshKey, onOpen, onDismiss }) => {
   const [version, setVersion] = useState(0);
   const [confirmClear, setConfirmClear] = useState(false);
-  const locale = strings.isArabic ? "ar" : "en";
+  const locale = strings.isArabic ? "ar-u-nu-latn" : "en-US";
 
   const sessions = useMemo(() => group(quranRepo.getReadingSessions()), [version, refreshKey]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());

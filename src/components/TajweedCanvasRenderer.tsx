@@ -133,6 +133,105 @@ export function drawColoredGlyphString(
   }
 }
 
+export function drawAyahEndMedallion(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  verseNumber: number,
+  rightX: number,
+  baselineY: number,
+  fontId: number,
+  textSizePx: number,
+  isDarkTheme = true,
+  isTajweedEnabled = true
+): void {
+  const family = quranRepo.getFontFamilyForId(fontId);
+  ctx.font = `${textSizePx}px "${family}"`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+
+  let penX = rightX;
+  let circleCenterX = rightX;
+  let circleCenterY = baselineY - textSizePx * 0.28;
+  let innerDiameter = textSizePx * 0.58;
+  let drewOrnamentLayers = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const cp = ch.charCodeAt(0);
+    ctx.font = `${textSizePx}px "${family}"`;
+    const charAdvance = ctx.measureText(ch).width;
+    penX -= charAdvance;
+
+    const layers = quranRepo.getColrLayers(fontId, cp);
+    if (layers && layers.length > 0) {
+      for (let l = 0; l < layers.length; l++) {
+        const packed = layers[l];
+        const layerCp = (packed >>> 8) & 0xffff;
+        const colorId = packed & 0xff;
+        // Skip the font's built-in Eastern Indian digit layer (colorId 13 or 0)
+        if (colorId === 13 || colorId === 0) {
+          continue;
+        }
+        const layerCh = String.fromCharCode(layerCp);
+        if (colorId === 12) {
+          const m = ctx.measureText(layerCh);
+          if (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent > 2) {
+            innerDiameter =
+              m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+            circleCenterY =
+              baselineY -
+              (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) * 0.5;
+            circleCenterX =
+              penX +
+              (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) * 0.5;
+          } else {
+            circleCenterX = penX + charAdvance * 0.5;
+          }
+        }
+        ctx.fillStyle = isTajweedEnabled
+          ? getTajweedColor(colorId, isDarkTheme)
+          : colorId === 12
+            ? isDarkTheme
+              ? "#263238"
+              : "#334155"
+            : getNormalTextColor(isDarkTheme);
+        ctx.fillText(layerCh, penX, baselineY);
+        drewOrnamentLayers = true;
+      }
+    }
+  }
+
+  const numStr = String(verseNumber);
+  if (!drewOrnamentLayers) {
+    const r = textSizePx * 0.36;
+    circleCenterX = (penX + rightX) * 0.5;
+    circleCenterY = baselineY - textSizePx * 0.28;
+    innerDiameter = r * 1.75;
+    ctx.beginPath();
+    ctx.arc(circleCenterX, circleCenterY, r, 0, Math.PI * 2);
+    ctx.fillStyle = isDarkTheme ? "#2E544F" : "#1E3A34";
+    ctx.fill();
+    ctx.strokeStyle = isDarkTheme ? "#AA8A1C" : "#B45309";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  const scaleFactor =
+    numStr.length === 1 ? 0.56 : numStr.length === 2 ? 0.45 : 0.35;
+  const digitFontPx = Math.max(9, innerDiameter * scaleFactor);
+  ctx.save();
+  ctx.font = `800 ${digitFontPx}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  const dm = ctx.measureText(numStr);
+  const digitY =
+    circleCenterY +
+    (dm.actualBoundingBoxAscent - dm.actualBoundingBoxDescent) * 0.5;
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillText(numStr, circleCenterX, digitY);
+  ctx.restore();
+}
+
 export function buildCenteredSurahLines(
   verses: VerseData[],
   fontSizePx: number,
@@ -430,16 +529,30 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
           ctx.fill();
         }
 
-        drawColoredGlyphString(
-          ctx,
-          t.text,
-          tRight,
-          baselineY,
-          t.verse.page,
-          fontSizePx,
-          isDarkTheme,
-          isTajweedEnabled
-        );
+        if (t.isAyahEnd) {
+          drawAyahEndMedallion(
+            ctx,
+            t.text,
+            t.verse.verseNumber,
+            tRight,
+            baselineY,
+            t.verse.page,
+            fontSizePx,
+            isDarkTheme,
+            isTajweedEnabled
+          );
+        } else {
+          drawColoredGlyphString(
+            ctx,
+            t.text,
+            tRight,
+            baselineY,
+            t.verse.page,
+            fontSizePx,
+            isDarkTheme,
+            isTajweedEnabled
+          );
+        }
       }
     }, [
       line,
