@@ -285,9 +285,11 @@ interface TajweedCenteredLineRowProps {
   isDarkTheme: boolean;
   isTajweedEnabled: boolean;
   activeVoiceWordKey: string | null;
+  activeInspectedWordKey?: string | null;
   mistakeWordKeys: Record<string, string>;
   voiceHighlightOpacity: number;
   onSingleTapEmptyOrWord: () => void;
+  onWordTap?: (token: CenteredLineToken) => void;
   onAyahNumberTap: (verse: VerseData) => void;
   onLongPressVerse: (verse: VerseData) => void;
 }
@@ -302,9 +304,11 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
     isDarkTheme,
     isTajweedEnabled,
     activeVoiceWordKey,
+    activeInspectedWordKey = null,
     mistakeWordKeys,
     voiceHighlightOpacity,
     onSingleTapEmptyOrWord,
+    onWordTap,
     onAyahNumberTap,
     onLongPressVerse,
   }) => {
@@ -392,6 +396,13 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
             ctx.strokeStyle = `rgba(16, 185, 129, ${strokeAlpha})`;
             ctx.lineWidth = 2;
             ctx.stroke();
+          } else if (activeInspectedWordKey === t.wordKey) {
+            drawRoundedRect(ctx, tLeft - 6, 3, t.widthPx + 12, rowHeight - 6, 10);
+            ctx.fillStyle = "rgba(217, 164, 65, 0.28)";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(217, 164, 65, 0.92)";
+            ctx.lineWidth = 1.9;
+            ctx.stroke();
           }
         }
 
@@ -427,13 +438,19 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
       isDarkTheme,
       isTajweedEnabled,
       activeVoiceWordKey,
+      activeInspectedWordKey,
       mistakeWordKeys,
       voiceHighlightOpacity,
     ]);
 
     const getHitInfo = (clientX: number) => {
       const rect = canvasRef.current?.getBoundingClientRect();
-      if (!rect) return { ayahEnd: null as VerseData | null, nearest: null as VerseData | null };
+      if (!rect)
+        return {
+          ayahEnd: null as VerseData | null,
+          wordToken: null as CenteredLineToken | null,
+          nearest: null as VerseData | null,
+        };
       const x = clientX - rect.left;
       const rowW = rect.width;
       const lineRightX = Math.max(
@@ -443,6 +460,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
 
       let ayahEnd: VerseData | null = null;
       let hitToken: VerseData | null = null;
+      let wordToken: CenteredLineToken | null = null;
       let bestDist = Infinity;
       let nearest: VerseData | null = null;
 
@@ -451,6 +469,9 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
         const tLeft = tRight - t.widthPx;
         if (t.isAyahEnd && x >= tLeft - 14 && x <= tRight + 14) {
           ayahEnd = t.verse;
+        }
+        if (!t.isAyahEnd && t.wordIndex > 0 && x >= tLeft - 6 && x <= tRight + 6) {
+          wordToken = t;
         }
         if (x >= tLeft - 12 && x <= tRight + 12) {
           hitToken = t.verse;
@@ -462,7 +483,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
           nearest = t.verse;
         }
       }
-      return { ayahEnd, nearest: hitToken ?? nearest };
+      return { ayahEnd, wordToken, nearest: hitToken ?? nearest };
     };
 
     const clearLongPress = () => {
@@ -512,9 +533,11 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
           if (start && (Math.abs(e.clientX - start.x) > 12 || Math.abs(e.clientY - start.y) > 12)) {
             return;
           }
-          const { ayahEnd } = getHitInfo(e.clientX);
+          const { ayahEnd, wordToken } = getHitInfo(e.clientX);
           if (ayahEnd) {
             onAyahNumberTap(ayahEnd);
+          } else if (wordToken && onWordTap) {
+            onWordTap(wordToken);
           } else {
             onSingleTapEmptyOrWord();
           }
