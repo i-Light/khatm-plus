@@ -1,0 +1,108 @@
+{
+  "editions": [
+    {
+      "id": "ar-mukhtasar",
+      "lang": "ar",
+      "shortAr": "المختصر",
+      "shortEn": "Al-Mukhtasar (AR)",
+      "titleAr": "المختصر في تفسير القرآن الكريم",
+      "titleEn": "Al-Mukhtasar fi Tafsir al-Qur'an (Arabic)",
+      "authorAr": "مركز تفسير للدراسات القرآنية",
+      "authorEn": "Tafsir Center for Quranic Studies",
+      "bundled": true
+    },
+    {
+      "id": "ar-muyassar",
+      "lang": "ar",
+      "shortAr": "الميسر",
+      "shortEn": "Al-Muyassar (AR)",
+      "titleAr": "التفسير الميسر",
+      "titleEn": "Al-Tafsir al-Muyassar (King Fahd Complex)",
+      "authorAr": "مجمع الملك فهد لطباعة المصحف الشريف",
+      "authorEn": "King Fahd Glorious Quran Printing Complex",
+      "bundled": true
+    },
+    {
+      "id": "ar-saadi",
+      "lang": "ar",
+      "shortAr": "السعدي",
+      "shortEn": "Al-Sa'di (AR)",
+      "titleAr": "تيسير الكريم الرحمن (تفسير السعدي)",
+      "titleEn": "Tafsir As-Sa'di (Arabic)",
+      "authorAr": "الشيخ عبد الرحمن بن ناصر السعدي",
+      "authorEn": "Shaykh Abdur-Rahman ibn Nasir as-Sa'di",
+      "bundled": true
+    },
+    {
+      "id": "en-mukhtasar",
+      "lang": "en",
+      "shortAr": "المختصر (EN)",
+      "shortEn": "Al-Mukhtasar",
+      "titleAr": "المختصر في التفسير (إنجليزي)",
+      "titleEn": "Abridged Explanation of the Qur'an (Al-Mukhtasar)",
+      "authorAr": "مركز تفسير للدراسات القرآنية",
+      "authorEn": "Tafsir Center for Quranic Studies",
+      "bundled": true
+    },
+    {
+      "id": "en-saheeh",
+      "lang": "en",
+      "shortAr": "ترجمة المعاني",
+      "shortEn": "Sahih Intl",
+      "titleAr": "ترجمة معاني القرآن (صحيح إنترناشونال)",
+      "titleEn": "Sahih International Translation of Meanings",
+      "authorAr": "مركز نور الدولي",
+      "authorEn": "Saheeh International / Noor International",
+      "bundled": true
+    },
+    {
+      "id": "ar-ibn-kathir",
+      "lang": "ar",
+      "shortAr": "ابن كثير",
+      "shortEn": "Ibn Kathir (AR)",
+      "titleAr": "تفسير القرآن العظيم (ابن كثير)",
+      "titleEn": "Tafsir Ibn Kathir (Arabic)",
+      "authorAr": "الحافظ عماد الدين ابن كثير",
+      "authorEn": "Hafiz Ibn Kathir",
+      "bundled": false,
+      "cdnSlug": "ar-tafsir-ibn-kathir"
+    },
+    {
+      "id": "ar-baghawi",
+      "lang": "ar",
+      "shortAr": "البغوي",
+      "shortEn": "Al-Baghawi (AR)",
+      "titleAr": "معالم التنزيل (تفسير البغوي)",
+      "titleEn": "Ma'alim al-Tanzil — Tafsir al-Baghawi",
+      "authorAr": "الإمام محيي السنة الحسين بن مسعود البغوي",
+      "authorEn": "Imam al-Baghawi (Muhyi al-Sunnah)",
+      "bundled": false,
+      "cdnSlug": "ar-tafsir-al-baghawi"
+    },
+    {
+      "id": "ar-tabari",
+      "lang": "ar",
+      "shortAr": "الطبري",
+      "shortEn": "Al-Tabari (AR)",
+      "titleAr": "جامع البيان عن تأويل آي القرآن (تفسير الطبري)",
+      "titleEn": "Jami' al-Bayan — Tafsir al-Tabari",
+      "authorAr": "الإمام محمد بن جرير الطبري",
+      "authorEn": "Imam Ibn Jarir al-Tabari",
+      "bundled": false,
+      "cdnSlug": "ar-tafsir-al-tabari"
+    },
+    {
+      "id": "en-ibn-kathir",
+      "lang": "en",
+      "shortAr": "ابن كثير (EN)",
+      "shortEn": "Ibn Kathir",
+      "titleAr": "مختصر تفسير ابن كثير المحقق (إنجليزي)",
+      "titleEn": "Tafsir Ibn Kathir (Darussalam Authenticated Abridgment)",
+      "authorAr": "الحافظ ابن كثير (دار السلام)",
+      "authorEn": "Hafiz Ibn Kathir (Darussalam)",
+      "bundled": false,
+      "cdnSlug": "en-tafisr-ibn-kathir"
+    }
+  ],
+  "cdnBase": "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@v1.2.3/tafsir"
+}
