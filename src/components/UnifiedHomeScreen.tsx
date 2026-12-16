@@ -25,6 +25,13 @@ import {
 import { hasRenewedNiyyahToday } from "../data/niyyahRewardsData";
 import { NiyyahRewardsModal, NiyyahSessionPill } from "./NiyyahRewardsModal";
 import {
+  CelestialMihrabBackdrop,
+  FivePrayerSegmentedRing,
+  getPrayerAtmosphereCaption,
+  LiveVoiceEqualizer,
+  resolvePrayerSkyPhase,
+} from "./SacredIllustrationsAndVfx";
+import {
   BellAlarmIcon,
   CalendarPlanIcon,
   CheckCircleIcon,
@@ -71,6 +78,8 @@ interface UnifiedHomeScreenProps {
   onShowToast: (msg: string) => void;
 }
 
+type SurahFilterMode = "all" | "meccan" | "medinan" | "bookmarks";
+
 function formatCountdown(totalSec: number, isAr: boolean): string {
   if (totalSec <= 0) return isAr ? "متاح للقراءة الآن" : "Window Open Now";
   const h = Math.floor(totalSec / 3600);
@@ -94,7 +103,6 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
   sevenDays,
   countdown,
   pagesReadToday,
-  slotsDoneToday,
   streakDays,
   yesterdayMissedSlots,
   projectedFinishDateLabel,
@@ -117,7 +125,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
   const tilawaState = useTilawaState();
   const [activeTab, setActiveTab] = useState<HomeSectionTab>("wird");
   const [searchQuery, setSearchQuery] = useState("");
-  const [surahSubTab, setSurahSubTab] = useState<"all" | "bookmarks">("all");
+  const [surahFilter, setSurahFilter] = useState<SurahFilterMode>("all");
   const [tableMode, setTableMode] = useState<"reading" | "adhan">("reading");
   const [dismissedCatchup, setDismissedCatchup] = useState(false);
   const [showHomeNiyyahModal, setShowHomeNiyyahModal] = useState(false);
@@ -173,26 +181,73 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
   };
 
   const isFriday = useMemo(() => new Date().getDay() === 5, []);
-  const matchingSurahs = useMemo(
-    () => quranRepo.searchSurahs(searchQuery),
-    [searchQuery]
-  );
+
+  // Compute exact 30-Juz start/end pages directly from King Fahd Mushaf dataset
+  const juzBoundaries = useMemo(() => {
+    const startMap = new Map<number, number>();
+    const endMap = new Map<number, number>();
+    for (const v of quranRepo.allVerses) {
+      if (!startMap.has(v.juz) || v.page < (startMap.get(v.juz) ?? 999)) {
+        startMap.set(v.juz, v.page);
+      }
+      if (!endMap.has(v.juz) || v.page > (endMap.get(v.juz) ?? 0)) {
+        endMap.set(v.juz, v.page);
+      }
+    }
+    return Array.from({ length: 30 }, (_, idx) => {
+      const juz = idx + 1;
+      const fallbackStart = idx === 0 ? 1 : idx * 20 + 2;
+      const startPage = startMap.get(juz) ?? fallbackStart;
+      const endPage = endMap.get(juz) ?? Math.min(604, startPage + 19);
+      return { juz, startPage, endPage };
+    });
+  }, [quranRepo.allVerses.length]);
+
+  const matchingSurahs = useMemo(() => {
+    const base = quranRepo.searchSurahs(searchQuery);
+    if (surahFilter === "meccan") return base.filter((s) => s.isMeccan);
+    if (surahFilter === "medinan") return base.filter((s) => !s.isMeccan);
+    return base;
+  }, [searchQuery, surahFilter]);
+
   const matchingVerses = useMemo(
     () => (searchQuery.trim() ? quranRepo.searchVerses(searchQuery, 80) : []),
     [searchQuery]
   );
 
   const goalPages = state.dailyPagesGoal || 20;
-  const ringRadius = 38;
-  const ringCirc = 2 * Math.PI * ringRadius;
-  const ringFrac = Math.min(1, pagesReadToday / goalPages);
-  const ringOffset = ringCirc * (1 - ringFrac);
-
   const mushafPct = Math.min(
     100,
     Math.round(((state.cursorPage - 1) / 604) * 100)
   );
-  const currentJuz = Math.min(30, Math.floor((state.cursorPage - 1) / 20) + 1);
+  const currentJuz = useMemo(() => {
+    const found = juzBoundaries.find(
+      (jb) =>
+        state.cursorPage >= jb.startPage && state.cursorPage <= jb.endPage
+    );
+    return found
+      ? found.juz
+      : Math.min(30, Math.floor((state.cursorPage - 1) / 20) + 1);
+  }, [juzBoundaries, state.cursorPage]);
+
+  const completedPrayersMap = useMemo(() => {
+    const rec: Record<PrayerId, boolean> = {
+      fajr: false,
+      dhuhr: false,
+      asr: false,
+      maghrib: false,
+      isha: false,
+    };
+    for (const s of todaySchedule.slots) {
+      rec[s.id] = Boolean(s.done || s.coveredByExtra);
+    }
+    return rec;
+  }, [todaySchedule.slots]);
+
+  const skyPhase = useMemo(
+    () => resolvePrayerSkyPhase(countdown.slotId),
+    [countdown.slotId]
+  );
 
   const last7Heatmap = useMemo(() => {
     const now = new Date();
@@ -202,9 +257,10 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
       const weekday = new Intl.DateTimeFormat(
         isAr ? "ar-EG-u-nu-latn" : "en-US",
         {
-        timeZone: "Africa/Cairo",
-        weekday: "narrow",
-      }).format(d);
+          timeZone: "Africa/Cairo",
+          weekday: "narrow",
+        }
+      ).format(d);
       const count = state.completedSlots[parts.dateKey]?.length ?? 0;
       return {
         dateKey: parts.dateKey,
@@ -301,52 +357,54 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
     >
       <div
         style={{
+          position: "relative",
           width: "100%",
-          maxWidth: 620,
+          maxWidth: 640,
           height: "100%",
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
         }}
       >
-        {/* 1. Polished Sticky App Header */}
+        {/* 1. Compact Illuminated Sticky App Header */}
         <header
           style={{
             padding:
-              "calc(12px + env(safe-area-inset-top, 0px)) 16px 12px 16px",
+              "calc(10px + env(safe-area-inset-top, 0px)) 15px 10px 15px",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             gap: 10,
             borderBottom: `1px solid ${colors.cardBorder}`,
-            backgroundColor: `${colors.background}e8`,
-            backdropFilter: "blur(14px)",
+            backgroundColor: `${colors.background}eb`,
+            backdropFilter: "blur(16px)",
+            WebkitBackdropFilter: "blur(16px)",
             flexShrink: 0,
-            zIndex: 20,
+            zIndex: 25,
           }}
         >
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 11,
+              gap: 10,
               minWidth: 0,
             }}
           >
             <SquircleBadge
               color={colors.accentEmerald}
-              size={44}
-              radius={14}
+              size={40}
+              radius={13}
               glow
             >
-              <RubElHizbIcon size={23} />
+              <RubElHizbIcon size={21} />
             </SquircleBadge>
             <div style={{ minWidth: 0 }}>
               <div
                 style={{
                   color: colors.textPrimary,
-                  fontSize: 18,
-                  fontWeight: 800,
+                  fontSize: 16.5,
+                  fontWeight: 850,
                   lineHeight: 1.2,
                   letterSpacing: "-0.01em",
                   whiteSpace: "nowrap",
@@ -354,12 +412,23 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                   textOverflow: "ellipsis",
                 }}
               >
-                {isAr ? "القرآن والورد اليومي" : "Quran & Prayer Wird"}
+                {activeTab === "surahs"
+                  ? isAr
+                    ? "فهرس المصحف الشريف"
+                    : "Noble Mushaf Index"
+                  : activeTab === "schedule"
+                    ? isAr
+                      ? "رحلة الختمة والمواقيت"
+                      : "Khatma Journey & Schedule"
+                    : isAr
+                      ? "محراب التلاوة والورد"
+                      : "Quran & Prayer Wird"}
               </div>
               <div
+                className="tnum"
                 style={{
                   color: colors.textSubtle,
-                  fontSize: 12,
+                  fontSize: 11.5,
                   display: "flex",
                   alignItems: "center",
                   gap: 4,
@@ -372,7 +441,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     display: "inline-flex",
                   }}
                 >
-                  <PinLocationIcon size={13} />
+                  <PinLocationIcon size={12} />
                 </span>
                 <span
                   style={{
@@ -386,8 +455,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     : state.location.label}{" "}
                   •{" "}
                   {isAr
-                    ? `صفحة ${strings.formatNumber(state.cursorPage)}/604`
-                    : `p. ${state.cursorPage}/604`}
+                    ? `ص ${strings.formatNumber(state.cursorPage)}/604 (ج ${strings.formatNumber(currentJuz)})`
+                    : `p. ${state.cursorPage}/604 (Juz ${currentJuz})`}
                 </span>
               </div>
             </div>
@@ -397,7 +466,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 7,
+              gap: 6,
               flexShrink: 0,
             }}
           >
@@ -408,9 +477,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
               title={isAr ? "تغيير المظهر" : "Switch theme"}
               aria-label={isAr ? "تغيير المظهر" : "Switch theme"}
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: 13,
+                width: 38,
+                height: 38,
+                borderRadius: 12,
                 backgroundColor: colors.pillBackground,
                 border: `1px solid ${colors.pillBorder}`,
                 color: colors.accentGold,
@@ -419,7 +488,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 justifyContent: "center",
               }}
             >
-              <PaletteSwatchIcon size={19} />
+              <PaletteSwatchIcon size={18} />
             </button>
 
             <button
@@ -429,9 +498,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
               title={strings.historyTitle}
               aria-label={strings.historyTitle}
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: 13,
+                width: 38,
+                height: 38,
+                borderRadius: 12,
                 backgroundColor: colors.pillBackground,
                 border: `1px solid ${colors.pillBorder}`,
                 color: colors.textPrimary,
@@ -440,7 +509,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 justifyContent: "center",
               }}
             >
-              <HistoryIcon size={19} />
+              <HistoryIcon size={18} />
             </button>
 
             <button
@@ -450,9 +519,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
               title={strings.settingsTitle}
               aria-label={strings.settingsTitle}
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: 13,
+                width: 38,
+                height: 38,
+                borderRadius: 12,
                 backgroundColor: `${colors.accentEmerald}1e`,
                 border: `1px solid ${colors.accentEmerald}55`,
                 color: colors.accentEmerald,
@@ -461,440 +530,482 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 justifyContent: "center",
               }}
             >
-              <SlidersGearIcon size={19} />
+              <SlidersGearIcon size={18} />
             </button>
           </div>
         </header>
 
-        {/* Scrollable Main Column */}
+        {/* 2. Dedicated Full-Viewport Scroll Canvas per Section */}
         <main
           style={{
             flex: 1,
             overflowY: "auto",
             padding:
-              "14px 14px calc(28px + env(safe-area-inset-bottom, 0px)) 14px",
+              "12px 14px calc(92px + env(safe-area-inset-bottom, 0px)) 14px",
             display: "flex",
             flexDirection: "column",
-            gap: 14,
+            gap: 12,
           }}
         >
-          {/* 2. Luxury Daily Wird & Next Prayer Hero Card */}
-          <section
-            style={{
-              borderRadius: 24,
-              background: `linear-gradient(145deg, ${colors.accentEmerald}1c 0%, ${colors.cardSurface} 58%, ${colors.accentGold}12 100%)`,
-              border: `1.2px solid ${colors.accentEmerald}4d`,
-              padding: "16px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 14,
-              boxShadow: colors.isDark
-                ? "0 14px 36px rgba(0, 0, 0, 0.38)"
-                : "0 10px 28px rgba(15, 23, 42, 0.06)",
-            }}
-          >
-            {/* Top Date + Streak Badges */}
+          {/* ================= SECTION 1: DAILY PRAYER WIRD SANCTUARY ================= */}
+          {activeTab === "wird" && (
             <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                flexWrap: "wrap",
-              }}
+              className="qt-section-enter"
+              style={{ display: "flex", flexDirection: "column", gap: 12 }}
             >
-              <div
+              {/* Living Celestial Mihrab Hero Card with Dynamic Time-of-Day SVG Artwork */}
+              <section
+                className="qt-sacred-card"
                 style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "5px 11px",
-                  borderRadius: 999,
-                  backgroundColor: `${colors.pillBackground}cc`,
-                  border: `1px solid ${colors.pillBorder}`,
-                  fontSize: 11.5,
-                  fontWeight: 650,
-                  color: colors.textSubtle,
-                }}
-              >
-                <span
-                  style={{
-                    color: colors.accentEmerald,
-                    display: "inline-flex",
-                  }}
-                >
-                  <CalendarPlanIcon size={13} />
-                </span>
-                <span>{localizedHeaderDate}</span>
-              </div>
-
-              <div
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  padding: "5px 11px",
-                  borderRadius: 999,
-                  backgroundColor: `${colors.accentGold}20`,
-                  border: `1px solid ${colors.accentGold}55`,
-                  fontSize: 11.5,
-                  fontWeight: 750,
-                  color: colors.accentGold,
-                }}
-              >
-                <FlameStreakIcon size={14} />
-                <span className="tnum">
-                  {isAr
-                    ? `${strings.formatNumber(streakDays)} يوم متتالي`
-                    : `${streakDays}d streak`}
-                </span>
-              </div>
-            </div>
-
-            {/* Center Ring + Next Reading Window */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "92px minmax(0, 1fr)",
-                gap: 14,
-                alignItems: "center",
-              }}
-            >
-              <div
-                style={{
-                  width: 92,
-                  height: 92,
                   position: "relative",
+                  borderRadius: 24,
+                  overflow: "hidden",
+                  border: `1.2px solid ${
+                    colors.isDark
+                      ? `${colors.accentGold}4D`
+                      : `${colors.accentEmerald}44`
+                  }`,
+                  padding: "15px",
                   display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
+                  flexDirection: "column",
+                  gap: 12,
+                  boxShadow: colors.isDark
+                    ? "0 16px 38px rgba(0, 0, 0, 0.48)"
+                    : "0 12px 28px rgba(15, 28, 23, 0.08)",
                 }}
               >
-                <svg width="92" height="92" viewBox="0 0 92 92">
-                  <circle
-                    cx="46"
-                    cy="46"
-                    r={ringRadius}
-                    fill="none"
-                    stroke={colors.pillBorder}
-                    strokeWidth="7.5"
-                  />
-                  <circle
-                    cx="46"
-                    cy="46"
-                    r={ringRadius}
-                    fill="none"
-                    stroke={colors.accentEmerald}
-                    strokeWidth="7.5"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCirc}
-                    strokeDashoffset={ringOffset}
-                    transform="rotate(-90 46 46)"
-                    style={{ transition: "stroke-dashoffset 320ms ease" }}
-                  />
-                </svg>
-                <div
-                  className="tnum"
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    textAlign: "center",
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 18,
-                      fontWeight: 800,
-                      color: colors.textPrimary,
-                      lineHeight: 1.05,
-                    }}
-                  >
-                    {strings.formatNumber(pagesReadToday)}/
-                    {strings.formatNumber(goalPages)}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 10,
-                      fontWeight: 700,
-                      color: colors.textSubtle,
-                      marginTop: 2,
-                    }}
-                  >
-                    {isAr ? "صفحة اليوم" : "PAGES"}
-                  </span>
-                </div>
-              </div>
+                <CelestialMihrabBackdrop
+                  phase={skyPhase}
+                  isDark={colors.isDark}
+                />
 
-              <div style={{ minWidth: 0 }}>
+                {/* Top Date + Hijri + Streak Row */}
                 <div
                   style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    color: nextVisual.accent,
-                    fontSize: 12,
-                    fontWeight: 750,
-                    marginBottom: 3,
-                  }}
-                >
-                  {nextVisual.renderIcon(16)}
-                  <span>
-                    {isAr ? "موعد الورد القادم" : "Next Reading Window"}
-                  </span>
-                </div>
-
-                <div
-                  style={{
-                    fontSize: 18,
-                    fontWeight: 800,
-                    color: colors.textPrimary,
-                    lineHeight: 1.2,
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {localizedCountdownLabel}
-                </div>
-
-                <div
-                  className="tnum"
-                  style={{
-                    fontSize: 22,
-                    fontWeight: 850,
-                    color: colors.accentEmerald,
-                    lineHeight: 1.2,
-                    marginTop: 2,
-                  }}
-                >
-                  {formatCountdown(countdown.remainingSec, isAr)}
-                </div>
-
-                <div
-                  className="tnum"
-                  style={{
-                    fontSize: 12,
-                    color: colors.textSubtle,
-                    marginTop: 4,
+                    position: "relative",
+                    zIndex: 1,
                     display: "flex",
                     alignItems: "center",
-                    gap: 5,
+                    justifyContent: "space-between",
+                    gap: 8,
                     flexWrap: "wrap",
                   }}
                 >
-                  <BellAlarmIcon size={13} />
-                  <span>
-                    {localizedCountdownSublabel} ←{" "}
-                    <strong style={{ color: colors.textPrimary }}>
-                      {formatCairoTime(countdown.targetTime)}
-                    </strong>
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Hero CTA Row: Read Assigned 4-Page Wird + Voice Direct Recite */}
-            <div style={{ display: "flex", gap: 9, alignItems: "center" }}>
-              <button
-                type="button"
-                className="qt-tap-btn"
-                onClick={() =>
-                  onOpenWirdSlot(countdown.pages, countdown.slotId)
-                }
-                style={{
-                  flex: 1,
-                  minHeight: 48,
-                  borderRadius: 15,
-                  background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
-                  color: "#FFFFFF",
-                  fontSize: 14,
-                  fontWeight: 800,
-                  padding: "0 16px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                  boxShadow: `0 8px 22px ${colors.accentEmerald}3d`,
-                }}
-              >
-                <OpenMushafIcon size={19} />
-                <span>
-                  {isAr
-                    ? `ابدأ القراءة (${formatRangeLocalized(countdown.pages)})`
-                    : `Read ${formatRangeLocalized(countdown.pages)} Now`}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDirectVoiceTap}
-                className={`qt-tap-btn ${isDirectActive ? "qt-pulse" : ""}`}
-                title={
-                  isAr
-                    ? "اقرأ بصوتك للانتقال التلقائي للآية"
-                    : "Recite aloud to jump straight to your verse"
-                }
-                aria-label="Voice direct recitation"
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 15,
-                  backgroundColor: isDirectActive
-                    ? colors.accentEmerald
-                    : colors.pillBackground,
-                  border: `1.2px solid ${
-                    isDirectActive ? colors.accentEmerald : colors.pillBorder
-                  }`,
-                  color: isDirectActive ? "#FFFFFF" : colors.accentEmerald,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                }}
-              >
-                <VoiceWaveIcon size={21} />
-              </button>
-            </div>
-
-            {/* Optional Session Niyyah Renewal & Contextual Fada'il Pill on Wird Page */}
-            <div style={{ margin: "-4px -10px -6px" }}>
-              <NiyyahSessionPill
-                surahId={
-                  quranRepo.getFirstVerseForPage(
-                    countdown.pages[0] ?? state.cursorPage
-                  ).surahId
-                }
-                currentPage={countdown.pages[0] ?? state.cursorPage}
-                activePages={countdown.pages}
-                renewedInSession={homeNiyyahRenewed}
-                strings={strings}
-                colors={colors}
-                onOpen={() => setShowHomeNiyyahModal(true)}
-              />
-            </div>
-
-            {isDirectActive && (
-              <div
-                style={{
-                  borderRadius: 12,
-                  backgroundColor: `${colors.accentEmerald}1c`,
-                  border: `1px solid ${colors.accentEmerald}55`,
-                  padding: "8px 12px",
-                  fontSize: 12.5,
-                  fontWeight: 650,
-                  color: colors.accentEmerald,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <span>
-                  {isAr
-                    ? "🎙️ جارٍ الاستماع لتلاوتك لفتح السورة تلقائياً..."
-                    : "🎙️ Listening… recite any verse to open Mushaf"}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => tilawaEngine.stopListening()}
-                  style={{ fontWeight: 800 }}
-                >
-                  ✕
-                </button>
-              </div>
-            )}
-          </section>
-
-          {/* 3. Icon-Rich 3-Tab Segmented Switcher */}
-          <nav
-            aria-label="Home sections"
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-              gap: 6,
-              padding: 5,
-              borderRadius: 18,
-              backgroundColor: colors.cardSurface,
-              border: `1px solid ${colors.cardBorder}`,
-            }}
-          >
-            {(
-              [
-                {
-                  id: "wird",
-                  label: isAr ? "ورد الصلوات" : "Prayer Wird",
-                  icon: <MosqueArchIcon size={16} />,
-                },
-                {
-                  id: "surahs",
-                  label: isAr ? "المصحف (114)" : "Mushaf (114)",
-                  icon: <OpenMushafIcon size={16} />,
-                },
-                {
-                  id: "schedule",
-                  label: isAr ? "خطة 7 أيام" : "7-Day Plan",
-                  icon: <CalendarPlanIcon size={16} />,
-                },
-              ] as const
-            ).map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className="qt-tap-btn"
-                  style={{
-                    minHeight: 42,
-                    borderRadius: 13,
-                    backgroundColor: active
-                      ? `${colors.accentEmerald}22`
-                      : "transparent",
-                    border: `1px solid ${
-                      active ? `${colors.accentEmerald}66` : "transparent"
-                    }`,
-                    color: active ? colors.accentEmerald : colors.textSubtle,
-                    fontSize: 12.5,
-                    fontWeight: active ? 800 : 650,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 6,
-                    padding: "0 8px",
-                  }}
-                >
-                  {tab.icon}
-                  <span
+                  <div
                     style={{
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      backgroundColor: colors.isDark
+                        ? "rgba(8, 14, 20, 0.62)"
+                        : "rgba(255, 255, 255, 0.72)",
+                      border: `1px solid ${colors.cardBorder}`,
+                      backdropFilter: "blur(8px)",
+                      fontSize: 11.2,
+                      fontWeight: 700,
+                      color: colors.textPrimary,
                     }}
                   >
-                    {tab.label}
+                    <span
+                      style={{
+                        color: colors.accentEmerald,
+                        display: "inline-flex",
+                      }}
+                    >
+                      <CalendarPlanIcon size={12} />
+                    </span>
+                    <span>{localizedHeaderDate}</span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      backgroundColor: colors.isDark
+                        ? "rgba(226, 176, 74, 0.18)"
+                        : "rgba(163, 106, 10, 0.14)",
+                      border: `1px solid ${colors.accentGold}66`,
+                      fontSize: 11.2,
+                      fontWeight: 800,
+                      color: colors.accentGold,
+                    }}
+                  >
+                    <FlameStreakIcon size={13} />
+                    <span className="tnum">
+                      {isAr
+                        ? `${strings.formatNumber(streakDays)} يوم متتالي`
+                        : `${streakDays}d streak`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Center: 5-Arc Segmented Prayer Ring + Next Prayer Countdown */}
+                <div
+                  style={{
+                    position: "relative",
+                    zIndex: 1,
+                    display: "grid",
+                    gridTemplateColumns: "88px minmax(0, 1fr)",
+                    gap: 13,
+                    alignItems: "center",
+                  }}
+                >
+                  <FivePrayerSegmentedRing
+                    completedPrayers={completedPrayersMap}
+                    activePrayerId={countdown.slotId}
+                    pagesReadToday={pagesReadToday}
+                    dailyPagesGoal={goalPages}
+                    colors={colors}
+                    size={88}
+                  />
+
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        color: colors.accentGold,
+                        fontSize: 11.2,
+                        fontWeight: 800,
+                        marginBottom: 2,
+                      }}
+                    >
+                      {nextVisual.renderIcon(14)}
+                      <span>{getPrayerAtmosphereCaption(skyPhase, isAr)}</span>
+                    </div>
+
+                    <div
+                      style={{
+                        fontSize: 18,
+                        fontWeight: 850,
+                        color: colors.textPrimary,
+                        lineHeight: 1.2,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {localizedCountdownLabel}
+                    </div>
+
+                    <div
+                      className="tnum"
+                      style={{
+                        fontSize: 21,
+                        fontWeight: 900,
+                        color: colors.accentEmerald,
+                        lineHeight: 1.2,
+                        marginTop: 2,
+                      }}
+                    >
+                      {formatCountdown(countdown.remainingSec, isAr)}
+                    </div>
+
+                    <div
+                      className="tnum"
+                      style={{
+                        fontSize: 11.6,
+                        color: colors.textSubtle,
+                        marginTop: 3,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 5,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <BellAlarmIcon size={12} />
+                      <span>
+                        {localizedCountdownSublabel} ←{" "}
+                        <strong style={{ color: colors.textPrimary }}>
+                          {formatCairoTime(countdown.targetTime)}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Primary Hero Action Row: Start Current Wird + Live Voice Recite */}
+                <div
+                  style={{
+                    position: "relative",
+                    zIndex: 1,
+                    display: "flex",
+                    gap: 8,
+                    alignItems: "center",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="qt-tap-btn"
+                    onClick={() =>
+                      onOpenWirdSlot(countdown.pages, countdown.slotId)
+                    }
+                    style={{
+                      flex: 1,
+                      minHeight: 46,
+                      borderRadius: 14,
+                      background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
+                      color: "#FFFFFF",
+                      fontSize: 13.8,
+                      fontWeight: 850,
+                      padding: "0 14px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
+                      boxShadow: `0 8px 22px ${colors.accentEmerald}44`,
+                    }}
+                  >
+                    <OpenMushafIcon size={18} />
+                    <span>
+                      {isAr
+                        ? `ابدأ الورد (${formatRangeLocalized(countdown.pages)})`
+                        : `Start Wird (${formatRangeLocalized(countdown.pages)})`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDirectVoiceTap}
+                    className={`qt-tap-btn ${isDirectActive ? "qt-pulse" : ""}`}
+                    title={
+                      isAr
+                        ? "اقرأ بصوتك للانتقال التلقائي للآية"
+                        : "Recite aloud to jump straight to your verse"
+                    }
+                    aria-label="Voice direct recitation"
+                    style={{
+                      width: 46,
+                      height: 46,
+                      borderRadius: 14,
+                      backgroundColor: isDirectActive
+                        ? colors.accentEmerald
+                        : colors.isDark
+                          ? "rgba(15, 23, 32, 0.78)"
+                          : "rgba(255, 255, 255, 0.82)",
+                      border: `1.2px solid ${
+                        isDirectActive ? colors.accentEmerald : colors.cardBorder
+                      }`,
+                      color: isDirectActive ? "#FFFFFF" : colors.accentEmerald,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {isDirectActive ? (
+                      <LiveVoiceEqualizer color="#FFFFFF" />
+                    ) : (
+                      <VoiceWaveIcon size={20} />
+                    )}
+                  </button>
+                </div>
+
+                {/* Contextual Session Niyyah & Authentic Fada'il Pill */}
+                <div
+                  style={{
+                    position: "relative",
+                    zIndex: 1,
+                    margin: "-4px -10px -6px",
+                  }}
+                >
+                  <NiyyahSessionPill
+                    surahId={
+                      quranRepo.getFirstVerseForPage(
+                        countdown.pages[0] ?? state.cursorPage
+                      ).surahId
+                    }
+                    currentPage={countdown.pages[0] ?? state.cursorPage}
+                    activePages={countdown.pages}
+                    renewedInSession={homeNiyyahRenewed}
+                    strings={strings}
+                    colors={colors}
+                    onOpen={() => setShowHomeNiyyahModal(true)}
+                  />
+                </div>
+
+                {isDirectActive && (
+                  <div
+                    style={{
+                      position: "relative",
+                      zIndex: 1,
+                      borderRadius: 12,
+                      backgroundColor: `${colors.accentEmerald}22`,
+                      border: `1px solid ${colors.accentEmerald}66`,
+                      padding: "8px 12px",
+                      fontSize: 12.2,
+                      fontWeight: 700,
+                      color: colors.accentEmerald,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <span>
+                      {isAr
+                        ? "🎙️ استمع لتلاوتك لفتح الآية تلقائيًا..."
+                        : "🎙️ Listening… recite any verse to open"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => tilawaEngine.stopListening()}
+                      style={{ fontWeight: 850 }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </section>
+
+              {/* Instant Quick-Resume Ribbon on Main Wird Tab (when user has a saved verse position) */}
+              {lastRead && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenSurah(lastRead.surahId, lastRead.verseNumber)
+                  }
+                  className="qt-card-hover"
+                  style={{
+                    borderRadius: 16,
+                    backgroundColor: colors.cardSurface,
+                    border: `1px solid ${colors.accentGold}55`,
+                    padding: "9px 13px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    textAlign: "start",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      minWidth: 0,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: 10,
+                        backgroundColor: `${colors.accentGold}1E`,
+                        border: `1px solid ${colors.accentGold}55`,
+                        color: colors.accentGold,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: 13,
+                        flexShrink: 0,
+                      }}
+                    >
+                      🔖
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: 10.8,
+                          fontWeight: 750,
+                          color: colors.accentGold,
+                        }}
+                      >
+                        {isAr ? "متابعة آخر موضع تلاوة" : "Resume Last Verse"}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 13.4,
+                          fontWeight: 800,
+                          color: colors.textPrimary,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {strings.surahName(
+                          quranRepo.getSurah(lastRead.surahId)
+                        )}{" "}
+                        • {strings.verseNumberLabel(lastRead.verseNumber)}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 11.8,
+                      fontWeight: 800,
+                      color: colors.accentGold,
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      backgroundColor: `${colors.accentGold}1A`,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {strings.continueArrow}
                   </span>
                 </button>
-              );
-            })}
-          </nav>
+              )}
 
-          {/* ================= TAB 1: TODAY'S PRAYER WIRD TIMELINE ================= */}
-          {activeTab === "wird" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
+              {/* Friday Surah Al-Kahf Sunnah Banner directly visible on Friday */}
+              {isFriday && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSurah(18, 1)}
+                  className="qt-card-hover"
+                  style={{
+                    width: "100%",
+                    borderRadius: 16,
+                    backgroundColor: `${colors.accentGold}18`,
+                    border: `1.2px solid ${colors.accentGold}66`,
+                    padding: "10px 13px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    textAlign: "start",
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        color: colors.accentGold,
+                        fontSize: 13.4,
+                        fontWeight: 850,
+                      }}
+                    >
+                      {strings.fridayKahfTitle}
+                    </div>
+                    <div style={{ color: colors.textSubtle, fontSize: 11.6 }}>
+                      {strings.fridayKahfSubtitle}
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      color: colors.accentGold,
+                      fontWeight: 850,
+                      fontSize: 12.5,
+                    }}
+                  >
+                    {strings.readNowArrow}
+                  </span>
+                </button>
+              )}
+
               {/* Yesterday Catch-Up Nudge */}
               {yesterdayMissedSlots > 0 && !dismissedCatchup && (
                 <div
                   style={{
-                    borderRadius: 18,
-                    backgroundColor: `${colors.accentGold}18`,
+                    borderRadius: 16,
+                    backgroundColor: `${colors.accentGold}16`,
                     border: `1px solid ${colors.accentGold}55`,
-                    padding: "12px 14px",
+                    padding: "11px 13px",
                     display: "flex",
                     flexDirection: "column",
-                    gap: 8,
+                    gap: 7,
                   }}
                 >
                   <div
@@ -904,7 +1015,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                       alignItems: "center",
                     }}
                   >
-                    <strong style={{ color: colors.accentGold, fontSize: 13 }}>
+                    <strong style={{ color: colors.accentGold, fontSize: 12.8 }}>
                       {isAr
                         ? `تبقّى من الأمس ${strings.formatNumber(yesterdayMissedSlots)} أوراد`
                         : `${yesterdayMissedSlots} unfinished slot${
@@ -919,9 +1030,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                       ✕
                     </button>
                   </div>
-                  <div style={{ fontSize: 12.5, color: colors.textSubtle }}>
+                  <div style={{ fontSize: 12, color: colors.textSubtle }}>
                     {isAr
-                      ? `توقف المؤشر تلقائياً عند ص ${strings.formatNumber(state.cursorPage)} حتى لا تفوتك أي صفحة.`
+                      ? `توقف المؤشر بأمان عند ص ${strings.formatNumber(state.cursorPage)} حتى لا تفوتك أي آية.`
                       : `Your cursor stayed safely at p. ${state.cursorPage} so no verses were skipped.`}
                   </div>
                   <div>
@@ -936,297 +1047,104 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                         backgroundColor: colors.cardSurface,
                         border: `1px solid ${colors.accentGold}66`,
                         color: colors.accentGold,
-                        padding: "6px 12px",
-                        fontSize: 12,
-                        fontWeight: 700,
+                        padding: "5px 11px",
+                        fontSize: 11.8,
+                        fontWeight: 750,
                       }}
                     >
-                      {isAr
-                        ? "قرأتها ورقياً (+4 صفحات) ←"
-                        : "Advance +4p read on paper →"}
+                      {isAr ? "تقديم المؤشر +4 صفحات" : "Advance Cursor +4p"}
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Section Subtitle */}
+              {/* Connected Vertical Daily Prayer Timeline Spine */}
               <div
                 style={{
+                  position: "relative",
                   display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "2px 4px",
+                  flexDirection: "column",
+                  gap: 10,
                 }}
               >
-                <span
+                {/* Vertical Spine Rail running along the timeline nodes */}
+                <div
+                  aria-hidden="true"
                   style={{
-                    fontSize: 13.5,
-                    fontWeight: 800,
-                    color: colors.textPrimary,
+                    position: "absolute",
+                    top: 24,
+                    bottom: 24,
+                    insetInlineStart: 10,
+                    width: 2,
+                    borderRadius: 99,
+                    background: `linear-gradient(180deg, ${colors.accentGold}66 0%, ${colors.accentEmerald}88 50%, ${colors.cardBorder} 100%)`,
+                    pointerEvents: "none",
                   }}
-                >
-                  {isAr
-                    ? "مواقيت إمبابة وأوراد اليوم (4 صفحات لكل صلاة)"
-                    : "Imbaba Prayer Schedule & 4-Page Wirds"}
-                </span>
-                <span
-                  className="tnum"
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 700,
-                    color: colors.accentEmerald,
-                  }}
-                >
-                  {strings.formatNumber(slotsDoneToday)}/
-                  {strings.formatNumber(5)} {isAr ? "مكتمل" : "done"}
-                </span>
-              </div>
+                />
 
-              {/* Optional Pre-Fajr Extra Reading Card */}
-              {todaySchedule.extraSlot.enabled && (
-                <article
-                  className="qt-card-hover"
-                  style={{
-                    borderRadius: 20,
-                    backgroundColor: todaySchedule.extraSlot.done
-                      ? `${colors.accentEmerald}12`
-                      : colors.cardSurface,
-                    border: `1.2px dashed ${
-                      todaySchedule.extraSlot.done
-                        ? colors.accentEmerald
-                        : `${PRAYER_VISUALS.extra.accent}77`
-                    }`,
-                    padding: "14px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 11,
-                  }}
-                >
+                {/* Pre-Fajr Sahar / Qiyam Optional Card */}
+                {todaySchedule.extraSlot && (
                   <div
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 12,
+                      position: "relative",
+                      paddingInlineStart: 26,
                     }}
                   >
-                    <SquircleBadge
-                      color={PRAYER_VISUALS.extra.accent}
-                      size={46}
-                      radius={15}
-                    >
-                      {PRAYER_VISUALS.extra.renderIcon(23)}
-                    </SquircleBadge>
-
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 7,
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: 15.5,
-                            fontWeight: 800,
-                            color: colors.textPrimary,
-                          }}
-                        >
-                          {isAr ? "ورد السحر والقيام" : "Pre-Fajr Extra Wird"}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 750,
-                            padding: "2px 8px",
-                            borderRadius: 999,
-                            backgroundColor: `${PRAYER_VISUALS.extra.accent}22`,
-                            color: PRAYER_VISUALS.extra.accent,
-                          }}
-                        >
-                          {todaySchedule.extraSlot.locked
-                            ? isAr
-                              ? "🔒 ثابت"
-                              : "🔒 Locked"
-                            : isAr
-                              ? "إضافي"
-                              : "Bonus"}
-                        </span>
-                      </div>
-                      <div
-                        className="tnum"
-                        style={{
-                          fontSize: 12,
-                          color: colors.textSubtle,
-                          marginTop: 3,
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 6,
-                        }}
-                      >
-                        <span>
-                          {isAr
-                            ? `الفجر ${todaySchedule.extraSlot.offsetMin} د`
-                            : `Fajr ${todaySchedule.extraSlot.offsetMin}m`}
-                        </span>
-                        <span>•</span>
-                        <span
-                          style={{
-                            color: PRAYER_VISUALS.extra.accent,
-                            fontWeight: 700,
-                          }}
-                        >
-                          {formatCairoTime(todaySchedule.extraSlot.readingTime)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      paddingTop: 10,
-                      borderTop: `1px solid ${colors.cardBorder}`,
-                    }}
-                  >
-                    <span style={{ fontSize: 12, color: colors.textSubtle }}>
-                      {isAr
-                        ? `مراجعة من ص ${strings.formatNumber(state.cursorPage)} دون تحريك المؤشر`
-                        : `Opens p. ${state.cursorPage} without shifting main slots`}
-                    </span>
-
-                    <div style={{ display: "flex", gap: 7, flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        className="qt-tap-btn"
-                        onClick={() =>
-                          onOpenWirdSlot(
-                            todaySchedule.slots[0]?.assignedPages ?? [
-                              state.cursorPage,
-                            ],
-                            "extra"
-                          )
-                        }
-                        style={{
-                          height: 38,
-                          padding: "0 13px",
-                          borderRadius: 12,
-                          backgroundColor: colors.pillBackground,
-                          border: `1px solid ${colors.pillBorder}`,
-                          color: colors.textPrimary,
-                          fontSize: 12.5,
-                          fontWeight: 700,
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 6,
-                        }}
-                      >
-                        <OpenMushafIcon size={15} />
-                        <span>{isAr ? "قراءة" : "Read"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        className="qt-tap-btn"
-                        onClick={onToggleExtraDone}
-                        style={{
-                          height: 38,
-                          padding: "0 13px",
-                          borderRadius: 12,
-                          backgroundColor: todaySchedule.extraSlot.done
-                            ? colors.accentEmerald
-                            : "transparent",
-                          border: `1.2px solid ${
-                            todaySchedule.extraSlot.done
-                              ? colors.accentEmerald
-                              : colors.pillBorder
-                          }`,
-                          color: todaySchedule.extraSlot.done
-                            ? "#FFFFFF"
-                            : colors.textPrimary,
-                          fontSize: 12.5,
-                          fontWeight: 750,
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 5,
-                        }}
-                      >
-                        <CheckCircleIcon size={15} />
-                        <span>
-                          {todaySchedule.extraSlot.done
-                            ? isAr
-                              ? "تم"
-                              : "Done"
-                            : isAr
-                              ? "إتمام"
-                              : "Done"}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              )}
-
-              {/* 5 Obligatory Prayer Cards */}
-              {todaySchedule.slots.map((slot) => {
-                const vis = PRAYER_VISUALS[slot.id];
-                const isNext = countdown.slotId === slot.id && !slot.done;
-                const ctx = quranRepo.getPageRangeContext(slot.assignedPages);
-                const firstSurah: SurahInfo | null = ctx.firstSurah;
-                const lastSurah: SurahInfo | null = ctx.lastSurah;
-                const surahRangeText =
-                  firstSurah && lastSurah
-                    ? firstSurah.id === lastSurah.id
-                      ? strings.surahName(firstSurah)
-                      : `${strings.surahName(firstSurah)} → ${strings.surahName(
-                          lastSurah
-                        )}`
-                    : "";
-
-                return (
-                  <React.Fragment key={slot.id}>
-                    <article
-                      className="qt-card-hover"
+                    {/* Timeline Node Dot */}
+                    <span
+                      aria-hidden="true"
                       style={{
-                        borderRadius: 20,
-                        backgroundColor: slot.done
-                          ? `${colors.accentEmerald}13`
+                        position: "absolute",
+                        insetInlineStart: 4,
+                        top: 22,
+                        width: 14,
+                        height: 14,
+                        borderRadius: "50%",
+                        backgroundColor: todaySchedule.extraSlot.done
+                          ? colors.accentEmerald
                           : colors.cardSurface,
-                        border: `${isNext ? "1.5px" : "1px"} solid ${
-                          isNext
+                        border: `2.5px solid ${
+                          todaySchedule.extraSlot.done
                             ? colors.accentEmerald
-                            : slot.done
+                            : PRAYER_VISUALS.extra.accent
+                        }`,
+                        zIndex: 2,
+                      }}
+                    />
+
+                    <article
+                      className="qt-card-hover qt-sacred-card"
+                      style={{
+                        borderRadius: 18,
+                        backgroundColor: todaySchedule.extraSlot.done
+                          ? `${colors.accentEmerald}14`
+                          : colors.cardSurface,
+                        border: `1px solid ${
+                          countdown.slotId === "extra"
+                            ? PRAYER_VISUALS.extra.accent
+                            : todaySchedule.extraSlot.done
                               ? `${colors.accentEmerald}66`
                               : colors.cardBorder
                         }`,
-                        padding: "14px",
+                        padding: "12px 13px",
                         display: "flex",
                         flexDirection: "column",
-                        gap: 11,
-                        boxShadow: isNext
-                          ? `0 8px 24px ${colors.accentEmerald}22`
-                          : "none",
+                        gap: 9,
                       }}
                     >
-                      {/* Top Row: Colored Time-of-Day Squircle Icon + Prayer Info + Calligraphic Surah Emblem */}
                       <div
                         style={{
                           display: "flex",
                           alignItems: "center",
-                          gap: 12,
+                          gap: 11,
                         }}
                       >
                         <SquircleBadge
-                          color={vis.accent}
-                          size={46}
-                          radius={15}
-                          glow={isNext}
+                          color={PRAYER_VISUALS.extra.accent}
+                          size={42}
+                          radius={13}
                         >
-                          {vis.renderIcon(23)}
+                          {PRAYER_VISUALS.extra.renderIcon(20)}
                         </SquircleBadge>
 
                         <div style={{ flex: 1, minWidth: 0 }}>
@@ -1240,562 +1158,790 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                           >
                             <span
                               style={{
-                                fontSize: 16.5,
-                                fontWeight: 800,
+                                fontSize: 15,
+                                fontWeight: 850,
                                 color: colors.textPrimary,
                               }}
                             >
-                              {isAr ? slot.nameAr : slot.nameEn}
+                              {isAr
+                                ? "قيام السَّحَر قبل الفجر"
+                                : "Pre-Fajr Sahar / Qiyam"}
                             </span>
-                            {!isAr && (
-                              <span
-                                style={{
-                                  fontSize: 14,
-                                  color: colors.textSubtle,
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {slot.nameAr}
-                              </span>
-                            )}
-                            {isNext && (
-                              <span
-                                style={{
-                                  fontSize: 10.5,
-                                  fontWeight: 800,
-                                  padding: "2px 8px",
-                                  borderRadius: 999,
-                                  backgroundColor: `${colors.accentEmerald}24`,
-                                  color: colors.accentEmerald,
-                                }}
-                              >
-                                {isAr ? "القادم" : "NEXT"}
-                              </span>
-                            )}
+                            <span
+                              style={{
+                                fontSize: 10.2,
+                                fontWeight: 800,
+                                padding: "2px 7px",
+                                borderRadius: 999,
+                                backgroundColor: `${PRAYER_VISUALS.extra.accent}22`,
+                                color: PRAYER_VISUALS.extra.accent,
+                              }}
+                            >
+                              {isAr ? "نافلة" : "OPTIONAL"}
+                            </span>
                           </div>
-
-                          {/* Adhan & Post-Prayer Reading Time Chips */}
                           <div
                             className="tnum"
                             style={{
+                              fontSize: 11.6,
+                              color: colors.textSubtle,
+                              marginTop: 2,
                               display: "flex",
                               alignItems: "center",
                               gap: 6,
-                              flexWrap: "wrap",
-                              marginTop: 5,
-                              fontSize: 12,
-                            }}
-                          >
-                            <span
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                padding: "2px 8px",
-                                borderRadius: 8,
-                                backgroundColor: colors.pillBackground,
-                                color: colors.textSubtle,
-                                fontWeight: 650,
-                              }}
-                            >
-                              <MosqueArchIcon size={12} />
-                              <span>
-                                {isAr ? "الأذان" : "Adhan"}{" "}
-                                <strong style={{ color: colors.textPrimary }}>
-                                  {formatCairoTime(slot.prayerTime)}
-                                </strong>
-                              </span>
-                            </span>
-
-                            <span
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                padding: "2px 8px",
-                                borderRadius: 8,
-                                backgroundColor: `${colors.accentEmerald}1c`,
-                                color: colors.accentEmerald,
-                                fontWeight: 750,
-                              }}
-                            >
-                              <BellAlarmIcon size={12} />
-                              <span>
-                                {formatCairoTime(slot.readingTime)} (+
-                                {strings.formatNumber(slot.spacingMin)}
-                                {isAr ? "د" : "m"})
-                              </span>
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* King Fahd Calligraphic Surah Header Ligature */}
-                        {firstSurah && (
-                          <div
-                            title={surahRangeText}
-                            style={{
-                              fontFamily: '"QuranChapterHeaders", serif',
-                              fontSize: 29,
-                              color: slot.done
-                                ? colors.accentEmerald
-                                : colors.accentGold,
-                              lineHeight: 1,
-                              flexShrink: 0,
-                              padding: "0 4px",
-                            }}
-                          >
-                            {firstSurah.headerChar}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Bottom Row: Assigned Dynamic Page Range + Tactile Read & Complete Buttons */}
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          paddingTop: 10,
-                          borderTop: `1px solid ${colors.cardBorder}`,
-                        }}
-                      >
-                        <div style={{ minWidth: 0 }}>
-                          <div
-                            className="tnum"
-                            style={{
-                              fontSize: 14,
-                              fontWeight: 800,
-                              color: slot.coveredByExtra
-                                ? colors.accentEmerald
-                                : colors.textPrimary,
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 6,
-                              flexWrap: "wrap",
                             }}
                           >
                             <span>
-                              {formatRangeLocalized(slot.assignedPages)}
+                              {isAr
+                                ? `الفجر ${todaySchedule.extraSlot.offsetMin} د`
+                                : `Fajr ${todaySchedule.extraSlot.offsetMin}m`}
                             </span>
-                            {!slot.coveredByExtra &&
-                              slot.assignedPages.length > 0 && (
-                                <span
-                                  style={{
-                                    fontSize: 11.5,
-                                    fontWeight: 650,
-                                    color: colors.accentGold,
-                                  }}
-                                >
-                                  •{" "}
-                                  {isAr
-                                    ? `الجزء ${strings.formatNumber(ctx.juz)}`
-                                    : `Juz ${ctx.juz}`}
-                                </span>
-                              )}
-                            {!slot.done &&
-                              !slot.coveredByExtra &&
-                              (slot.reducedByExtra ?? 0) > 0 && (
-                                <span
-                                  style={{
-                                    fontSize: 10.8,
-                                    fontWeight: 800,
-                                    padding: "1px 7px",
-                                    borderRadius: 999,
-                                    backgroundColor: `${colors.accentGold}24`,
-                                    border: `1px solid ${colors.accentGold}66`,
-                                    color: colors.accentGold,
-                                  }}
-                                >
-                                  {isAr
-                                    ? `−${strings.formatNumber(slot.reducedByExtra ?? 0)} ص بفضل الزيادة`
-                                    : `−${slot.reducedByExtra}p from extra`}
-                                </span>
-                              )}
-                            {slot.done &&
-                              slot.assignedPages.length >
-                                (slot.basePageCount ?? 4) && (
-                                <span
-                                  style={{
-                                    fontSize: 10.8,
-                                    fontWeight: 800,
-                                    padding: "1px 7px",
-                                    borderRadius: 999,
-                                    backgroundColor: `${colors.accentEmerald}22`,
-                                    border: `1px solid ${colors.accentEmerald}66`,
-                                    color: colors.accentEmerald,
-                                  }}
-                                >
-                                  {isAr
-                                    ? `+${strings.formatNumber(slot.assignedPages.length - (slot.basePageCount ?? 4))} زيادة`
-                                    : `+${slot.assignedPages.length - (slot.basePageCount ?? 4)} extra`}
-                                </span>
-                              )}
-                          </div>
-                          {slot.coveredByExtra ? (
-                            <div
+                            <span>•</span>
+                            <span
                               style={{
-                                fontSize: 12,
-                                color: colors.textSubtle,
+                                color: PRAYER_VISUALS.extra.accent,
+                                fontWeight: 750,
                               }}
                             >
-                              {isAr
-                                ? "تم تغطية ورد هذه الصلاة من قراءتك الإضافية اليوم"
-                                : "Quota covered by your extra reading today"}
-                            </div>
-                          ) : (
-                            surahRangeText && (
-                              <div
-                                style={{
-                                  fontSize: 12,
-                                  color: colors.textSubtle,
-                                  whiteSpace: "nowrap",
-                                  overflow: "hidden",
-                                  textOverflow: "ellipsis",
-                                }}
-                              >
-                                {surahRangeText}
-                              </div>
-                            )
-                          )}
+                              {formatCairoTime(
+                                todaySchedule.extraSlot.readingTime
+                              )}
+                            </span>
+                          </div>
                         </div>
 
-                        <div style={{ display: "flex", gap: 7, flexShrink: 0 }}>
+                        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                           <button
                             type="button"
                             className="qt-tap-btn"
                             onClick={() =>
                               onOpenWirdSlot(
-                                slot.assignedPages.length > 0
-                                  ? slot.assignedPages
-                                  : [state.cursorPage],
-                                slot.id
+                                todaySchedule.slots[0]?.assignedPages ?? [
+                                  state.cursorPage,
+                                ],
+                                "extra"
                               )
                             }
                             style={{
-                              height: 38,
-                              padding: "0 13px",
-                              borderRadius: 12,
+                              height: 36,
+                              padding: "0 11px",
+                              borderRadius: 11,
                               backgroundColor: colors.pillBackground,
                               border: `1px solid ${colors.pillBorder}`,
                               color: colors.textPrimary,
-                              fontSize: 12.5,
-                              fontWeight: 700,
+                              fontSize: 12,
+                              fontWeight: 750,
                               display: "inline-flex",
                               alignItems: "center",
-                              gap: 6,
+                              gap: 5,
                             }}
                           >
-                            <OpenMushafIcon size={15} />
-                            <span>
-                              {slot.coveredByExtra
-                                ? isAr
-                                  ? "+ زيادة"
-                                  : "+ Extra"
-                                : isAr
-                                  ? "قراءة"
-                                  : "Read"}
-                            </span>
+                            <OpenMushafIcon size={14} />
+                            <span>{isAr ? "قراءة" : "Read"}</span>
                           </button>
 
-                          {slot.coveredByExtra && !slot.done ? (
-                            <span
-                              style={{
-                                height: 38,
-                                padding: "0 12px",
-                                borderRadius: 12,
-                                backgroundColor: `${colors.accentEmerald}1c`,
-                                border: `1px solid ${colors.accentEmerald}66`,
-                                color: colors.accentEmerald,
-                                fontSize: 12,
-                                fontWeight: 800,
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 5,
-                              }}
-                            >
-                              <CheckCircleIcon size={14} />
-                              <span>{isAr ? "مُغطّى" : "Covered"}</span>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              className="qt-tap-btn"
-                              onClick={() => onToggleSlotDone(slot.id)}
-                              aria-pressed={slot.done}
-                              style={{
-                                height: 38,
-                                padding: "0 13px",
-                                borderRadius: 12,
-                                backgroundColor: slot.done
+                          <button
+                            type="button"
+                            className="qt-tap-btn"
+                            onClick={onToggleExtraDone}
+                            style={{
+                              height: 36,
+                              padding: "0 11px",
+                              borderRadius: 11,
+                              backgroundColor: todaySchedule.extraSlot.done
+                                ? colors.accentEmerald
+                                : "transparent",
+                              border: `1.2px solid ${
+                                todaySchedule.extraSlot.done
                                   ? colors.accentEmerald
-                                  : `${colors.accentEmerald}18`,
-                                border: `1.2px solid ${colors.accentEmerald}`,
-                                color: slot.done
-                                  ? "#FFFFFF"
-                                  : colors.accentEmerald,
-                                fontSize: 12.5,
-                                fontWeight: 800,
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 5,
-                              }}
-                            >
-                              <CheckCircleIcon size={15} />
-                              <span>
-                                {slot.done
-                                  ? isAr
-                                    ? "مكتمل"
-                                    : "Done"
-                                  : isAr
-                                    ? `+${strings.formatNumber(slot.assignedPages.length || 4)} ص`
-                                    : `+${slot.assignedPages.length || 4}p`}
-                              </span>
-                            </button>
-                          )}
+                                  : colors.pillBorder
+                              }`,
+                              color: todaySchedule.extraSlot.done
+                                ? "#FFFFFF"
+                                : colors.textPrimary,
+                              fontSize: 12,
+                              fontWeight: 750,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                            }}
+                          >
+                            <CheckCircleIcon size={14} />
+                            <span>
+                              {todaySchedule.extraSlot.done
+                                ? isAr
+                                  ? "تم"
+                                  : "Done"
+                                : isAr
+                                  ? "إتمام"
+                                  : "Done"}
+                            </span>
+                          </button>
                         </div>
                       </div>
                     </article>
+                  </div>
+                )}
 
-                    {/* Subtle Shuruq / Sunrise Divider right after Fajr */}
-                    {slot.id === "fajr" && (
+                {/* 5 Obligatory Daily Prayer Timeline Cards */}
+                {todaySchedule.slots.map((slot) => {
+                  const vis = PRAYER_VISUALS[slot.id];
+                  const isNext = countdown.slotId === slot.id && !slot.done;
+                  const isCompleted = Boolean(slot.done || slot.coveredByExtra);
+                  const ctx = quranRepo.getPageRangeContext(slot.assignedPages);
+                  const firstSurah: SurahInfo | null = ctx.firstSurah;
+                  const lastSurah: SurahInfo | null = ctx.lastSurah;
+                  const surahRangeText =
+                    firstSurah && lastSurah
+                      ? firstSurah.id === lastSurah.id
+                        ? strings.surahName(firstSurah)
+                        : `${strings.surahName(firstSurah)} → ${strings.surahName(
+                            lastSurah
+                          )}`
+                      : "";
+
+                  return (
+                    <React.Fragment key={slot.id}>
                       <div
-                        className="tnum"
                         style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          gap: 8,
-                          fontSize: 11.5,
-                          color: colors.textSubtle,
-                          padding: "1px 0",
+                          position: "relative",
+                          paddingInlineStart: 26,
                         }}
                       >
+                        {/* Spine Node Jewel */}
                         <span
+                          aria-hidden="true"
                           style={{
-                            flex: 1,
-                            height: 1,
-                            backgroundColor: colors.cardBorder,
+                            position: "absolute",
+                            insetInlineStart: isNext ? 2 : 4,
+                            top: 24,
+                            width: isNext ? 18 : 14,
+                            height: isNext ? 18 : 14,
+                            borderRadius: "50%",
+                            backgroundColor: isCompleted
+                              ? colors.accentEmerald
+                              : isNext
+                                ? colors.accentGold
+                                : colors.cardSurface,
+                            border: `2.5px solid ${
+                              isCompleted
+                                ? colors.accentEmerald
+                                : isNext
+                                  ? "#FFFFFF"
+                                  : colors.pillBorder
+                            }`,
+                            boxShadow: isNext
+                              ? `0 0 0 4px ${colors.accentGold}38`
+                              : isCompleted
+                                ? `0 0 8px ${colors.accentEmerald}66`
+                                : "none",
+                            zIndex: 2,
                           }}
                         />
-                        <span>
-                          ☀ {isAr ? "الشروق" : "Sunrise"}{" "}
-                          {formatCairoTime(todaySchedule.sunrise)}
-                        </span>
-                        <span
+
+                        <article
+                          className={`qt-card-hover qt-sacred-card ${
+                            isNext ? "qt-active-prayer-aura" : ""
+                          }`}
                           style={{
-                            flex: 1,
-                            height: 1,
-                            backgroundColor: colors.cardBorder,
+                            borderRadius: 19,
+                            backgroundColor: slot.done
+                              ? `${colors.accentEmerald}13`
+                              : colors.cardSurface,
+                            border: `${isNext ? "1.6px" : "1px"} solid ${
+                              isNext
+                                ? colors.accentGold
+                                : slot.done
+                                  ? `${colors.accentEmerald}66`
+                                  : colors.cardBorder
+                            }`,
+                            padding: "13px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 10,
                           }}
-                        />
+                        >
+                          {/* Top Row: Prayer Icon + Name & Times + Calligraphic Surah Header */}
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 11,
+                            }}
+                          >
+                            <SquircleBadge
+                              color={vis.accent}
+                              size={44}
+                              radius={14}
+                              glow={isNext}
+                            >
+                              {vis.renderIcon(22)}
+                            </SquircleBadge>
+
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 7,
+                                  flexWrap: "wrap",
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    fontSize: 16,
+                                    fontWeight: 850,
+                                    color: colors.textPrimary,
+                                  }}
+                                >
+                                  {isAr ? slot.nameAr : slot.nameEn}
+                                </span>
+                                {!isAr && (
+                                  <span
+                                    style={{
+                                      fontSize: 13.5,
+                                      color: colors.textSubtle,
+                                      fontWeight: 650,
+                                    }}
+                                  >
+                                    {slot.nameAr}
+                                  </span>
+                                )}
+                                {isNext && (
+                                  <span
+                                    style={{
+                                      fontSize: 10.2,
+                                      fontWeight: 850,
+                                      padding: "2px 8px",
+                                      borderRadius: 999,
+                                      backgroundColor: `${colors.accentGold}24`,
+                                      border: `1px solid ${colors.accentGold}66`,
+                                      color: colors.accentGold,
+                                    }}
+                                  >
+                                    {isAr ? "الورد الحالي" : "ACTIVE"}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div
+                                className="tnum"
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 5,
+                                  flexWrap: "wrap",
+                                  marginTop: 4,
+                                  fontSize: 11.6,
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    padding: "2px 7px",
+                                    borderRadius: 7,
+                                    backgroundColor: colors.pillBackground,
+                                    color: colors.textSubtle,
+                                    fontWeight: 650,
+                                  }}
+                                >
+                                  <MosqueArchIcon size={11} />
+                                  <span>
+                                    {isAr ? "الأذان" : "Adhan"}{" "}
+                                    <strong
+                                      style={{ color: colors.textPrimary }}
+                                    >
+                                      {formatCairoTime(slot.prayerTime)}
+                                    </strong>
+                                  </span>
+                                </span>
+
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    padding: "2px 7px",
+                                    borderRadius: 7,
+                                    backgroundColor: `${colors.accentEmerald}1c`,
+                                    color: colors.accentEmerald,
+                                    fontWeight: 750,
+                                  }}
+                                >
+                                  <BellAlarmIcon size={11} />
+                                  <span>
+                                    {formatCairoTime(slot.readingTime)} (+
+                                    {strings.formatNumber(slot.spacingMin)}
+                                    {isAr ? "د" : "m"})
+                                  </span>
+                                </span>
+                              </div>
+                            </div>
+
+                            {firstSurah && (
+                              <div
+                                title={surahRangeText}
+                                style={{
+                                  fontFamily: '"QuranChapterHeaders", serif',
+                                  fontSize: 28,
+                                  color: slot.done
+                                    ? colors.accentEmerald
+                                    : colors.accentGold,
+                                  lineHeight: 1,
+                                  flexShrink: 0,
+                                  padding: "0 3px",
+                                }}
+                              >
+                                {firstSurah.headerChar}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Bottom Row: Assigned Pages + Read & Done Actions */}
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 8,
+                              paddingTop: 9,
+                              borderTop: `1px solid ${colors.cardBorder}`,
+                            }}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div
+                                className="tnum"
+                                style={{
+                                  fontSize: 13.6,
+                                  fontWeight: 850,
+                                  color: slot.coveredByExtra
+                                    ? colors.accentEmerald
+                                    : colors.textPrimary,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 5,
+                                  flexWrap: "wrap",
+                                }}
+                              >
+                                <span>
+                                  {formatRangeLocalized(slot.assignedPages)}
+                                </span>
+                                {!slot.coveredByExtra &&
+                                  slot.assignedPages.length > 0 && (
+                                    <span
+                                      style={{
+                                        fontSize: 11.2,
+                                        fontWeight: 700,
+                                        color: colors.accentGold,
+                                      }}
+                                    >
+                                      •{" "}
+                                      {isAr
+                                        ? `الجزء ${strings.formatNumber(ctx.juz)}`
+                                        : `Juz ${ctx.juz}`}
+                                    </span>
+                                  )}
+                                {!slot.done &&
+                                  !slot.coveredByExtra &&
+                                  (slot.reducedByExtra ?? 0) > 0 && (
+                                    <span
+                                      style={{
+                                        fontSize: 10.5,
+                                        fontWeight: 800,
+                                        padding: "1px 7px",
+                                        borderRadius: 999,
+                                        backgroundColor: `${colors.accentGold}24`,
+                                        border: `1px solid ${colors.accentGold}66`,
+                                        color: colors.accentGold,
+                                      }}
+                                    >
+                                      {isAr
+                                        ? `−${strings.formatNumber(slot.reducedByExtra ?? 0)} ص بالزيادة`
+                                        : `−${slot.reducedByExtra}p extra`}
+                                    </span>
+                                  )}
+                                {slot.done &&
+                                  slot.assignedPages.length >
+                                    (slot.basePageCount ?? 4) && (
+                                    <span
+                                      style={{
+                                        fontSize: 10.5,
+                                        fontWeight: 800,
+                                        padding: "1px 7px",
+                                        borderRadius: 999,
+                                        backgroundColor: `${colors.accentEmerald}22`,
+                                        border: `1px solid ${colors.accentEmerald}66`,
+                                        color: colors.accentEmerald,
+                                      }}
+                                    >
+                                      {isAr
+                                        ? `+${strings.formatNumber(slot.assignedPages.length - (slot.basePageCount ?? 4))} زيادة`
+                                        : `+${slot.assignedPages.length - (slot.basePageCount ?? 4)} extra`}
+                                    </span>
+                                  )}
+                              </div>
+
+                              {slot.coveredByExtra ? (
+                                <div
+                                  style={{
+                                    fontSize: 11.6,
+                                    color: colors.textSubtle,
+                                  }}
+                                >
+                                  {isAr
+                                    ? "تمت تغطيته من قراءتك الإضافية اليوم"
+                                    : "Covered by your extra reading today"}
+                                </div>
+                              ) : (
+                                surahRangeText && (
+                                  <div
+                                    style={{
+                                      fontSize: 11.8,
+                                      color: colors.textSubtle,
+                                      whiteSpace: "nowrap",
+                                      overflow: "hidden",
+                                      textOverflow: "ellipsis",
+                                    }}
+                                  >
+                                    {surahRangeText}
+                                  </div>
+                                )
+                              )}
+                            </div>
+
+                            <div
+                              style={{
+                                display: "flex",
+                                gap: 6,
+                                flexShrink: 0,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className="qt-tap-btn"
+                                onClick={() =>
+                                  onOpenWirdSlot(
+                                    slot.assignedPages.length > 0
+                                      ? slot.assignedPages
+                                      : [state.cursorPage],
+                                    slot.id
+                                  )
+                                }
+                                style={{
+                                  height: 36,
+                                  padding: "0 12px",
+                                  borderRadius: 11,
+                                  backgroundColor: isNext
+                                    ? `${colors.accentEmerald}22`
+                                    : colors.pillBackground,
+                                  border: `1px solid ${
+                                    isNext
+                                      ? `${colors.accentEmerald}77`
+                                      : colors.pillBorder
+                                  }`,
+                                  color: isNext
+                                    ? colors.accentEmerald
+                                    : colors.textPrimary,
+                                  fontSize: 12.2,
+                                  fontWeight: 800,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 5,
+                                }}
+                              >
+                                <OpenMushafIcon size={14} />
+                                <span>
+                                  {slot.coveredByExtra
+                                    ? isAr
+                                      ? "+ زيادة"
+                                      : "+ Extra"
+                                    : isAr
+                                      ? "قراءة"
+                                      : "Read"}
+                                </span>
+                              </button>
+
+                              {slot.coveredByExtra && !slot.done ? (
+                                <span
+                                  style={{
+                                    height: 36,
+                                    padding: "0 11px",
+                                    borderRadius: 11,
+                                    backgroundColor: `${colors.accentEmerald}1c`,
+                                    border: `1px solid ${colors.accentEmerald}66`,
+                                    color: colors.accentEmerald,
+                                    fontSize: 11.8,
+                                    fontWeight: 800,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                  }}
+                                >
+                                  <CheckCircleIcon size={13} />
+                                  <span>{isAr ? "مُغطّى" : "Covered"}</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="qt-tap-btn"
+                                  onClick={() => onToggleSlotDone(slot.id)}
+                                  aria-pressed={slot.done}
+                                  style={{
+                                    height: 36,
+                                    padding: "0 12px",
+                                    borderRadius: 11,
+                                    backgroundColor: slot.done
+                                      ? colors.accentEmerald
+                                      : `${colors.accentEmerald}18`,
+                                    border: `1.2px solid ${colors.accentEmerald}`,
+                                    color: slot.done
+                                      ? "#FFFFFF"
+                                      : colors.accentEmerald,
+                                    fontSize: 12.2,
+                                    fontWeight: 800,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                  }}
+                                >
+                                  <CheckCircleIcon size={14} />
+                                  <span>
+                                    {slot.done
+                                      ? isAr
+                                        ? "مكتمل"
+                                        : "Done"
+                                      : isAr
+                                        ? `+${strings.formatNumber(slot.assignedPages.length || 4)} ص`
+                                        : `+${slot.assignedPages.length || 4}p`}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </article>
                       </div>
-                    )}
-                  </React.Fragment>
-                );
-              })}
+
+                      {/* Shuruq / Sunrise Horizon Marker right after Fajr */}
+                      {slot.id === "fajr" && (
+                        <div
+                          className="tnum"
+                          style={{
+                            paddingInlineStart: 26,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 8,
+                            fontSize: 11.2,
+                            color: colors.textSubtle,
+                          }}
+                        >
+                          <span
+                            style={{
+                              flex: 1,
+                              height: 1,
+                              backgroundColor: colors.cardBorder,
+                            }}
+                          />
+                          <span>
+                            ☀ {isAr ? "الشروق" : "Sunrise"}{" "}
+                            {formatCairoTime(todaySchedule.sunrise)}
+                          </span>
+                          <span
+                            style={{
+                              flex: 1,
+                              height: 1,
+                              backgroundColor: colors.cardBorder,
+                            }}
+                          />
+                        </div>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
             </div>
           )}
 
-          {/* ================= TAB 2: 114 SURAHS, SEARCH & BOOKMARKS ================= */}
+          {/* ================= SECTION 2: FULL-VIEWPORT 114-SURAH & 30-JUZ MUSHAF INDEX ================= */}
           {activeTab === "surahs" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {/* Friday Surah Al-Kahf Reminder */}
-              {isFriday && (
-                <button
-                  type="button"
-                  onClick={() => onOpenSurah(18, 1)}
-                  className="qt-card-hover"
-                  style={{
-                    width: "100%",
-                    borderRadius: 18,
-                    backgroundColor: `${colors.accentGold}1e`,
-                    border: `1.2px solid ${colors.accentGold}77`,
-                    padding: "12px 14px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    textAlign: "start",
-                  }}
+            <div
+              className="qt-section-enter"
+              style={{ display: "flex", flexDirection: "column", gap: 10 }}
+            >
+              {/* Instant Search Input */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  borderRadius: 15,
+                  backgroundColor: colors.cardSurface,
+                  border: `1.2px solid ${colors.cardBorder}`,
+                  padding: "0 13px",
+                  minHeight: 44,
+                }}
+              >
+                <span
+                  style={{ color: colors.accentGold, display: "inline-flex" }}
                 >
-                  <div>
-                    <div
-                      style={{
-                        color: colors.accentGold,
-                        fontSize: 14,
-                        fontWeight: 800,
-                      }}
-                    >
-                      {strings.fridayKahfTitle}
-                    </div>
-                    <div style={{ color: colors.textSubtle, fontSize: 12 }}>
-                      {strings.fridayKahfSubtitle}
-                    </div>
-                  </div>
-                  <span
-                    style={{
-                      color: colors.accentGold,
-                      fontWeight: 800,
-                      fontSize: 13,
-                    }}
-                  >
-                    {strings.readNowArrow}
-                  </span>
-                </button>
-              )}
-
-              {/* Continue Last Read Banner */}
-              {lastRead && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenSurah(lastRead.surahId, lastRead.verseNumber)
-                  }
-                  className="qt-card-hover"
-                  style={{
-                    borderRadius: 18,
-                    backgroundColor: colors.cardSurface,
-                    border: `1px solid ${colors.accentEmerald}66`,
-                    padding: "12px 14px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    textAlign: "start",
-                  }}
-                >
-                  <div
-                    style={{ display: "flex", alignItems: "center", gap: 11 }}
-                  >
-                    <SquircleBadge
-                      color={colors.accentEmerald}
-                      size={40}
-                      radius={12}
-                    >
-                      <OpenMushafIcon size={18} />
-                    </SquircleBadge>
-                    <div>
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          color: colors.accentEmerald,
-                        }}
-                      >
-                        {isAr ? "متابعة آخر موضع قراءة" : "Continue Reading"}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 14.5,
-                          fontWeight: 800,
-                          color: colors.textPrimary,
-                        }}
-                      >
-                        {strings.surahName(
-                          quranRepo.getSurah(lastRead.surahId)
-                        )}{" "}
-                        • {strings.verseNumberLabel(lastRead.verseNumber)}
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: 999,
-                      backgroundColor: `${colors.accentEmerald}22`,
-                      color: colors.accentEmerald,
-                      fontSize: 12,
-                      fontWeight: 750,
-                    }}
-                  >
-                    {strings.continueArrow}
-                  </span>
-                </button>
-              )}
-
-              {/* Search Bar + All / Bookmarks Filter */}
-              <div style={{ display: "flex", gap: 8 }}>
-                <div
+                  <SearchLensIcon size={17} />
+                </span>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={strings.searchPlaceholder}
                   style={{
                     flex: 1,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    borderRadius: 15,
-                    backgroundColor: colors.cardSurface,
-                    border: `1px solid ${colors.cardBorder}`,
-                    padding: "0 13px",
-                    minHeight: 44,
+                    border: "none",
+                    background: "transparent",
+                    color: colors.textPrimary,
+                    fontSize: 13.5,
+                    outline: "none",
                   }}
-                >
-                  <span
-                    style={{ color: colors.textSubtle, display: "inline-flex" }}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    style={{ color: colors.textSubtle, fontSize: 13 }}
                   >
-                    <SearchLensIcon size={17} />
-                  </span>
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={strings.searchPlaceholder}
-                    style={{
-                      flex: 1,
-                      border: "none",
-                      background: "transparent",
-                      color: colors.textPrimary,
-                      fontSize: 13.5,
-                      outline: "none",
-                    }}
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery("")}
-                      style={{ color: colors.textSubtle, fontSize: 13 }}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSurahSubTab((t) => (t === "all" ? "bookmarks" : "all"))
-                  }
-                  style={{
-                    padding: "0 13px",
-                    borderRadius: 15,
-                    backgroundColor:
-                      surahSubTab === "bookmarks"
-                        ? `${colors.accentGold}24`
-                        : colors.cardSurface,
-                    border: `1px solid ${
-                      surahSubTab === "bookmarks"
-                        ? colors.accentGold
-                        : colors.cardBorder
-                    }`,
-                    color:
-                      surahSubTab === "bookmarks"
-                        ? colors.accentGold
-                        : colors.textSubtle,
-                    fontSize: 12.5,
-                    fontWeight: 750,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  ★ {strings.formatNumber(bookmarks.length)}
-                </button>
+                    ✕
+                  </button>
+                )}
               </div>
 
-              {surahSubTab === "bookmarks" ? (
+              {/* 4-Pill Filter Bar: All (114) | Meccan (86) | Medinan (28) | Bookmarks */}
+              <div
+                className="qt-no-scrollbar"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  overflowX: "auto",
+                }}
+              >
+                {(
+                  [
+                    {
+                      id: "all",
+                      label: isAr ? "كل السور (114)" : "All (114)",
+                    },
+                    {
+                      id: "meccan",
+                      label: isAr ? "مكية (86)" : "Meccan (86)",
+                    },
+                    {
+                      id: "medinan",
+                      label: isAr ? "مدنية (28)" : "Medinan (28)",
+                    },
+                    {
+                      id: "bookmarks",
+                      label: isAr
+                        ? `★ المحفوظات (${strings.formatNumber(bookmarks.length)})`
+                        : `★ Bookmarks (${bookmarks.length})`,
+                    },
+                  ] as const
+                ).map((pill) => {
+                  const active = surahFilter === pill.id;
+                  const isGold = pill.id === "bookmarks";
+                  const accent = isGold
+                    ? colors.accentGold
+                    : colors.accentEmerald;
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setSurahFilter(pill.id)}
+                      className="qt-tap-btn"
+                      style={{
+                        padding: "6px 12px",
+                        borderRadius: 999,
+                        fontSize: 12,
+                        fontWeight: active ? 800 : 650,
+                        whiteSpace: "nowrap",
+                        backgroundColor: active
+                          ? `${accent}22`
+                          : colors.cardSurface,
+                        border: `1px solid ${
+                          active ? `${accent}88` : colors.cardBorder
+                        }`,
+                        color: active ? accent : colors.textSubtle,
+                      }}
+                    >
+                      {pill.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Juz' 1-30 Quick-Jump Ribbon */}
+              {surahFilter !== "bookmarks" && !searchQuery.trim() && (
+                <div
+                  className="qt-no-scrollbar"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    overflowX: "auto",
+                    paddingBottom: 2,
+                  }}
+                >
+                  {juzBoundaries.map((jb) => {
+                    const isCurr = jb.juz === currentJuz;
+                    return (
+                      <button
+                        key={jb.juz}
+                        type="button"
+                        onClick={() => onOpenPage(jb.startPage)}
+                        className="qt-tap-btn tnum"
+                        style={{
+                          padding: "5px 10px",
+                          borderRadius: 11,
+                          backgroundColor: isCurr
+                            ? `${colors.accentGold}24`
+                            : colors.pillBackground,
+                          border: `1px solid ${
+                            isCurr
+                              ? `${colors.accentGold}88`
+                              : colors.pillBorder
+                          }`,
+                          color: isCurr
+                            ? colors.accentGold
+                            : colors.textPrimary,
+                          fontSize: 11.4,
+                          fontWeight: isCurr ? 850 : 700,
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {isAr ? `الجزء ${jb.juz}` : `Juz ${jb.juz}`}
+                        <span
+                          style={{
+                            color: colors.textSubtle,
+                            fontSize: 10.2,
+                            marginInlineStart: 4,
+                          }}
+                        >
+                          {isAr ? `ص${jb.startPage}` : `p.${jb.startPage}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Bookmarks List OR 114 Surahs + Verse Hits */}
+              {surahFilter === "bookmarks" ? (
                 bookmarks.length === 0 ? (
                   <div
                     style={{
                       borderRadius: 18,
                       backgroundColor: colors.cardSurface,
                       border: `1px solid ${colors.cardBorder}`,
-                      padding: "28px 16px",
+                      padding: "32px 16px",
                       textAlign: "center",
                       color: colors.textSubtle,
                       fontSize: 13.5,
@@ -1814,7 +1960,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                           borderRadius: 16,
                           backgroundColor: colors.cardSurface,
                           border: `1px solid ${colors.cardBorder}`,
-                          padding: "12px 14px",
+                          padding: "11px 13px",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "space-between",
@@ -1839,17 +1985,15 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                             accent={colors.accentGold}
                             bg={colors.pillBackground}
                           />
-                          <div>
-                            <div
-                              style={{
-                                fontSize: 14.5,
-                                fontWeight: 750,
-                                color: colors.textPrimary,
-                              }}
-                            >
-                              {strings.surahName(s)} •{" "}
-                              {strings.verseNumberLabel(bm.verseNumber)}
-                            </div>
+                          <div
+                            style={{
+                              fontSize: 14.2,
+                              fontWeight: 800,
+                              color: colors.textPrimary,
+                            }}
+                          >
+                            {strings.surahName(s)} •{" "}
+                            {strings.verseNumberLabel(bm.verseNumber)}
                           </div>
                         </button>
                         <button
@@ -1871,7 +2015,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 )
               ) : (
                 <>
-                  {/* Direct Verse Search Hits */}
+                  {/* Direct Verse Text Matches */}
                   {matchingVerses.length > 0 && (
                     <div
                       style={{
@@ -1902,8 +2046,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                             }}
                           >
                             <div
+                              className="tnum"
                               style={{
-                                fontSize: 12,
+                                fontSize: 11.8,
                                 fontWeight: 750,
                                 color: colors.accentEmerald,
                               }}
@@ -1928,85 +2073,126 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     </div>
                   )}
 
-                  {/* 114 Surahs List with Octagonal Star Medallions & King Fahd Calligraphy */}
-                  {matchingSurahs.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => onOpenSurah(s.id, 1)}
-                      className="qt-card-hover"
-                      style={{
-                        borderRadius: 18,
-                        backgroundColor: colors.cardSurface,
-                        border: `1px solid ${colors.cardBorder}`,
-                        padding: "11px 14px",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 12,
-                        textAlign: "start",
-                      }}
-                    >
-                      <div
+                  {/* Illuminated 114 Surahs List */}
+                  {matchingSurahs.map((s) => {
+                    const isLastReadSurah = lastRead?.surahId === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => onOpenSurah(s.id, 1)}
+                        className="qt-card-hover qt-sacred-card"
                         style={{
+                          borderRadius: 17,
+                          backgroundColor: colors.cardSurface,
+                          border: `1px solid ${
+                            isLastReadSurah
+                              ? `${colors.accentGold}77`
+                              : colors.cardBorder
+                          }`,
+                          padding: "10px 13px",
                           display: "flex",
                           alignItems: "center",
+                          justifyContent: "space-between",
                           gap: 12,
-                          minWidth: 0,
+                          textAlign: "start",
                         }}
                       >
-                        <OctagonalVerseMedallion
-                          label={strings.formatNumber(s.id)}
-                          accent={colors.accentEmerald}
-                          bg={colors.pillBackground}
-                        />
-                        <div style={{ minWidth: 0 }}>
-                          <div
-                            style={{
-                              fontSize: 15,
-                              fontWeight: 750,
-                              color: colors.textPrimary,
-                            }}
-                          >
-                            {strings.surahName(s)}
-                          </div>
-                          <div
-                            style={{
-                              fontSize: 12,
-                              color: colors.textSubtle,
-                              marginTop: 2,
-                            }}
-                          >
-                            {s.isMeccan
-                              ? strings.meccanLabel
-                              : strings.medinanLabel}{" "}
-                            • {strings.versesAndPageMeta(s.versesCount, s.startPage)}
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 11,
+                            minWidth: 0,
+                          }}
+                        >
+                          <OctagonalVerseMedallion
+                            label={strings.formatNumber(s.id)}
+                            accent={
+                              isLastReadSurah
+                                ? colors.accentGold
+                                : colors.accentEmerald
+                            }
+                            bg={colors.pillBackground}
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 6,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: 14.8,
+                                  fontWeight: 800,
+                                  color: colors.textPrimary,
+                                }}
+                              >
+                                {strings.surahName(s)}
+                              </span>
+                              {isLastReadSurah && (
+                                <span
+                                  style={{
+                                    fontSize: 9.8,
+                                    fontWeight: 800,
+                                    padding: "1px 6px",
+                                    borderRadius: 999,
+                                    backgroundColor: `${colors.accentGold}22`,
+                                    color: colors.accentGold,
+                                  }}
+                                >
+                                  {isAr ? "آخر تلاوة" : "LAST"}
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className="tnum"
+                              style={{
+                                fontSize: 11.8,
+                                color: colors.textSubtle,
+                                marginTop: 2,
+                              }}
+                            >
+                              {s.isMeccan
+                                ? strings.meccanLabel
+                                : strings.medinanLabel}{" "}
+                              •{" "}
+                              {strings.versesAndPageMeta(
+                                s.versesCount,
+                                s.startPage
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <span
-                        style={{
-                          fontFamily: '"QuranChapterHeaders", serif',
-                          fontSize: 31,
-                          color: colors.accentGold,
-                          lineHeight: 1,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {s.headerChar}
-                      </span>
-                    </button>
-                  ))}
+                        <span
+                          style={{
+                            fontFamily: '"QuranChapterHeaders", serif',
+                            fontSize: 30,
+                            color: colors.accentGold,
+                            lineHeight: 1,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {s.headerChar}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </>
               )}
             </div>
           )}
 
-          {/* ================= TAB 3: 7-DAY SCHEDULE, STREAK & KHATMA ================= */}
+          {/* ================= SECTION 3: 30-JUZ KHATMA JOURNEY MOSAIC & 7-DAY SCHEDULE ================= */}
           {activeTab === "schedule" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {/* 2x2 Rich Squircle-Icon KPI Tiles */}
+            <div
+              className="qt-section-enter"
+              style={{ display: "flex", flexDirection: "column", gap: 12 }}
+            >
+              {/* 2x2 KPI Tiles */}
               <div
                 style={{
                   display: "grid",
@@ -2015,31 +2201,32 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 }}
               >
                 <div
+                  className="qt-sacred-card"
                   style={{
-                    borderRadius: 20,
+                    borderRadius: 19,
                     backgroundColor: colors.cardSurface,
                     border: `1px solid ${colors.cardBorder}`,
-                    padding: "14px",
+                    padding: "13px",
                     display: "flex",
                     alignItems: "center",
-                    gap: 11,
+                    gap: 10,
                   }}
                 >
                   <SquircleBadge
                     color={colors.accentGold}
-                    size={42}
+                    size={40}
                     radius={13}
                   >
-                    <FlameStreakIcon size={20} />
+                    <FlameStreakIcon size={19} />
                   </SquircleBadge>
                   <div>
-                    <div style={{ fontSize: 11.5, color: colors.textSubtle }}>
+                    <div style={{ fontSize: 11.2, color: colors.textSubtle }}>
                       {isAr ? "السلسلة اليومية" : "Daily Streak"}
                     </div>
                     <div
                       className="tnum"
                       style={{
-                        fontSize: 19,
+                        fontSize: 18,
                         fontWeight: 850,
                         color: colors.textPrimary,
                       }}
@@ -2051,32 +2238,33 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 </div>
 
                 <div
+                  className="qt-sacred-card"
                   style={{
-                    borderRadius: 20,
+                    borderRadius: 19,
                     backgroundColor: colors.cardSurface,
                     border: `1px solid ${colors.cardBorder}`,
-                    padding: "14px",
+                    padding: "13px",
                     display: "flex",
                     alignItems: "center",
-                    gap: 11,
+                    gap: 10,
                   }}
                 >
                   <SquircleBadge
                     color={colors.accentEmerald}
-                    size={42}
+                    size={40}
                     radius={13}
                   >
-                    <CalendarPlanIcon size={20} />
+                    <CalendarPlanIcon size={19} />
                   </SquircleBadge>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 11.5, color: colors.textSubtle }}>
+                    <div style={{ fontSize: 11.2, color: colors.textSubtle }}>
                       {isAr ? "ختم المصحف المتوقع" : "Projected Khatma"}
                     </div>
                     <div
                       className="tnum"
                       style={{
-                        fontSize: 14.5,
-                        fontWeight: 800,
+                        fontSize: 14,
+                        fontWeight: 850,
                         color: colors.textPrimary,
                         whiteSpace: "nowrap",
                         overflow: "hidden",
@@ -2090,11 +2278,16 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                               day: "numeric",
                               month: "short",
                               year: "numeric",
-                            }).format(addCairoDays(new Date(), daysRemainingForKhatma))
+                            }).format(
+                              addCairoDays(new Date(), daysRemainingForKhatma)
+                            )
                           )
                         : projectedFinishDateLabel}
                     </div>
-                    <div style={{ fontSize: 11, color: colors.accentEmerald }}>
+                    <div
+                      className="tnum"
+                      style={{ fontSize: 10.8, color: colors.accentEmerald }}
+                    >
                       ~{strings.formatNumber(daysRemainingForKhatma)}
                       {isAr ? " يوم متبقٍ" : "d left"}
                     </div>
@@ -2102,13 +2295,14 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 </div>
               </div>
 
-              {/* 604-Page Mushaf Progress Card */}
+              {/* Illuminated 30-Juz' Khatma Journey Mosaic */}
               <div
+                className="qt-sacred-card"
                 style={{
                   borderRadius: 20,
                   backgroundColor: colors.cardSurface,
                   border: `1px solid ${colors.cardBorder}`,
-                  padding: "15px",
+                  padding: "14px",
                   display: "flex",
                   flexDirection: "column",
                   gap: 10,
@@ -2119,18 +2313,22 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
+                    gap: 8,
+                    flexWrap: "wrap",
                   }}
                 >
-                  <span style={{ fontSize: 14, fontWeight: 800 }}>
-                    {isAr ? "تقدّم ختمة المصحف" : "604-Page Mushaf Progress"}
+                  <span style={{ fontSize: 13.8, fontWeight: 850 }}>
+                    {isAr
+                      ? "۞ خريطة أجزاء الختمة (30 جزءًا)"
+                      : "۞ 30-Juz' Khatma Mosaic"}
                   </span>
                   <span
                     className="tnum"
                     style={{
-                      fontSize: 12,
-                      fontWeight: 800,
+                      fontSize: 11.6,
+                      fontWeight: 850,
                       color: colors.accentEmerald,
-                      padding: "3px 10px",
+                      padding: "2px 9px",
                       borderRadius: 999,
                       backgroundColor: `${colors.accentEmerald}20`,
                     }}
@@ -2141,10 +2339,11 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                   </span>
                 </div>
 
+                {/* Overall 604-Page Liquid Emerald-Gold Bar */}
                 <div
                   style={{
                     width: "100%",
-                    height: 10,
+                    height: 8,
                     borderRadius: 999,
                     backgroundColor: colors.pillBackground,
                     overflow: "hidden",
@@ -2155,10 +2354,117 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                       width: `${Math.max(2, mushafPct)}%`,
                       height: "100%",
                       borderRadius: 999,
-                      backgroundColor: colors.accentEmerald,
-                      transition: "width 240ms ease",
+                      background: `linear-gradient(90deg, ${colors.accentEmerald}, ${colors.accentGold})`,
+                      transition: "width 260ms ease",
                     }}
                   />
+                </div>
+
+                {/* 6x5 Interactive 30-Juz Tile Mosaic */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+                    gap: 6,
+                    marginTop: 2,
+                  }}
+                >
+                  {juzBoundaries.map((jb) => {
+                    const isCompleted = state.cursorPage > jb.endPage;
+                    const isActiveJuz = jb.juz === currentJuz;
+                    const span = Math.max(1, jb.endPage - jb.startPage + 1);
+                    const innerPct = isCompleted
+                      ? 100
+                      : isActiveJuz
+                        ? Math.min(
+                            100,
+                            Math.max(
+                              8,
+                              Math.round(
+                                ((state.cursorPage - jb.startPage) / span) * 100
+                              )
+                            )
+                          )
+                        : 0;
+
+                    return (
+                      <button
+                        key={jb.juz}
+                        type="button"
+                        onClick={() => onOpenPage(jb.startPage)}
+                        title={
+                          isAr
+                            ? `الجزء ${jb.juz} (ص ${jb.startPage}–${jb.endPage})`
+                            : `Juz ${jb.juz} (p. ${jb.startPage}–${jb.endPage})`
+                        }
+                        className="qt-tap-btn tnum"
+                        style={{
+                          position: "relative",
+                          overflow: "hidden",
+                          borderRadius: 11,
+                          padding: "7px 2px 9px",
+                          backgroundColor: isCompleted
+                            ? `${colors.accentEmerald}24`
+                            : isActiveJuz
+                              ? `${colors.accentGold}20`
+                              : colors.pillBackground,
+                          border: `1.2px solid ${
+                            isCompleted
+                              ? `${colors.accentEmerald}88`
+                              : isActiveJuz
+                                ? colors.accentGold
+                                : colors.pillBorder
+                          }`,
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 1,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 12.2,
+                            fontWeight: 850,
+                            color: isCompleted
+                              ? colors.accentEmerald
+                              : isActiveJuz
+                                ? colors.accentGold
+                                : colors.textPrimary,
+                          }}
+                        >
+                          {jb.juz}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 9.2,
+                            fontWeight: 700,
+                            color: colors.textSubtle,
+                          }}
+                        >
+                          {isCompleted
+                            ? "✓"
+                            : isAr
+                              ? `ص${jb.startPage}`
+                              : `p.${jb.startPage}`}
+                        </span>
+                        {(isCompleted || isActiveJuz) && (
+                          <span
+                            style={{
+                              position: "absolute",
+                              bottom: 0,
+                              insetInlineStart: 0,
+                              height: 2.5,
+                              width: `${innerPct}%`,
+                              backgroundColor: isCompleted
+                                ? colors.accentEmerald
+                                : colors.accentGold,
+                            }}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div
@@ -2166,32 +2472,33 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    fontSize: 12,
+                    fontSize: 11.6,
                     color: colors.textSubtle,
                   }}
                 >
                   <span>
                     {isAr
-                      ? `الجزء ${strings.formatNumber(currentJuz)} من 30`
-                      : `Juz ${currentJuz} of 30`}
+                      ? `أنت الآن في الجزء ${strings.formatNumber(currentJuz)} • اضغط أي جزء للانتقال إليه`
+                      : `Currently in Juz ${currentJuz} • Tap any Juz to open`}
                   </span>
                   <button
                     type="button"
                     onClick={() => onOpenPage(state.cursorPage)}
                     style={{
                       color: colors.accentEmerald,
-                      fontWeight: 750,
+                      fontWeight: 800,
                     }}
                   >
                     {isAr
-                      ? `افتح صفحة ${strings.formatNumber(state.cursorPage)} ←`
-                      : `Open Page ${state.cursorPage} →`}
+                      ? `ص ${strings.formatNumber(state.cursorPage)} ←`
+                      : `p. ${state.cursorPage} →`}
                   </button>
                 </div>
               </div>
 
               {/* 7-Day Consistency Dot Matrix */}
               <div
+                className="qt-sacred-card"
                 style={{
                   borderRadius: 20,
                   backgroundColor: colors.cardSurface,
@@ -2209,11 +2516,11 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     alignItems: "center",
                   }}
                 >
-                  <span style={{ fontSize: 13.5, fontWeight: 800 }}>
+                  <span style={{ fontSize: 13.5, fontWeight: 850 }}>
                     {isAr ? "انتظام آخر 7 أيام" : "Last 7 Days Consistency"}
                   </span>
-                  <span style={{ fontSize: 11.5, color: colors.textSubtle }}>
-                    {isAr ? "5 نقاط = 20 صفحة" : "5 dots = 20 pages"}
+                  <span style={{ fontSize: 11.2, color: colors.textSubtle }}>
+                    {isAr ? "5 نقاط = 5 صلوات" : "5 dots = 5 prayers"}
                   </span>
                 </div>
 
@@ -2228,7 +2535,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     <div
                       key={cell.dateKey}
                       style={{
-                        borderRadius: 14,
+                        borderRadius: 13,
                         padding: "8px 4px",
                         backgroundColor: cell.isToday
                           ? `${colors.accentEmerald}1e`
@@ -2255,7 +2562,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                       </span>
                       <span
                         className="tnum"
-                        style={{ fontSize: 13, fontWeight: 800 }}
+                        style={{ fontSize: 13, fontWeight: 850 }}
                       >
                         {strings.formatNumber(cell.dayNum)}
                       </span>
@@ -2282,6 +2589,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
 
               {/* 7-Day Computed Imbaba Prayer & Reading Table */}
               <div
+                className="qt-sacred-card"
                 style={{
                   borderRadius: 20,
                   backgroundColor: colors.cardSurface,
@@ -2301,8 +2609,10 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     gap: 8,
                   }}
                 >
-                  <span style={{ fontSize: 14, fontWeight: 800 }}>
-                    {isAr ? "جدول الأيام السبعة القادمة" : "7-Day Imbaba Plan"}
+                  <span style={{ fontSize: 13.8, fontWeight: 850 }}>
+                    {isAr
+                      ? "جدول المواقيت والأوراد (7 أيام)"
+                      : "7-Day Prayer & Wird Schedule"}
                   </span>
 
                   <div
@@ -2380,9 +2690,13 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                               }}
                             >
                               {isAr
-                                ? ["الفجر", "الظهر", "العصر", "المغرب", "العشاء"][
-                                    idx
-                                  ]
+                                ? [
+                                    "الفجر",
+                                    "الظهر",
+                                    "العصر",
+                                    "المغرب",
+                                    "العشاء",
+                                  ][idx]
                                 : pName}
                             </th>
                           )
@@ -2497,6 +2811,102 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
             </div>
           )}
         </main>
+
+        {/* 3. Ergonomic Floating Thumb-Zone Glassmorphic Bottom Navigation Dock */}
+        <nav
+          aria-label={isAr ? "أقسام التطبيق" : "Home sections"}
+          style={{
+            position: "absolute",
+            bottom: 0,
+            left: 0,
+            right: 0,
+            zIndex: 30,
+            padding:
+              "8px 14px calc(10px + env(safe-area-inset-bottom, 0px)) 14px",
+            background: `linear-gradient(180deg, rgba(0,0,0,0) 0%, ${colors.background}d9 28%, ${colors.background}f8 100%)`,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              pointerEvents: "auto",
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: 6,
+              padding: 5,
+              borderRadius: 20,
+              backgroundColor: colors.isDark
+                ? `${colors.cardSurface}f0`
+                : `${colors.cardSurface}f5`,
+              border: `1.2px solid ${colors.cardBorder}`,
+              backdropFilter: "blur(18px)",
+              WebkitBackdropFilter: "blur(18px)",
+              boxShadow: colors.isDark
+                ? "0 12px 32px rgba(0, 0, 0, 0.58)"
+                : "0 10px 28px rgba(15, 28, 23, 0.12)",
+            }}
+          >
+            {(
+              [
+                {
+                  id: "wird",
+                  label: isAr ? "أوراد اليوم" : "Daily Wird",
+                  icon: <MosqueArchIcon size={17} />,
+                },
+                {
+                  id: "surahs",
+                  label: isAr ? "المصحف (114)" : "Mushaf (114)",
+                  icon: <OpenMushafIcon size={17} />,
+                },
+                {
+                  id: "schedule",
+                  label: isAr ? "خطة الختمة" : "Khatma Plan",
+                  icon: <CalendarPlanIcon size={17} />,
+                },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className="qt-tap-btn"
+                  aria-current={active ? "page" : undefined}
+                  style={{
+                    minHeight: 44,
+                    borderRadius: 15,
+                    backgroundColor: active
+                      ? `${colors.accentEmerald}22`
+                      : "transparent",
+                    border: `1px solid ${
+                      active ? `${colors.accentEmerald}77` : "transparent"
+                    }`,
+                    color: active ? colors.accentEmerald : colors.textSubtle,
+                    fontSize: 12.2,
+                    fontWeight: active ? 850 : 700,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    padding: "0 8px",
+                  }}
+                >
+                  {tab.icon}
+                  <span
+                    style={{
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
       </div>
 
       <NiyyahRewardsModal

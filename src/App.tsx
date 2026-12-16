@@ -16,6 +16,10 @@ import {
 import { ReadingHistoryPage } from "./components/ReadingHistoryPage";
 import { UnifiedHomeScreen } from "./components/UnifiedHomeScreen";
 import { UnifiedSettingsModal } from "./components/UnifiedSettingsModal";
+import {
+  SacredCelebrationOverlay,
+  type CelebrationBurstPayload,
+} from "./components/SacredIllustrationsAndVfx";
 import type { AppState, PrayerId, QueuedAlarmItem } from "./types";
 import {
   loadPersistedState,
@@ -115,6 +119,9 @@ export const App: React.FC = () => {
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const [celebration, setCelebration] =
+    useState<CelebrationBurstPayload | null>(null);
+  const celebrationTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastCairoDateRef = useRef<string>(
     getCairoDateParts(new Date()).dateKey
@@ -130,6 +137,41 @@ export const App: React.FC = () => {
       window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 3200);
   }, []);
+
+  const triggerSacredCelebration = useCallback(
+    (
+      variant: "wird_complete" | "extra_page",
+      title: string,
+      subtitle: string
+    ) => {
+      setCelebration({
+        id: Date.now(),
+        variant,
+        title,
+        subtitle,
+      });
+      try {
+        if (
+          typeof navigator !== "undefined" &&
+          (!("userActivation" in navigator) ||
+            navigator.userActivation.hasBeenActive)
+        ) {
+          navigator.vibrate?.(
+            variant === "wird_complete" ? [18, 42, 28] : [16]
+          );
+        }
+      } catch {
+        // ignore
+      }
+      if (celebrationTimerRef.current !== null) {
+        window.clearTimeout(celebrationTimerRef.current);
+      }
+      celebrationTimerRef.current = window.setTimeout(() => {
+        setCelebration(null);
+      }, 2400);
+    },
+    []
+  );
 
   useEffect(() => {
     const onResize = () => setIsMobileViewport(window.innerWidth <= 768);
@@ -433,17 +475,30 @@ export const App: React.FC = () => {
         return next;
       });
 
-      showToast(
-        wasAlreadyDone
-          ? isArabic
-            ? "تم إلغاء إتمام الورد"
-            : "Wird completion undone"
-          : isArabic
-            ? `تم تسجيل الورد (+${strings.formatNumber(completedCountForToast)} صفحات)`
-            : `Prayer Wird completed (+${completedCountForToast} pages)`
-      );
+      if (wasAlreadyDone) {
+        showToast(isArabic ? "تم إلغاء إتمام الورد" : "Wird completion undone");
+      } else {
+        const prayerTitleAr =
+          schedSlot?.nameAr ?? "الورد";
+        const prayerTitleEn =
+          schedSlot?.nameEn ?? "Prayer";
+        triggerSacredCelebration(
+          "wird_complete",
+          isArabic ? "تقبّل الله طاعتك" : "May Allah Accept Your Recitation",
+          isArabic
+            ? `اكتمل ورد ${prayerTitleAr} (${strings.formatNumber(completedCountForToast)} صفحات)`
+            : `${prayerTitleEn} Wird completed (${completedCountForToast} pages)`
+        );
+      }
     },
-    [todaySchedule.slots, pendingExtraBySlot, isArabic, showToast, strings]
+    [
+      todaySchedule.slots,
+      pendingExtraBySlot,
+      isArabic,
+      showToast,
+      triggerSacredCelebration,
+      strings,
+    ]
   );
 
   const handleToggleExtraDone = useCallback(
@@ -545,10 +600,12 @@ export const App: React.FC = () => {
             return { ...curr, extra: [...list, wrappedNext] };
           });
         }
-        showToast(
+        triggerSacredCelebration(
+          "extra_page",
+          isArabic ? "فتح الله عليك" : "Blessed Extra Recitation",
           isArabic
-            ? `تم فتح صفحة ${strings.formatNumber(wrappedNext)} الإضافية • تخفّف ورد اليوم`
-            : `Unlocked extra Page ${wrappedNext} • Reduces remaining daily quota`
+            ? `فُتحت صفحة ${strings.formatNumber(wrappedNext)} الإضافية • تخفّف ورد اليوم`
+            : `Unlocked extra Page ${wrappedNext} • Reduces today's remaining quota`
         );
         return;
       }
@@ -570,9 +627,11 @@ export const App: React.FC = () => {
             },
           };
         });
-        showToast(
+        triggerSacredCelebration(
+          "extra_page",
+          isArabic ? "فتح الله عليك" : "Blessed Extra Recitation",
           isArabic
-            ? `تمت إضافة ص ${strings.formatNumber(wrappedNext)} • خُفّفت الصلاة القادمة بصفحة`
+            ? `أُضيفت ص ${strings.formatNumber(wrappedNext)} • خُفّفت الصلاة القادمة بصفحة`
             : `Added extra Page ${wrappedNext} • Next Salah reduced by 1 page`
         );
       } else {
@@ -581,14 +640,16 @@ export const App: React.FC = () => {
           if (list.includes(wrappedNext)) return curr;
           return { ...curr, [slotId]: [...list, wrappedNext] };
         });
-        showToast(
+        triggerSacredCelebration(
+          "extra_page",
+          isArabic ? "فتح الله عليك" : "Blessed Extra Recitation",
           isArabic
-            ? `تم فتح ص ${strings.formatNumber(wrappedNext)} الإضافية • تُخفّف الصلاة القادمة عند الإتمام`
-            : `Unlocked extra Page ${wrappedNext} • Reduces next Salah on completion`
+            ? `فُتحت ص ${strings.formatNumber(wrappedNext)} الإضافية • تُخفّف الصلاة القادمة`
+            : `Unlocked extra Page ${wrappedNext} • Reduces next Salah quota`
         );
       }
     },
-    [todaySchedule, isArabic, showToast, strings]
+    [todaySchedule, isArabic, triggerSacredCelebration, strings]
   );
 
   const handleThemeSelect = useCallback((theme: AppThemeId) => {
@@ -987,6 +1048,12 @@ export const App: React.FC = () => {
           reader.readAsText(f);
           e.target.value = "";
         }}
+      />
+
+      <SacredCelebrationOverlay
+        celebration={celebration}
+        colors={colors}
+        onDismiss={() => setCelebration(null)}
       />
 
       {toastMsg && <div className="qt-toast">{toastMsg}</div>}

@@ -3,6 +3,10 @@ import type { ThemeColors } from "../data/themes";
 import type { AppStrings } from "../data/strings";
 import { quranRepo } from "../data/quranRepository";
 import { studyRepo, type SurahIntroEntry } from "../data/studyRepository";
+import {
+  SurahRelationConstellation,
+  type ConstellationNodeInput,
+} from "./SacredIllustrationsAndVfx";
 
 export type IntroTab = "connections" | "insights" | "roadmap";
 type RelationLayerFilter =
@@ -190,6 +194,125 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
       atlasItems,
     };
   }, [intro, surahId]);
+
+  const constellationNodes = useMemo((): ConstellationNodeInput[] => {
+    if (!intro) return [];
+    const map = new Map<number, ConstellationNodeInput>();
+
+    // Ring 1 (Gold): Prophetic / Canonical Cluster peers + Sequential Mushaf neighbors
+    for (const cl of intro.clusters ?? []) {
+      for (const mSid of cl.memberSurahs) {
+        if (mSid !== surahId && !map.has(mSid)) {
+          const s = quranRepo.getSurah(mSid);
+          map.set(mSid, {
+            surahId: mSid,
+            nameAr: s.nameArabic,
+            nameEn: strings.surahName(s),
+            ring: 1,
+            badgeAr: cl.titleAr,
+            badgeEn: cl.titleEn,
+            detailAr: `${cl.descriptionAr} (${cl.sourceAr})`,
+            detailEn: `${cl.descriptionEn} (${cl.sourceEn})`,
+          });
+        }
+      }
+    }
+
+    if (surahId > 1 && !map.has(surahId - 1)) {
+      const prevS = quranRepo.getSurah(surahId - 1);
+      map.set(surahId - 1, {
+        surahId: surahId - 1,
+        nameAr: prevS.nameArabic,
+        nameEn: strings.surahName(prevS),
+        ring: 1,
+        badgeAr: "السورة السابقة في المصحف",
+        badgeEn: "Preceding Surah",
+        detailAr:
+          intro.prevConnectionAr ||
+          "مناسبة الترتيب المصحفي مع السورة السابقة.",
+        detailEn:
+          intro.prevConnectionEn || "Sequential Mushaf order connection.",
+      });
+    }
+    if (surahId < 114 && !map.has(surahId + 1)) {
+      const nextS = quranRepo.getSurah(surahId + 1);
+      map.set(surahId + 1, {
+        surahId: surahId + 1,
+        nameAr: nextS.nameArabic,
+        nameEn: strings.surahName(nextS),
+        ring: 1,
+        badgeAr: "السورة التالية في المصحف",
+        badgeEn: "Following Surah",
+        detailAr:
+          intro.nextConnectionAr ||
+          "مناسبة الترتيب المصحفي مع السورة اللاحقة.",
+        detailEn:
+          intro.nextConnectionEn || "Sequential Mushaf order connection.",
+      });
+    }
+
+    // Ring 2 (Emerald): Classical Sister Surahs & Tafsir bi-l-Qur'an Citations
+    for (const sis of intro.sisterSurahs ?? []) {
+      if (sis.surahId !== surahId && !map.has(sis.surahId)) {
+        const s = quranRepo.getSurah(sis.surahId);
+        map.set(sis.surahId, {
+          surahId: sis.surahId,
+          nameAr: s.nameArabic,
+          nameEn: strings.surahName(s),
+          ring: 2,
+          badgeAr: "سورة شقيقة ونظيرة",
+          badgeEn: "Classical Sister Surah",
+          detailAr: sis.relationAr,
+          detailEn: sis.relationEn,
+        });
+      }
+    }
+
+    for (const cit of intro.citationLinks ?? []) {
+      if (cit.surahId !== surahId && !map.has(cit.surahId)) {
+        const s = quranRepo.getSurah(cit.surahId);
+        const firstPair = cit.pairs?.[0];
+        map.set(cit.surahId, {
+          surahId: cit.surahId,
+          nameAr: s.nameArabic,
+          nameEn: strings.surahName(s),
+          ring: 2,
+          badgeAr: `تفسير القرآن بالقرآن (${cit.pairCount} إحالة)`,
+          badgeEn: `Tafsir Citations (${cit.pairCount} refs)`,
+          detailAr: firstPair
+            ? `إحالة تفسيرية موثقة بين الآية (${surahId}:${firstPair.fromAyah}) والآية (${cit.surahId}:${firstPair.targetAyah}) في ${firstPair.sourceBookAr}.`
+            : `ترابط تفسيري موثق بعدد ${cit.pairCount} إحالات في التفاسير المعتمدة.`,
+          detailEn: firstPair
+            ? `Verified Tafsir cross-reference linking (${surahId}:${firstPair.fromAyah}) and (${cit.surahId}:${firstPair.targetAyah}) in ${firstPair.sourceBookEn}.`
+            : `${cit.pairCount} authenticated Tafsir verse cross-references.`,
+          targetAyah: firstPair?.targetAyah ?? 1,
+        });
+      }
+    }
+
+    // Ring 3 (Teal): Al-Tafsir al-Mawdu'i Thematic Parallels
+    for (const th of intro.thematicLinks ?? []) {
+      if (th.surahId !== surahId && !map.has(th.surahId)) {
+        const s = quranRepo.getSurah(th.surahId);
+        const sampleTopics = (th.sharedCategoriesAr ?? []).slice(0, 3).join(" • ");
+        map.set(th.surahId, {
+          surahId: th.surahId,
+          nameAr: s.nameArabic,
+          nameEn: strings.surahName(s),
+          ring: 3,
+          badgeAr: `نظير موضوعي (${th.sharedCategoryCount} محاور)`,
+          badgeEn: `Thematic Parallel (${th.sharedCategoryCount} themes)`,
+          detailAr: sampleTopics
+            ? `تشترك معها في محاور التفسير الموضوعي: ${sampleTopics}.`
+            : `تشترك معها في ${th.sharedCategoryCount} محاور من التفسير الموضوعي.`,
+          detailEn: `Shares ${th.sharedCategoryCount} thematic axes in Al-Tafsir al-Mawdu'i.`,
+          targetAyah: th.anchors?.[0]?.targetFrom ?? 1,
+        });
+      }
+    }
+
+    return Array.from(map.values());
+  }, [intro, surahId, strings]);
 
   if (!intro) return null;
 
@@ -613,6 +736,20 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                 gap: 10,
               }}
             >
+              {/* Interactive 3-Ring Radial Constellation Mandala */}
+              <SurahRelationConstellation
+                centerSurahId={surahId}
+                centerNameAr={surahInfo.nameArabic}
+                centerNameEn={strings.surahName(surahInfo)}
+                totalConnectedCount={connectedSurahSummary.totalDistinct}
+                nodes={constellationNodes}
+                isArabic={isAr}
+                colors={colors}
+                onJumpToSurah={(targetSid, targetAy) =>
+                  jumpToTargetVerse(targetSid, targetAy ?? 1)
+                }
+              />
+
               {/* Visual Connected-Surahs Atlas Strip */}
               {connectedSurahSummary.atlasItems.length > 0 && (
                 <div

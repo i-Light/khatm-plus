@@ -45,6 +45,7 @@ import {
   wordAudioService,
 } from "../engine/wordAudioService";
 import { WirdEndUnlockFooter } from "./WirdEndUnlockFooter";
+import { LiveVoiceEqualizer } from "./SacredIllustrationsAndVfx";
 
 export interface ActiveWirdReaderSlot {
   slotKey: string;
@@ -1598,10 +1599,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         overflow: "hidden",
       }}
     >
-      {/* ROW 1: NON-OVERLAPPING TOP HEADER BAR */}
+      {/* ROW 1: NON-OVERLAPPING TOP HEADER BAR + LIQUID-GOLD PROGRESS HAIRLINE */}
       <header
         dir={isAr ? "rtl" : "ltr"}
         style={{
+          position: "relative",
           flexShrink: 0,
           zIndex: 34,
           backgroundColor: colors.background,
@@ -1859,6 +1861,47 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Liquid-Gold / Emerald Reading Progress Hairline */}
+        {(() => {
+          const pct =
+            activeWirdSlot && activeWirdSlot.pages.length > 0
+              ? Math.min(
+                  100,
+                  Math.max(
+                    8,
+                    Math.round(
+                      ((currentWirdStep ?? 1) / activeWirdSlot.pages.length) *
+                        100
+                    )
+                  )
+                )
+              : Math.min(
+                  100,
+                  Math.max(
+                    4,
+                    Math.round(
+                      (currentReadingVerseNumber /
+                        Math.max(1, activeDisplaySurah.versesCount)) *
+                        100
+                    )
+                  )
+                );
+          return (
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                bottom: 0,
+                insetInlineStart: 0,
+                width: `${pct}%`,
+                height: 2.5,
+                background: `linear-gradient(90deg, ${colors.accentEmerald}, ${colors.accentGold})`,
+                transition: "width 240ms cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+            />
+          );
+        })()}
       </header>
 
       {/* ROW 2: DEDICATED FLEX-1 SCROLL VIEWPORT (ZERO OVERLAP WITH TOP OR BOTTOM BARS) */}
@@ -2653,57 +2696,83 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                     {activeWirdSlot.label}:
                   </span>
                   <div
+                    className="qt-no-scrollbar"
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      gap: 4,
+                      gap: 0,
                     }}
                   >
                     {activeWirdSlot.pages.map((pg, idx) => {
                       const isCurr = currentPage === pg;
+                      const currIdx = Math.max(0, (currentWirdStep ?? 1) - 1);
+                      const isPassed = idx < currIdx || activeWirdSlot.done;
                       const isExtra = idx >= activeWirdSlot.basePageCount;
                       return (
-                        <button
-                          key={`${pg}_${idx}`}
-                          type="button"
-                          onClick={() => scrollToWirdPageInStream(pg)}
-                          className="tnum"
-                          style={{
-                            minWidth: 27,
-                            height: 22,
-                            padding: "0 6px",
-                            borderRadius: 999,
-                            backgroundColor: isCurr
-                              ? isExtra
-                                ? colors.accentGold
-                                : colors.accentEmerald
-                              : isExtra
-                                ? `${colors.accentGold}22`
-                                : colors.pillBackground,
-                            border: `1px solid ${
-                              isCurr
+                        <React.Fragment key={`${pg}_${idx}`}>
+                          {idx > 0 && (
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                width: 8,
+                                height: 2,
+                                backgroundColor:
+                                  idx <= currIdx || activeWirdSlot.done
+                                    ? isExtra
+                                      ? colors.accentGold
+                                      : colors.accentEmerald
+                                    : colors.pillBorder,
+                                flexShrink: 0,
+                              }}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => scrollToWirdPageInStream(pg)}
+                            className="qt-tap-btn tnum"
+                            style={{
+                              minWidth: 28,
+                              height: 22,
+                              padding: "0 6px",
+                              borderRadius: 999,
+                              backgroundColor: isCurr
                                 ? isExtra
                                   ? colors.accentGold
                                   : colors.accentEmerald
-                                : isExtra
-                                  ? `${colors.accentGold}77`
-                                  : colors.pillBorder
-                            }`,
-                            color: isCurr
-                              ? isExtra
-                                ? "#111827"
-                                : "#FFFFFF"
-                              : isExtra
-                                ? colors.accentGold
-                                : colors.textSubtle,
-                            fontSize: 10.8,
-                            fontWeight: 800,
-                            flexShrink: 0,
-                          }}
-                        >
-                          {isExtra ? "+" : ""}
-                          {strings.formatNumber(pg)}
-                        </button>
+                                : isPassed
+                                  ? `${colors.accentEmerald}22`
+                                  : isExtra
+                                    ? `${colors.accentGold}20`
+                                    : colors.pillBackground,
+                              border: `1.2px solid ${
+                                isCurr
+                                  ? isExtra
+                                    ? colors.accentGold
+                                    : colors.accentEmerald
+                                  : isPassed
+                                    ? `${colors.accentEmerald}88`
+                                    : isExtra
+                                      ? `${colors.accentGold}77`
+                                      : colors.pillBorder
+                              }`,
+                              color: isCurr
+                                ? isExtra
+                                  ? "#111827"
+                                  : "#FFFFFF"
+                                : isPassed
+                                  ? colors.accentEmerald
+                                  : isExtra
+                                    ? colors.accentGold
+                                    : colors.textSubtle,
+                              fontSize: 10.8,
+                              fontWeight: 850,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {isExtra ? "+" : ""}
+                            {strings.formatNumber(pg)}
+                          </button>
+                        </React.Fragment>
                       );
                     })}
                   </div>
@@ -2787,7 +2856,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 fontWeight: 850,
               }}
             >
-              <VoiceWaveIcon size={17} />
+              {tilawaState.isListening ? (
+                <LiveVoiceEqualizer color="#FFFFFF" />
+              ) : (
+                <VoiceWaveIcon size={17} />
+              )}
               <span
                 style={{
                   whiteSpace: "nowrap",

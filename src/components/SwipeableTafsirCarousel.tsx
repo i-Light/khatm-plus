@@ -14,6 +14,7 @@ export interface SwipeableTafsirCarouselProps {
   onChangeLangFilter: (filter: "ar" | "en" | "all") => void;
   strings: AppStrings;
   colors: ThemeColors;
+  hideCollapsedHeader?: boolean;
 }
 
 function normalizeTafsirText(raw: string): string[] {
@@ -46,6 +47,7 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = (
   onChangeLangFilter,
   strings,
   colors,
+  hideCollapsedHeader = false,
 }) => {
   const editions: TafsirEditionMeta[] = useMemo(() => {
     const filtered = studyRepo.getEditionsForFilter(langFilter, strings.isArabic);
@@ -243,12 +245,17 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = (
     { value: "all", label: strings.isArabic ? "الكل" : "All" },
   ];
 
+  if (hideCollapsedHeader && !isExpanded) {
+    return null;
+  }
+
   return (
     <div
       dir={strings.isArabic ? "rtl" : "ltr"}
+      className="qt-section-enter"
       style={{
         marginTop: 10,
-        borderRadius: 12,
+        borderRadius: 13,
         border: `1px solid ${colors.cardBorder}`,
         background: colors.isDark
           ? "rgba(255, 255, 255, 0.025)"
@@ -257,6 +264,7 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = (
       }}
     >
       {/* Single-Press Expand / Contract Header */}
+      {!hideCollapsedHeader && (
       <button
         type="button"
         onClick={(e) => {
@@ -338,17 +346,19 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = (
             marginInlineStart: "auto",
           }}
         >
-          <span
-            style={{
-              fontSize: 11.5,
-              color: colors.textSubtle,
-              whiteSpace: "nowrap",
-            }}
-          >
-            {strings.isArabic
-              ? "اسحب يمينًا ويسارًا لتغيير التفسير"
-              : "Swipe ◀ ▶ to switch Tafsir"}
-          </span>
+          {isExpanded && (
+            <span
+              style={{
+                fontSize: 11.2,
+                color: colors.textSubtle,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {strings.isArabic
+                ? "اسحب يمينًا ويسارًا لتبديل التفسير"
+                : "Swipe ◀ ▶ to switch"}
+            </span>
+          )}
           <span
             aria-hidden="true"
             style={{
@@ -363,13 +373,16 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = (
           </span>
         </div>
       </button>
+      )}
 
       {/* Expanded Swipeable Body */}
       {isExpanded && (
         <div
           onClick={(e) => e.stopPropagation()}
           style={{
-            borderTop: `1px solid ${colors.cardBorder}`,
+            borderTop: hideCollapsedHeader
+              ? "none"
+              : `1px solid ${colors.cardBorder}`,
             padding: "10px 12px 12px",
           }}
         >

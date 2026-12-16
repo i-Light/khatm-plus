@@ -8,12 +8,14 @@ import {
   type WbwSurahData,
 } from "../data/studyRepository";
 import { SwipeableTafsirCarousel } from "./SwipeableTafsirCarousel";
-import { AyahThreeLensPanel } from "./AyahThreeLensPanel";
+import { AyahThreeLensPanel, type LensFilter } from "./AyahThreeLensPanel";
 import { SurahIntroCard } from "./SurahIntroCard";
 import {
   BismillahOrnamentBanner,
   SurahOrnamentHeaderBanner,
 } from "./TajweedCanvasRenderer";
+import { OrnateAyahMedallion } from "./SacredIllustrationsAndVfx";
+import { useWordAudioState, wordAudioService } from "../engine/wordAudioService";
 
 export interface TadabburWordTapPayload {
   surahId: number;
@@ -153,12 +155,16 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
     }
   }, [strings.isArabic]);
 
+  const wordAudioState = useWordAudioState();
   const initialTargetKey = `${surahId}:${initialVerse}`;
   const [expandedTafsirMap, setExpandedTafsirMap] = useState<
     Record<string, boolean>
   >(() => ({ [initialTargetKey]: true }));
   const [expandedLensMap, setExpandedLensMap] = useState<
     Record<string, boolean>
+  >({});
+  const [requestedLensMap, setRequestedLensMap] = useState<
+    Record<string, LensFilter>
   >({});
 
   const [visibleLimit, setVisibleLimit] = useState<number>(() =>
@@ -725,35 +731,90 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onToggleBookmark(vSid, v.verseNumber)}
-                    aria-label={isAr ? "حفظ العلامة" : "Toggle Bookmark"}
-                    style={{
-                      padding: "4px 9px",
-                      borderRadius: 999,
-                      border: `1px solid ${
-                        isBookmarked ? colors.accentGold : colors.pillBorder
-                      }`,
-                      background: isBookmarked
-                        ? `${colors.accentGold}24`
-                        : colors.pillBackground,
-                      color: isBookmarked
-                        ? colors.accentGold
-                        : colors.textSubtle,
-                      fontSize: 12,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {isBookmarked
-                      ? isAr
-                        ? "★ محفوظة"
-                        : "★ Saved"
-                      : isAr
-                        ? "☆ علامة"
-                        : "☆ Save"}
-                  </button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    {(() => {
+                      const ayahPrefix = `${vSid}:${v.verseNumber}:`;
+                      const isThisAyahPlaying =
+                        wordAudioState.isPlaying &&
+                        Boolean(wordAudioState.playingWordKey?.startsWith(ayahPrefix));
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isThisAyahPlaying) {
+                              wordAudioService.stop();
+                            } else {
+                              void wordAudioService.playAyahSequence(
+                                vSid,
+                                v.verseNumber,
+                                uthmaniWords.length
+                              );
+                            }
+                          }}
+                          className="qt-tap-btn"
+                          aria-label={isAr ? "استماع للآية كلمة بكلمة" : "Listen to verse"}
+                          title={isAr ? "استماع للآية كلمة بكلمة" : "Play verse word-by-word"}
+                          style={{
+                            padding: "4px 9px",
+                            borderRadius: 999,
+                            border: `1px solid ${
+                              isThisAyahPlaying
+                                ? colors.accentEmerald
+                                : colors.pillBorder
+                            }`,
+                            background: isThisAyahPlaying
+                              ? `${colors.accentEmerald}24`
+                              : colors.pillBackground,
+                            color: isThisAyahPlaying
+                              ? colors.accentEmerald
+                              : colors.textPrimary,
+                            fontSize: 11.5,
+                            fontWeight: 750,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {isThisAyahPlaying
+                            ? isAr
+                              ? "⏹ إيقاف"
+                              : "⏹ Stop"
+                            : isAr
+                              ? "🔊 استماع"
+                              : "🔊 Play"}
+                        </button>
+                      );
+                    })()}
+
+                    <button
+                      type="button"
+                      onClick={() => onToggleBookmark(vSid, v.verseNumber)}
+                      className="qt-tap-btn"
+                      aria-label={isAr ? "حفظ العلامة" : "Toggle Bookmark"}
+                      style={{
+                        padding: "4px 9px",
+                        borderRadius: 999,
+                        border: `1px solid ${
+                          isBookmarked ? colors.accentGold : colors.pillBorder
+                        }`,
+                        background: isBookmarked
+                          ? `${colors.accentGold}24`
+                          : colors.pillBackground,
+                        color: isBookmarked
+                          ? colors.accentGold
+                          : colors.textSubtle,
+                        fontSize: 11.8,
+                        fontWeight: 750,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {isBookmarked
+                        ? isAr
+                          ? "★ محفوظة"
+                          : "★ Saved"
+                        : isAr
+                          ? "☆ علامة"
+                          : "☆ Save"}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Interactive Tappable Arabic Verse Words */}
@@ -844,24 +905,13 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                     );
                   })}
 
-                  {/* End-of-Ayah Medallion */}
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      padding: "2px 7px",
-                      marginTop: 4,
-                      borderRadius: 999,
-                      border: `1px solid ${colors.accentGold}77`,
-                      color: colors.accentGold,
-                      fontSize: 13,
-                      fontWeight: 800,
-                      alignSelf: "center",
-                    }}
-                  >
-                    ﴿{strings.formatNumber(v.verseNumber)}﴾
-                  </span>
+                  {/* Ornate 8-Pointed Rub' el-Hizb End-of-Ayah Medallion */}
+                  <OrnateAyahMedallion
+                    verseNumber={v.verseNumber}
+                    colors={colors}
+                    isActive={isVoiceActiveAyah}
+                    size={34}
+                  />
                 </div>
 
                 {/* Optional English Meaning Line */}
@@ -885,7 +935,207 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                   </div>
                 )}
 
-                {/* 1. Single-Press Expandable & Swipeable Multi-Tafsir Carousel */}
+                {/* Serene Unified 1-Line Jewel-Pill Study Strip (Zero Double-Box Clutter!) */}
+                {(() => {
+                  const isTafsirOpen = Boolean(expandedTafsirMap[v.verseKey]);
+                  const isLensOpen = Boolean(expandedLensMap[v.verseKey]);
+                  const currLens = requestedLensMap[v.verseKey] ?? "all";
+                  const connCount = insight?.connections.length ?? 0;
+                  const hasSabab = Boolean(insight?.prophetic.hasSabab);
+                  const tadabburCount =
+                    (insight?.lifeToday.reflectionsAr.length ?? 0) +
+                    (insight?.lifeToday.directivesAr?.length ?? 0) +
+                    (insight?.lifeToday.actionsAr?.length ?? 0);
+
+                  const toggleLensTarget = (target: LensFilter) => {
+                    if (isLensOpen && currLens === target) {
+                      setExpandedLensMap((prev) => ({
+                        ...prev,
+                        [v.verseKey]: false,
+                      }));
+                    } else {
+                      setRequestedLensMap((prev) => ({
+                        ...prev,
+                        [v.verseKey]: target,
+                      }));
+                      setExpandedLensMap((prev) => ({
+                        ...prev,
+                        [v.verseKey]: true,
+                      }));
+                    }
+                  };
+
+                  return (
+                    <div
+                      dir={isAr ? "rtl" : "ltr"}
+                      className="qt-no-scrollbar"
+                      style={{
+                        marginTop: 10,
+                        paddingTop: 9,
+                        borderTop: `1px solid ${colors.cardBorder}`,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      {/* Pill 1: Swipeable Multi-Tafsir */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedTafsirMap((prev) => ({
+                            ...prev,
+                            [v.verseKey]: !prev[v.verseKey],
+                          }))
+                        }
+                        className="qt-tap-btn"
+                        aria-expanded={isTafsirOpen}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          padding: "5px 11px",
+                          borderRadius: 999,
+                          fontSize: 11.6,
+                          fontWeight: isTafsirOpen ? 800 : 700,
+                          backgroundColor: isTafsirOpen
+                            ? `${colors.accentEmerald}24`
+                            : colors.pillBackground,
+                          border: `1px solid ${
+                            isTafsirOpen
+                              ? colors.accentEmerald
+                              : colors.pillBorder
+                          }`,
+                          color: isTafsirOpen
+                            ? colors.accentEmerald
+                            : colors.textPrimary,
+                        }}
+                      >
+                        <span>📖</span>
+                        <span>
+                          {isAr
+                            ? `التفسير (${activeEditionMeta.shortAr})`
+                            : `Tafsir (${activeEditionMeta.shortEn})`}
+                        </span>
+                      </button>
+
+                      {/* Pill 2: Cross-Quran Links */}
+                      <button
+                        type="button"
+                        onClick={() => toggleLensTarget("connections")}
+                        className="qt-tap-btn"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "5px 10px",
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight:
+                            isLensOpen && currLens === "connections" ? 800 : 650,
+                          backgroundColor:
+                            isLensOpen && currLens === "connections"
+                              ? `${colors.accentEmerald}22`
+                              : colors.pillBackground,
+                          border: `1px solid ${
+                            isLensOpen && currLens === "connections"
+                              ? colors.accentEmerald
+                              : colors.pillBorder
+                          }`,
+                          color:
+                            isLensOpen && currLens === "connections"
+                              ? colors.accentEmerald
+                              : colors.textPrimary,
+                        }}
+                      >
+                        <span>
+                          {isAr
+                            ? `🔗 ${strings.formatNumber(connCount)} روابط`
+                            : `🔗 ${connCount} Links`}
+                        </span>
+                      </button>
+
+                      {/* Pill 3: Prophetic Era / Sahih Sabab al-Nuzul */}
+                      <button
+                        type="button"
+                        onClick={() => toggleLensTarget("prophetic")}
+                        className="qt-tap-btn"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "5px 10px",
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: hasSabab ? 800 : 650,
+                          backgroundColor:
+                            isLensOpen && currLens === "prophetic"
+                              ? `${colors.accentGold}28`
+                              : hasSabab
+                                ? `${colors.accentGold}18`
+                                : colors.pillBackground,
+                          border: `1px solid ${
+                            isLensOpen && currLens === "prophetic"
+                              ? colors.accentGold
+                              : hasSabab
+                                ? `${colors.accentGold}88`
+                                : colors.pillBorder
+                          }`,
+                          color: hasSabab
+                            ? colors.accentGold
+                            : isLensOpen && currLens === "prophetic"
+                              ? colors.accentGold
+                              : colors.textPrimary,
+                        }}
+                      >
+                        <span>
+                          {hasSabab
+                            ? isAr
+                              ? "🕌 سبب نزول ★"
+                              : "🕌 Sahih Sabab ★"
+                            : isAr
+                              ? "🕌 التنزيل"
+                              : "🕌 Revelation"}
+                        </span>
+                      </button>
+
+                      {/* Pill 4: Tadabbur & Action */}
+                      <button
+                        type="button"
+                        onClick={() => toggleLensTarget("life")}
+                        className="qt-tap-btn"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "5px 10px",
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight:
+                            isLensOpen && currLens === "life" ? 800 : 650,
+                          backgroundColor:
+                            isLensOpen && currLens === "life"
+                              ? `${colors.accentEmerald}26`
+                              : `${colors.accentEmerald}12`,
+                          border: `1px solid ${
+                            isLensOpen && currLens === "life"
+                              ? colors.accentEmerald
+                              : `${colors.accentEmerald}4D`
+                          }`,
+                          color: colors.accentEmerald,
+                        }}
+                      >
+                        <span>
+                          {isAr
+                            ? `🌱 تدبر${tadabburCount > 0 ? ` (${strings.formatNumber(tadabburCount)})` : ""}`
+                            : `🌱 Reflect${tadabburCount > 0 ? ` (${tadabburCount})` : ""}`}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })()}
+
+                {/* 1. Expandable & Swipeable Multi-Tafsir Carousel */}
                 <SwipeableTafsirCarousel
                   surahId={vSid}
                   verseNumber={v.verseNumber}
@@ -902,9 +1152,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                   onChangeLangFilter={handleChangeLangFilter}
                   strings={strings}
                   colors={colors}
+                  hideCollapsedHeader
                 />
 
-                {/* 2. Single-Press Expandable 3-Lens Tadabbur & Connections Panel */}
+                {/* 2. Expandable 3-Lens Tadabbur & Connections Panel */}
                 <AyahThreeLensPanel
                   surahId={vSid}
                   verseNumber={v.verseNumber}
@@ -916,6 +1167,14 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                       [v.verseKey]: !prev[v.verseKey],
                     }))
                   }
+                  requestedLens={requestedLensMap[v.verseKey] ?? "all"}
+                  onActiveLensChange={(nextLens) =>
+                    setRequestedLensMap((prev) => ({
+                      ...prev,
+                      [v.verseKey]: nextLens,
+                    }))
+                  }
+                  hideCollapsedHeader
                   strings={strings}
                   colors={colors}
                   onJumpToConnectedVerse={onJumpToConnectedVerse}

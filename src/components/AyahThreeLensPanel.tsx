@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { ThemeColors } from "../data/themes";
 import type { AppStrings } from "../data/strings";
 import { quranRepo } from "../data/quranRepository";
@@ -6,6 +6,8 @@ import type {
   AyahInsightEntry,
   CrossQuranConnection,
 } from "../data/studyRepository";
+
+export type LensFilter = "all" | "connections" | "prophetic" | "life";
 
 export interface AyahThreeLensPanelProps {
   surahId: number;
@@ -21,9 +23,10 @@ export interface AyahThreeLensPanelProps {
     fromSurahId: number,
     fromAyah: number
   ) => void;
+  requestedLens?: LensFilter;
+  onActiveLensChange?: (lens: LensFilter) => void;
+  hideCollapsedHeader?: boolean;
 }
-
-type LensFilter = "all" | "connections" | "prophetic" | "life";
 type ConnSubFilter = "all" | "citation" | "topic" | "root";
 
 export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
@@ -35,9 +38,25 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
   strings,
   colors,
   onJumpToConnectedVerse,
+  requestedLens,
+  onActiveLensChange,
+  hideCollapsedHeader = false,
 }) => {
   const isAr = strings.isArabic;
-  const [activeLens, setActiveLens] = useState<LensFilter>("all");
+  const [activeLens, setActiveLens] = useState<LensFilter>(
+    requestedLens ?? "all"
+  );
+
+  useEffect(() => {
+    if (requestedLens) {
+      setActiveLens(requestedLens);
+    }
+  }, [requestedLens]);
+
+  const handleLensPick = (lens: LensFilter) => {
+    setActiveLens(lens);
+    onActiveLensChange?.(lens);
+  };
   const [connSubFilter, setConnSubFilter] = useState<ConnSubFilter>("all");
   const [showAllConns, setShowAllConns] = useState<boolean>(false);
   const [peekedKeys, setPeekedKeys] = useState<Record<string, boolean>>({});
@@ -163,20 +182,26 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
     directivesAr.length +
     actionsAr.length;
 
+  if (hideCollapsedHeader && !isExpanded) {
+    return null;
+  }
+
   return (
     <div
       dir={isAr ? "rtl" : "ltr"}
+      className="qt-section-enter"
       style={{
         marginTop: 8,
-        borderRadius: 12,
+        borderRadius: 13,
         border: `1px solid ${colors.cardBorder}`,
         background: colors.isDark
-          ? "rgba(255, 255, 255, 0.02)"
+          ? "rgba(255, 255, 255, 0.022)"
           : "rgba(0, 0, 0, 0.014)",
         overflow: "hidden",
       }}
     >
       {/* Single-Press Expand / Contract Header with 3 Scannable Chips */}
+      {!hideCollapsedHeader && (
       <button
         type="button"
         onClick={(e) => {
@@ -295,13 +320,16 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
           ▾
         </span>
       </button>
+      )}
 
       {/* Expanded 3-Lens Body */}
       {isExpanded && (
         <div
           onClick={(e) => e.stopPropagation()}
           style={{
-            borderTop: `1px solid ${colors.cardBorder}`,
+            borderTop: hideCollapsedHeader
+              ? "none"
+              : `1px solid ${colors.cardBorder}`,
             padding: "10px 12px 13px",
           }}
         >
@@ -322,7 +350,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveLens(tab.id)}
+                  onClick={() => handleLensPick(tab.id)}
                   style={{
                     flex: "0 0 auto",
                     padding: "4px 10px",

@@ -4,6 +4,7 @@ import type { AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
 import type { ReaderStudyMode } from "../data/studyRepository";
 import { CheckCircleIcon } from "./AppIcons";
+import { RubElHizbPullGauge } from "./SacredIllustrationsAndVfx";
 import {
   buildCenteredSurahLines,
   SurahOrnamentHeaderBanner,
@@ -171,7 +172,13 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
       if (nextProg >= 1 && !vibratedReady) {
         vibratedReady = true;
         try {
-          navigator.vibrate?.(16);
+          if (
+            typeof navigator !== "undefined" &&
+            (!("userActivation" in navigator) ||
+              navigator.userActivation.hasBeenActive)
+          ) {
+            navigator.vibrate?.(16);
+          }
         } catch {
           // ignore
         }
@@ -630,70 +637,87 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
             </span>
           </button>
 
-          {/* Live Two-Stage Pull-Up Progress Indicator */}
+          {/* Live Two-Stage Pull-Up Portal Seal & Progress Indicator */}
           <div
             style={{
               width: "100%",
               maxWidth: 420,
               display: "flex",
-              flexDirection: "column",
               alignItems: "center",
-              gap: 5,
+              justifyContent: "center",
+              gap: 10,
+              padding: "4px 8px 2px",
             }}
           >
-            {pullProgress > 0 && (
-              <div
-                style={{
-                  width: "100%",
-                  height: 6,
-                  borderRadius: 999,
-                  backgroundColor: colors.pillBackground,
-                  border: `1px solid ${colors.pillBorder}`,
-                  overflow: "hidden",
-                }}
-              >
-                <div
-                  style={{
-                    width: `${Math.round(pullProgress * 100)}%`,
-                    height: "100%",
-                    borderRadius: 999,
-                    backgroundColor: isReadyToRelease
-                      ? colors.accentEmerald
-                      : colors.accentGold,
-                    transition: "width 40ms linear",
-                  }}
-                />
-              </div>
-            )}
+            <RubElHizbPullGauge
+              progress={pullProgress}
+              armed={stoppedAtBottomOnce}
+              colors={colors}
+            />
 
-            <span
+            <div
               style={{
-                fontSize: 11.4,
-                fontWeight: pullProgress > 0 ? 800 : 650,
-                color: isReadyToRelease
-                  ? colors.accentEmerald
-                  : pullProgress > 0
-                    ? colors.accentGold
-                    : colors.textSubtle,
-                textAlign: "center",
+                flex: 1,
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
               }}
             >
-              {isReadyToRelease
-                ? isAr
-                  ? `✓ أفلت الآن لفتح صفحة ${strings.formatNumber(nextPeekPage)} الإضافية`
-                  : `✓ Release now to unlock extra Page ${nextPeekPage}`
-                : pullProgress > 0
+              {pullProgress > 0 && (
+                <div
+                  style={{
+                    width: "100%",
+                    height: 6,
+                    borderRadius: 999,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.round(pullProgress * 100)}%`,
+                      height: "100%",
+                      borderRadius: 999,
+                      backgroundColor: isReadyToRelease
+                        ? colors.accentEmerald
+                        : colors.accentGold,
+                      transition: "width 40ms linear",
+                    }}
+                  />
+                </div>
+              )}
+
+              <span
+                style={{
+                  fontSize: 11.4,
+                  fontWeight: pullProgress > 0 ? 800 : 650,
+                  color: isReadyToRelease
+                    ? colors.accentEmerald
+                    : pullProgress > 0 || stoppedAtBottomOnce
+                      ? colors.accentGold
+                      : colors.textSubtle,
+                  lineHeight: 1.4,
+                }}
+              >
+                {isReadyToRelease
                   ? isAr
-                    ? `↑ اسحب للأعلى أكثر لفتح صفحة ${strings.formatNumber(nextPeekPage)} (${strings.formatNumber(Math.round(pullProgress * 100))}%)...`
-                    : `↑ Keep pulling up to unlock Page ${nextPeekPage} (${Math.round(pullProgress * 100)}%)...`
-                  : stoppedAtBottomOnce
+                    ? `✓ أفلت الآن لفتح صفحة ${strings.formatNumber(nextPeekPage)} الإضافية`
+                    : `✓ Release now to unlock extra Page ${nextPeekPage}`
+                  : pullProgress > 0
                     ? isAr
-                      ? `↑ اسحب للأعلى مرة أخرى لفتح صفحة ${strings.formatNumber(nextPeekPage)} سريعاً`
-                      : `↑ Pull up again to quickly unlock Page ${nextPeekPage}`
-                    : isAr
-                      ? `توقّف هنا لنهاية الورد • اسحب للأعلى مجدداً أو اضغط الزر للزيادة`
-                      : `Stopped at end of Wird • Pull up again or tap above to read extra`}
-            </span>
+                      ? `↑ اسحب للأعلى أكثر لفتح صفحة ${strings.formatNumber(nextPeekPage)} (${strings.formatNumber(Math.round(pullProgress * 100))}%)...`
+                      : `↑ Keep pulling up to unlock Page ${nextPeekPage} (${Math.round(pullProgress * 100)}%)...`
+                    : stoppedAtBottomOnce
+                      ? isAr
+                        ? `۞ البوابة جاهزة • اسحب للأعلى مجدداً لفتح صفحة ${strings.formatNumber(nextPeekPage)}`
+                        : `۞ Seal armed • Pull up again to unlock Page ${nextPeekPage}`
+                      : isAr
+                        ? `توقّف هنا لنهاية الورد • اسحب للأعلى مجدداً أو اضغط الزر للزيادة`
+                        : `Stopped at end of Wird • Pull up again or tap above to read extra`}
+              </span>
+            </div>
           </div>
         </div>
       </div>
