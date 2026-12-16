@@ -333,46 +333,48 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
             padding: "10px 12px 13px",
           }}
         >
-          {/* Quick Lens Filter Bar */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              overflowX: "auto",
-              paddingBottom: 4,
-              marginBottom: 10,
-            }}
-          >
-            {filterTabs.map((tab) => {
-              const active = activeLens === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => handleLensPick(tab.id)}
-                  style={{
-                    flex: "0 0 auto",
-                    padding: "4px 10px",
-                    borderRadius: 999,
-                    border: `1px solid ${
-                      active ? colors.accentEmerald : colors.pillBorder
-                    }`,
-                    background: active
-                      ? colors.accentEmerald
-                      : colors.pillBackground,
-                    color: active ? "#FFFFFF" : colors.textPrimary,
-                    fontSize: 11.5,
-                    fontWeight: active ? 700 : 500,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
+          {/* Quick Lens Filter Bar (Only rendered when standalone, NEVER duplicated beneath an existing verse tab bar!) */}
+          {!hideCollapsedHeader && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                overflowX: "auto",
+                paddingBottom: 4,
+                marginBottom: 10,
+              }}
+            >
+              {filterTabs.map((tab) => {
+                const active = activeLens === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => handleLensPick(tab.id)}
+                    style={{
+                      flex: "0 0 auto",
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      border: `1px solid ${
+                        active ? colors.accentEmerald : colors.pillBorder
+                      }`,
+                      background: active
+                        ? colors.accentEmerald
+                        : colors.pillBackground,
+                      color: active ? "#FFFFFF" : colors.textPrimary,
+                      fontSize: 11.5,
+                      fontWeight: active ? 700 : 500,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {!insight ? (
             <div

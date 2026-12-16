@@ -43,7 +43,9 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
   const isAr = strings.isArabic;
   const [intro, setIntro] = useState<SurahIntroEntry | null>(null);
   const [isExpanded, setIsExpanded] = useState<boolean>(defaultExpanded);
-  const [activeTab, setActiveTab] = useState<IntroTab>(defaultTab);
+  const [activeTab, setActiveTab] = useState<IntroTab | null>(
+    defaultExpanded ? defaultTab : null
+  );
   const [relationFilter, setRelationFilter] =
     useState<RelationLayerFilter>("all");
 
@@ -66,7 +68,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
   useEffect(() => {
     let cancelled = false;
     setIsExpanded(defaultExpanded);
-    setActiveTab(defaultTab);
+    setActiveTab(defaultExpanded ? defaultTab : null);
     setRelationFilter("all");
     setShowAllCitations(false);
     setExpandedCitationSurahs({});
@@ -450,7 +452,10 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
       >
         <button
           type="button"
-          onClick={() => setIsExpanded(true)}
+          onClick={() => {
+            setIsExpanded(true);
+            setActiveTab(defaultTab);
+          }}
           aria-expanded={false}
           className="qt-tap-btn"
           style={{
@@ -633,97 +638,67 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
           {maqsadText}
         </div>
 
-        {/* 1-Tap Expand / Collapse Button */}
-        <button
-          type="button"
-          onClick={() => setIsExpanded((prev) => !prev)}
-          aria-expanded={isExpanded}
+        {/* Direct Simple-Toggle Tab Bar (Click to open/switch, click active tab again to close!) */}
+        <div
+          className="qt-no-scrollbar"
           style={{
-            width: "100%",
-            padding: "8px 12px",
-            borderRadius: 10,
-            border: `1px solid ${colors.pillBorder}`,
-            background: colors.pillBackground,
-            color: colors.textPrimary,
-            fontSize: 12.1,
-            fontWeight: 700,
-            cursor: "pointer",
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
-            gap: 8,
+            gap: 6,
+            overflowX: "auto",
+            paddingBottom: 2,
           }}
         >
-          <span>
-            {isAr
-              ? `🔗 خريطة العلاقات الموثقة (${strings.formatNumber(
-                  connectedSurahSummary.totalDistinct
-                )} سورة) • البصائر • خريطة الآيات (${strings.formatNumber(
-                  intro.roadmap.length
-                )})`
-              : `🔗 Authenticated Surah Map (${connectedSurahSummary.totalDistinct} Surahs) • Insights • ${intro.roadmap.length} Sections`}
-          </span>
-          <span
-            style={{
-              display: "inline-block",
-              transform: isExpanded ? "rotate(180deg)" : "rotate(0deg)",
-              transition: "transform 160ms ease",
-              flexShrink: 0,
-            }}
-          >
-            ▾
-          </span>
-        </button>
+          {tabs.map((t) => {
+            const active = isExpanded && activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  if (active) {
+                    setActiveTab(null);
+                    setIsExpanded(false);
+                  } else {
+                    setActiveTab(t.id);
+                    setIsExpanded(true);
+                  }
+                }}
+                className="qt-tap-btn"
+                style={{
+                  flex: "0 0 auto",
+                  padding: "5px 11px",
+                  borderRadius: 999,
+                  border: `1px solid ${
+                    active ? colors.accentEmerald : colors.pillBorder
+                  }`,
+                  background: active
+                    ? `${colors.accentEmerald}24`
+                    : colors.pillBackground,
+                  color: active ? colors.accentEmerald : colors.textPrimary,
+                  fontSize: 11.6,
+                  fontWeight: active ? 800 : 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Expanded Multi-Tab Body */}
-      {isExpanded && (
+      {/* Expanded Single-View Tab Body */}
+      {isExpanded && activeTab !== null && (
         <div
+          className="qt-section-enter"
           style={{
             borderTop: `1px solid ${colors.cardBorder}`,
             padding: "11px 14px 13px",
           }}
         >
-          {/* Main Sub-Tabs */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              overflowX: "auto",
-              paddingBottom: 3,
-              marginBottom: 11,
-            }}
-          >
-            {tabs.map((t) => {
-              const active = activeTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setActiveTab(t.id)}
-                  style={{
-                    flex: "0 0 auto",
-                    padding: "5px 11px",
-                    borderRadius: 999,
-                    border: `1px solid ${
-                      active ? colors.accentEmerald : colors.pillBorder
-                    }`,
-                    background: active
-                      ? colors.accentEmerald
-                      : colors.pillBackground,
-                    color: active ? "#FFFFFF" : colors.textPrimary,
-                    fontSize: 11.8,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
-          </div>
 
           {/* ============================================================== */}
           {/* TAB 1: FULL MULTI-LAYERED AUTHENTICATED SURAH RELATIONSHIP MAP */}

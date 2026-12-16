@@ -46,6 +46,7 @@ import {
 } from "../engine/wordAudioService";
 import { WirdEndUnlockFooter } from "./WirdEndUnlockFooter";
 import { LiveVoiceEqualizer } from "./SacredIllustrationsAndVfx";
+import { MorphingWirdProgressBar } from "./MorphingWirdProgressBar";
 
 export interface ActiveWirdReaderSlot {
   slotKey: string;
@@ -1208,6 +1209,81 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const freeSessionPageNumber =
     ((currentPage - initialAnchorPage + 604) % 604) + 1;
 
+  const [liveScrollProgress, setLiveScrollProgress] = useState<number>(0.03);
+
+  useEffect(() => {
+    const el =
+      readerMode === "tadabbur"
+        ? tadabburScrollRef.current
+        : scrollContainerRef.current;
+    if (!el) return;
+
+    let rafId: number | null = null;
+    const computeRatio = () => {
+      rafId = null;
+      const maxRaw = Math.max(1, el.scrollHeight - el.clientHeight);
+      const footerEl = el.querySelector<HTMLElement>(
+        '[data-testid="wird-end-unlock-footer"]'
+      );
+      let denom = maxRaw;
+      if (footerEl) {
+        const footerThreshold = Math.max(
+          1,
+          Math.min(maxRaw, footerEl.offsetTop - el.clientHeight * 0.62)
+        );
+        denom = footerThreshold;
+      }
+      const raw = el.scrollTop / denom;
+      const clamped = Math.max(0.02, Math.min(1, Number.isFinite(raw) ? raw : 0.02));
+      setLiveScrollProgress((prev) =>
+        Math.abs(prev - clamped) >= 0.002 ? clamped : prev
+      );
+    };
+
+    const scheduleCompute = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(computeRatio);
+      }
+    };
+
+    computeRatio();
+    el.addEventListener("scroll", scheduleCompute, { passive: true });
+    window.addEventListener("resize", scheduleCompute);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(scheduleCompute);
+      ro.observe(el);
+      if (el.firstElementChild) {
+        ro.observe(el.firstElementChild);
+      }
+    }
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      el.removeEventListener("scroll", scheduleCompute);
+      window.removeEventListener("resize", scheduleCompute);
+      ro?.disconnect();
+    };
+  }, [
+    readerMode,
+    surahId,
+    activeWirdSlot?.pages.length,
+    fontSizeSp,
+    wirdFontsReady,
+  ]);
+
+  const freeBrowsePillPages = useMemo(() => {
+    const start = activeDisplaySurah.startPage;
+    const end = activeDisplaySurah.endPage;
+    const totalSpan = Math.max(1, end - start + 1);
+    if (totalSpan <= 7) {
+      return Array.from({ length: totalSpan }, (_, idx) => start + idx);
+    }
+    const winStart = Math.max(start, Math.min(end - 6, currentPage - 3));
+    return Array.from({ length: 7 }, (_, idx) => winStart + idx);
+  }, [activeDisplaySurah.startPage, activeDisplaySurah.endPage, currentPage]);
+
   const handleSingleTap = useCallback(() => {
     if (selectedVerseRef.current) {
       setSelectedVerse(null);
@@ -1861,47 +1937,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             </button>
           </div>
         </div>
-
-        {/* Liquid-Gold / Emerald Reading Progress Hairline */}
-        {(() => {
-          const pct =
-            activeWirdSlot && activeWirdSlot.pages.length > 0
-              ? Math.min(
-                  100,
-                  Math.max(
-                    8,
-                    Math.round(
-                      ((currentWirdStep ?? 1) / activeWirdSlot.pages.length) *
-                        100
-                    )
-                  )
-                )
-              : Math.min(
-                  100,
-                  Math.max(
-                    4,
-                    Math.round(
-                      (currentReadingVerseNumber /
-                        Math.max(1, activeDisplaySurah.versesCount)) *
-                        100
-                    )
-                  )
-                );
-          return (
-            <div
-              aria-hidden="true"
-              style={{
-                position: "absolute",
-                bottom: 0,
-                insetInlineStart: 0,
-                width: `${pct}%`,
-                height: 2.5,
-                background: `linear-gradient(90deg, ${colors.accentEmerald}, ${colors.accentGold})`,
-                transition: "width 240ms cubic-bezier(0.22, 1, 0.36, 1)",
-              }}
-            />
-          );
-        })()}
       </header>
 
       {/* ROW 2: DEDICATED FLEX-1 SCROLL VIEWPORT (ZERO OVERLAP WITH TOP OR BOTTOM BARS) */}
@@ -2661,161 +2696,62 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             gap: 7,
           }}
         >
-          {/* Contextual Sub-Strip: Assigned & Unlocked Wird Pages OR Live Voice Mistake Counter */}
-          {(activeWirdSlot ||
-            (voiceMistakesEnabled && surahMistakeCount > 0)) && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 6,
-                paddingBottom: 5,
-                borderBottom: `1px solid ${colors.cardBorder}`,
-              }}
-            >
-              {activeWirdSlot ? (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    minWidth: 0,
-                    flex: 1,
-                    overflowX: "auto",
-                  }}
-                >
-                  <span
-                    style={{
-                      color: colors.textSubtle,
-                      fontSize: 11.4,
-                      fontWeight: 750,
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {activeWirdSlot.label}:
-                  </span>
-                  <div
-                    className="qt-no-scrollbar"
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 0,
-                    }}
-                  >
-                    {activeWirdSlot.pages.map((pg, idx) => {
-                      const isCurr = currentPage === pg;
-                      const currIdx = Math.max(0, (currentWirdStep ?? 1) - 1);
-                      const isPassed = idx < currIdx || activeWirdSlot.done;
-                      const isExtra = idx >= activeWirdSlot.basePageCount;
-                      return (
-                        <React.Fragment key={`${pg}_${idx}`}>
-                          {idx > 0 && (
-                            <span
-                              aria-hidden="true"
-                              style={{
-                                width: 8,
-                                height: 2,
-                                backgroundColor:
-                                  idx <= currIdx || activeWirdSlot.done
-                                    ? isExtra
-                                      ? colors.accentGold
-                                      : colors.accentEmerald
-                                    : colors.pillBorder,
-                                flexShrink: 0,
-                              }}
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => scrollToWirdPageInStream(pg)}
-                            className="qt-tap-btn tnum"
-                            style={{
-                              minWidth: 28,
-                              height: 22,
-                              padding: "0 6px",
-                              borderRadius: 999,
-                              backgroundColor: isCurr
-                                ? isExtra
-                                  ? colors.accentGold
-                                  : colors.accentEmerald
-                                : isPassed
-                                  ? `${colors.accentEmerald}22`
-                                  : isExtra
-                                    ? `${colors.accentGold}20`
-                                    : colors.pillBackground,
-                              border: `1.2px solid ${
-                                isCurr
-                                  ? isExtra
-                                    ? colors.accentGold
-                                    : colors.accentEmerald
-                                  : isPassed
-                                    ? `${colors.accentEmerald}88`
-                                    : isExtra
-                                      ? `${colors.accentGold}77`
-                                      : colors.pillBorder
-                              }`,
-                              color: isCurr
-                                ? isExtra
-                                  ? "#111827"
-                                  : "#FFFFFF"
-                                : isPassed
-                                  ? colors.accentEmerald
-                                  : isExtra
-                                    ? colors.accentGold
-                                    : colors.textSubtle,
-                              fontSize: 10.8,
-                              fontWeight: 850,
-                              flexShrink: 0,
-                            }}
-                          >
-                            {isExtra ? "+" : ""}
-                            {strings.formatNumber(pg)}
-                          </button>
-                        </React.Fragment>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <span
-                  style={{
-                    color: colors.textSubtle,
-                    fontSize: 11.4,
-                    fontWeight: 700,
-                  }}
-                >
-                  {isAr ? "ملاحظات التسميع" : "Recitation Alerts"}
-                </span>
-              )}
-
-              {voiceMistakesEnabled && surahMistakeCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    tilawaEngine.clearMistakes();
-                    setJumpedSkippedWords({});
-                  }}
-                  style={{
-                    borderRadius: 999,
-                    backgroundColor: "rgba(239, 68, 68, 0.16)",
-                    border: "1px solid rgba(239, 68, 68, 0.45)",
-                    color: "#F87171",
-                    fontSize: 11.4,
-                    fontWeight: 800,
-                    padding: "2px 9px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 4,
-                    flexShrink: 0,
-                  }}
-                >
-                  <span>{strings.voiceMistakesCount(surahMistakeCount)}</span>
-                  <span>✕</span>
-                </button>
-              )}
+          {/* Living Single-Fill Progress Bar (Morphs into segmented page pills on page change, grows golden tail gradient on extra pages, never-stopping animated head!) */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <MorphingWirdProgressBar
+                progress={liveScrollProgress}
+                currentPage={currentPage}
+                pages={
+                  activeWirdSlot
+                    ? activeWirdSlot.pages
+                    : freeBrowsePillPages
+                }
+                basePageCount={
+                  activeWirdSlot
+                    ? activeWirdSlot.basePageCount
+                    : freeBrowsePillPages.length
+                }
+                extraCount={activeWirdSlot ? activeWirdSlot.extraCount : 0}
+                isDone={Boolean(activeWirdSlot?.done)}
+                strings={strings}
+                colors={colors}
+                onJumpToPage={scrollToWirdPageInStream}
+              />
             </div>
-          )}
+
+            {voiceMistakesEnabled && surahMistakeCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  tilawaEngine.clearMistakes();
+                  setJumpedSkippedWords({});
+                }}
+                style={{
+                  borderRadius: 999,
+                  backgroundColor: "rgba(239, 68, 68, 0.16)",
+                  border: "1px solid rgba(239, 68, 68, 0.45)",
+                  color: "#F87171",
+                  fontSize: 11.2,
+                  fontWeight: 800,
+                  padding: "2px 9px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  flexShrink: 0,
+                }}
+              >
+                <span>{strings.voiceMistakesCount(surahMistakeCount)}</span>
+                <span>✕</span>
+              </button>
+            )}
+          </div>
 
           {/* Primary Thumb Action Row: 1) Read-Along Mic | 2) Wird Complete | 3) Bookmark | 4) Auto-Scroll */}
           <div
@@ -2935,11 +2871,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 >
                   {activeWirdSlot.done
                     ? isAr
-                      ? `تم (${strings.formatNumber(activeWirdSlot.pages.length)} ص)`
-                      : `Done (${activeWirdSlot.pages.length}p)`
+                      ? "مكتمل"
+                      : "Completed"
                     : isAr
-                      ? `إتمام (${strings.formatNumber(currentWirdStep ?? 1)}/${strings.formatNumber(activeWirdSlot.pages.length)})`
-                      : `Done (${currentWirdStep ?? 1}/${activeWirdSlot.pages.length}p)`}
+                      ? "إتمام الورد"
+                      : "Complete Wird"}
                 </span>
               </button>
             ) : (
@@ -2990,9 +2926,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                     textOverflow: "ellipsis",
                   }}
                 >
-                  {isAr
-                    ? `+4ص (${strings.formatNumber(pagesReadToday)}/${strings.formatNumber(dailyPagesGoal)})`
-                    : `+4p (${pagesReadToday}/${dailyPagesGoal})`}
+                  {isAr ? "تسجيل +4 ص" : "Log +4p"}
                 </span>
               </button>
             )}
@@ -3562,6 +3496,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         verse={selectedVerse}
         strings={strings}
         colors={colors}
+        isTajweedEnabled={isTajweedEnabled}
         isBookmarked={
           selectedVerse
             ? bookmarkedKeySet.has(selectedVerse.verseKey)

@@ -792,3 +792,111 @@ export const BismillahOrnamentBanner: React.FC<BismillahOrnamentBannerProps> = (
     />
   );
 };
+
+export interface TajweedWordGlyphProps {
+  page: number;
+  glyphText?: string;
+  fallbackUthmani: string;
+  fontSizePx: number;
+  isDarkTheme: boolean;
+  isTajweedEnabled: boolean;
+  fontLoaded?: boolean;
+  fallbackColor?: string;
+}
+
+export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
+  ({
+    page,
+    glyphText,
+    fallbackUthmani,
+    fontSizePx,
+    isDarkTheme,
+    isTajweedEnabled,
+    fontLoaded,
+    fallbackColor,
+  }) => {
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const ready = Boolean(
+      glyphText && (fontLoaded ?? quranRepo.isFontLoaded(page))
+    );
+
+    const padX = 3;
+    const measuredWidth =
+      ready && glyphText
+        ? Math.max(
+            10,
+            Math.ceil(
+              getTokenWidthPx(getMeasureCtx(), page, glyphText, fontSizePx, {
+                page: -1,
+              })
+            )
+          )
+        : 0;
+    const totalW = measuredWidth + padX * 2;
+    const totalH = Math.ceil(fontSizePx * 1.84);
+    const baselineY = totalH * 0.67;
+
+    useEffect(() => {
+      if (!ready || !glyphText) return;
+      const canvas = canvasRef.current;
+      if (!canvas || totalW <= 0 || totalH <= 0) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      canvas.width = Math.round(totalW * dpr);
+      canvas.height = Math.round(totalH * dpr);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, totalW, totalH);
+      drawColoredGlyphString(
+        ctx,
+        glyphText,
+        totalW - padX,
+        baselineY,
+        page,
+        fontSizePx,
+        isDarkTheme,
+        isTajweedEnabled
+      );
+    }, [
+      ready,
+      glyphText,
+      page,
+      fontSizePx,
+      totalW,
+      totalH,
+      baselineY,
+      isDarkTheme,
+      isTajweedEnabled,
+    ]);
+
+    if (!ready || !glyphText) {
+      return (
+        <span
+          style={{
+            fontFamily:
+              '"QuranUthmani", "Amiri Quran", "Traditional Arabic", serif',
+            fontSize: fontSizePx,
+            lineHeight: 1.65,
+            color: fallbackColor ?? getNormalTextColor(isDarkTheme),
+          }}
+        >
+          {fallbackUthmani}
+        </span>
+      );
+    }
+
+    return (
+      <canvas
+        ref={canvasRef}
+        aria-label={fallbackUthmani}
+        style={{
+          width: `${totalW}px`,
+          height: `${totalH}px`,
+          display: "block",
+          pointerEvents: "none",
+        }}
+      />
+    );
+  }
+);

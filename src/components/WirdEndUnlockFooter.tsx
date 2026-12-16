@@ -9,6 +9,7 @@ import {
   buildCenteredSurahLines,
   SurahOrnamentHeaderBanner,
   TajweedCenteredLineRow,
+  TajweedWordGlyph,
 } from "./TajweedCanvasRenderer";
 
 export interface WirdEndUnlockFooterProps {
@@ -552,33 +553,48 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
               }}
             >
               {peekFirstVerse && (
-                <>
-                  <div
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 800,
-                      color: colors.accentEmerald,
-                      marginBottom: 6,
-                    }}
-                  >
-                    {peekSurah ? strings.surahName(peekSurah) : ""}{" "}
-                    {strings.formatNumber(peekFirstVerse.surahId)}:
-                    {strings.formatNumber(peekFirstVerse.verseNumber)}
-                  </div>
-                  <div
-                    style={{
-                      fontFamily: '"QuranUthmani", serif',
-                      fontSize: 24,
-                      lineHeight: 1.75,
-                      color: colors.textPrimary,
-                    }}
-                  >
-                    {peekVerses
-                      .slice(0, 2)
-                      .map((v) => `${v.uthmaniText} ﴿${strings.formatNumber(v.verseNumber)}﴾`)
-                      .join(" ")}
-                  </div>
-                </>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: "3px 6px",
+                  }}
+                >
+                  {peekVerses.slice(0, 2).map((pv) => {
+                    const uTokens = pv.uthmaniText.split(/\s+/).filter(Boolean);
+                    return (
+                      <React.Fragment key={pv.verseKey}>
+                        {pv.words.map((gw, gIdx) => (
+                          <TajweedWordGlyph
+                            key={`${pv.verseKey}_${gIdx}`}
+                            page={pv.page}
+                            glyphText={gw}
+                            fallbackUthmani={uTokens[gIdx] ?? ""}
+                            fontSizePx={23}
+                            isDarkTheme={colors.isDark}
+                            isTajweedEnabled={isTajweedEnabled}
+                            fontLoaded={peekFontReady}
+                            fallbackColor={colors.textPrimary}
+                          />
+                        ))}
+                        <span
+                          className="tnum"
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 850,
+                            color: colors.accentGold,
+                            padding: "1px 6px",
+                            borderRadius: 999,
+                            border: `1px solid ${colors.accentGold}66`,
+                          }}
+                        >
+                          {strings.formatNumber(pv.verseNumber)}
+                        </span>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}

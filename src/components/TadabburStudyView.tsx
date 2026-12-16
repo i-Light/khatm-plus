@@ -13,6 +13,7 @@ import { SurahIntroCard } from "./SurahIntroCard";
 import {
   BismillahOrnamentBanner,
   SurahOrnamentHeaderBanner,
+  TajweedWordGlyph,
 } from "./TajweedCanvasRenderer";
 import { OrnateAyahMedallion } from "./SacredIllustrationsAndVfx";
 import { useWordAudioState, wordAudioService } from "../engine/wordAudioService";
@@ -70,6 +71,61 @@ export interface TadabburStudyViewProps {
 const PREF_INLINE_WBW = "quran_study_inline_wbw_glosses";
 const PREF_INLINE_EN = "quran_study_inline_en_meaning";
 
+type ActiveAyahStudyTab = "tafsir" | "connections" | "prophetic" | "life";
+
+interface AlignedTadabburWord {
+  index: number;
+  text: string;
+  arGloss: string;
+  enGloss: string;
+  glyphText?: string;
+}
+
+function buildAlignedVerseWords(
+  v: VerseData,
+  rawWords: Array<{ index: number; text: string; arGloss: string; enGloss: string }>
+): AlignedTadabburWord[] {
+  if (v.words.length === rawWords.length) {
+    return rawWords.map((w, i) => ({ ...w, glyphText: v.words[i] }));
+  }
+  if (rawWords.length === v.words.length + 1 && rawWords.length >= 2) {
+    let mergeAt = rawWords.findIndex(
+      (w, idx) =>
+        idx + 1 < rawWords.length &&
+        (w.text.includes("إِل") ||
+          (w.text.includes("بَع") && rawWords[idx + 1].text.includes("مَا")))
+    );
+    if (mergeAt < 0) mergeAt = rawWords.length - 2;
+    const merged: AlignedTadabburWord[] = [];
+    let gIdx = 0;
+    for (let i = 0; i < rawWords.length; i++) {
+      if (i === mergeAt) {
+        const next = rawWords[i + 1];
+        merged.push({
+          index: rawWords[i].index,
+          text: `${rawWords[i].text} ${next.text}`,
+          arGloss: [rawWords[i].arGloss, next.arGloss].filter(Boolean).join(" "),
+          enGloss: [rawWords[i].enGloss, next.enGloss].filter(Boolean).join(" "),
+          glyphText: v.words[gIdx],
+        });
+        gIdx += 1;
+        i += 1;
+      } else {
+        merged.push({
+          ...rawWords[i],
+          glyphText: v.words[gIdx],
+        });
+        gIdx += 1;
+      }
+    }
+    return merged;
+  }
+  return rawWords.map((w, i) => ({
+    ...w,
+    glyphText: i < v.words.length ? v.words[i] : undefined,
+  }));
+}
+
 export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
   surahId,
   verses,
@@ -79,6 +135,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
   externalScrollRef,
   containerWidth = 600,
   fontSizeSp,
+  isTajweedEnabled,
   bookmarkedSet,
   bookmarkedKeySet,
   activeVoiceWordKey,
@@ -157,15 +214,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
 
   const wordAudioState = useWordAudioState();
   const initialTargetKey = `${surahId}:${initialVerse}`;
-  const [expandedTafsirMap, setExpandedTafsirMap] = useState<
-    Record<string, boolean>
-  >(() => ({ [initialTargetKey]: true }));
-  const [expandedLensMap, setExpandedLensMap] = useState<
-    Record<string, boolean>
-  >({});
-  const [requestedLensMap, setRequestedLensMap] = useState<
-    Record<string, LensFilter>
-  >({});
+  const [activeVerseTabMap, setActiveVerseTabMap] = useState<
+    Record<string, ActiveAyahStudyTab | null>
+  >(() => ({ [initialTargetKey]: "tafsir" }));
+  const [fontLoadTick, setFontLoadTick] = useState<number>(0);
 
   const [visibleLimit, setVisibleLimit] = useState<number>(() =>
     isWirdStream
@@ -179,9 +231,9 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
     } else {
       setVisibleLimit(Math.min(verses.length, Math.max(24, initialVerse + 16)));
     }
-    setExpandedTafsirMap((prev) => ({
+    setActiveVerseTabMap((prev) => ({
       ...prev,
-      [`${surahId}:${initialVerse}`]: true,
+      [`${surahId}:${initialVerse}`]: prev[`${surahId}:${initialVerse}`] ?? "tafsir",
     }));
   }, [surahId, initialVerse, verses.length, isWirdStream]);
 
@@ -297,6 +349,22 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
     () => (isWirdStream ? verses : verses.slice(0, visibleLimit)),
     [isWirdStream, verses, visibleLimit]
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (renderedVerses.length === 0) return;
+    const missing = renderedVerses.some((rv) => !quranRepo.isFontLoaded(rv.page));
+    if (!missing) return;
+    quranRepo.ensureFontsForVerses(renderedVerses).then(() => {
+      if (!cancelled) {
+        setFontLoadTick((t) => t + 1);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [renderedVerses]);
+  void fontLoadTick;
 
   const handleScroll = useCallback(
     (e: React.UIEvent<HTMLDivElement>) => {
@@ -475,7 +543,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
           const showSurahContinuationLabel =
             isNewSurahBlock && v.verseNumber > 1;
 
-          const uthmaniWords =
+          const rawUthmaniWords =
             verseWbw && verseWbw.words.length > 0
               ? verseWbw.words.map((w) => ({
                   index: w.i,
@@ -492,6 +560,8 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                     arGloss: "",
                     enGloss: "",
                   }));
+          const uthmaniWords = buildAlignedVerseWords(v, rawUthmaniWords);
+          const pageFontReady = quranRepo.isFontLoaded(v.page);
 
           const nextVerseInFullList = verses[idx + 1];
           const isEndOfMushafPage =
@@ -657,7 +727,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                     : "0 2px 10px rgba(0, 0, 0, 0.04)",
                 }}
               >
-                {/* Ayah Top Meta Row */}
+                {/* Clean Ayah Top Row (Zero redundant surah:ayah or page badges!) */}
                 <div
                   dir={isAr ? "rtl" : "ltr"}
                   style={{
@@ -666,47 +736,17 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                     justifyContent: "space-between",
                     gap: 8,
                     flexWrap: "wrap",
-                    marginBottom: 10,
+                    marginBottom: 6,
                   }}
                 >
                   <div
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      gap: 7,
-                      flexWrap: "wrap",
+                      gap: 6,
+                      minWidth: 0,
                     }}
                   >
-                    <span
-                      style={{
-                        padding: "3px 10px",
-                        borderRadius: 999,
-                        background: `${colors.accentEmerald}20`,
-                        border: `1px solid ${colors.accentEmerald}55`,
-                        color: colors.accentEmerald,
-                        fontSize: 12,
-                        fontWeight: 800,
-                      }}
-                    >
-                      {distinctSurahIds.length > 1
-                        ? `${strings.surahName(vSurah)} `
-                        : ""}
-                      {strings.formatNumber(vSid)}:
-                      {strings.formatNumber(v.verseNumber)}
-                    </span>
-
-                    <span
-                      style={{
-                        fontSize: 11.4,
-                        color: colors.textSubtle,
-                        fontWeight: 600,
-                      }}
-                    >
-                      {isAr
-                        ? `ص ${strings.formatNumber(v.page)} • جزء ${strings.formatNumber(v.juz)}`
-                        : `p. ${v.page} • Juz ${v.juz}`}
-                    </span>
-
                     {insight?.topic.topicAr && (
                       <span
                         dir="rtl"
@@ -717,10 +757,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                           border: `1px solid ${
                             insight.topic.color || colors.pillBorder
                           }`,
-                          fontSize: 11.2,
-                          fontWeight: 600,
-                          color: colors.textPrimary,
-                          maxWidth: 260,
+                          fontSize: 11.1,
+                          fontWeight: 650,
+                          color: colors.textSubtle,
+                          maxWidth: 250,
                           overflow: "hidden",
                           textOverflow: "ellipsis",
                           whiteSpace: "nowrap",
@@ -747,7 +787,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                               void wordAudioService.playAyahSequence(
                                 vSid,
                                 v.verseNumber,
-                                uthmaniWords.length
+                                rawUthmaniWords.length
                               );
                             }
                           }}
@@ -873,17 +913,16 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                           transition: "background 130ms ease",
                         }}
                       >
-                        <span
-                          style={{
-                            fontFamily:
-                              '"QuranUthmani", "Amiri Quran", "Traditional Arabic", serif',
-                            fontSize: arabicFontSizePx,
-                            lineHeight: 1.65,
-                            color: colors.textPrimary,
-                          }}
-                        >
-                          {w.text}
-                        </span>
+                        <TajweedWordGlyph
+                          page={v.page}
+                          glyphText={w.glyphText}
+                          fallbackUthmani={w.text}
+                          fontSizePx={arabicFontSizePx}
+                          isDarkTheme={colors.isDark}
+                          isTajweedEnabled={isTajweedEnabled}
+                          fontLoaded={pageFontReady}
+                          fallbackColor={colors.textPrimary}
+                        />
                         {showInlineGlosses && gloss && (
                           <span
                             dir={isAr ? "rtl" : "ltr"}
@@ -935,11 +974,9 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                   </div>
                 )}
 
-                {/* Serene Unified 1-Line Jewel-Pill Study Strip (Zero Double-Box Clutter!) */}
+                {/* Single Simple-Toggle Tab Bar (One active view at a time; tap active tab again to close!) */}
                 {(() => {
-                  const isTafsirOpen = Boolean(expandedTafsirMap[v.verseKey]);
-                  const isLensOpen = Boolean(expandedLensMap[v.verseKey]);
-                  const currLens = requestedLensMap[v.verseKey] ?? "all";
+                  const activeTab = activeVerseTabMap[v.verseKey] ?? null;
                   const connCount = insight?.connections.length ?? 0;
                   const hasSabab = Boolean(insight?.prophetic.hasSabab);
                   const tadabburCount =
@@ -947,238 +984,209 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                     (insight?.lifeToday.directivesAr?.length ?? 0) +
                     (insight?.lifeToday.actionsAr?.length ?? 0);
 
-                  const toggleLensTarget = (target: LensFilter) => {
-                    if (isLensOpen && currLens === target) {
-                      setExpandedLensMap((prev) => ({
-                        ...prev,
-                        [v.verseKey]: false,
-                      }));
-                    } else {
-                      setRequestedLensMap((prev) => ({
-                        ...prev,
-                        [v.verseKey]: target,
-                      }));
-                      setExpandedLensMap((prev) => ({
-                        ...prev,
-                        [v.verseKey]: true,
-                      }));
-                    }
+                  const handleTabToggle = (tabId: ActiveAyahStudyTab) => {
+                    setActiveVerseTabMap((prev) => ({
+                      ...prev,
+                      [v.verseKey]: prev[v.verseKey] === tabId ? null : tabId,
+                    }));
                   };
 
                   return (
-                    <div
-                      dir={isAr ? "rtl" : "ltr"}
-                      className="qt-no-scrollbar"
-                      style={{
-                        marginTop: 10,
-                        paddingTop: 9,
-                        borderTop: `1px solid ${colors.cardBorder}`,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      {/* Pill 1: Swipeable Multi-Tafsir */}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedTafsirMap((prev) => ({
-                            ...prev,
-                            [v.verseKey]: !prev[v.verseKey],
-                          }))
-                        }
-                        className="qt-tap-btn"
-                        aria-expanded={isTafsirOpen}
+                    <>
+                      <div
+                        dir={isAr ? "rtl" : "ltr"}
+                        className="qt-no-scrollbar"
                         style={{
-                          display: "inline-flex",
+                          marginTop: 8,
+                          paddingTop: 8,
+                          borderTop: `1px solid ${colors.cardBorder}`,
+                          display: "flex",
                           alignItems: "center",
-                          gap: 5,
-                          padding: "5px 11px",
-                          borderRadius: 999,
-                          fontSize: 11.6,
-                          fontWeight: isTafsirOpen ? 800 : 700,
-                          backgroundColor: isTafsirOpen
-                            ? `${colors.accentEmerald}24`
-                            : colors.pillBackground,
-                          border: `1px solid ${
-                            isTafsirOpen
-                              ? colors.accentEmerald
-                              : colors.pillBorder
-                          }`,
-                          color: isTafsirOpen
-                            ? colors.accentEmerald
-                            : colors.textPrimary,
+                          gap: 6,
+                          flexWrap: "wrap",
                         }}
                       >
-                        <span>📖</span>
-                        <span>
-                          {isAr
-                            ? `التفسير (${activeEditionMeta.shortAr})`
-                            : `Tafsir (${activeEditionMeta.shortEn})`}
-                        </span>
-                      </button>
-
-                      {/* Pill 2: Cross-Quran Links */}
-                      <button
-                        type="button"
-                        onClick={() => toggleLensTarget("connections")}
-                        className="qt-tap-btn"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          padding: "5px 10px",
-                          borderRadius: 999,
-                          fontSize: 11.5,
-                          fontWeight:
-                            isLensOpen && currLens === "connections" ? 800 : 650,
-                          backgroundColor:
-                            isLensOpen && currLens === "connections"
-                              ? `${colors.accentEmerald}22`
-                              : colors.pillBackground,
-                          border: `1px solid ${
-                            isLensOpen && currLens === "connections"
-                              ? colors.accentEmerald
-                              : colors.pillBorder
-                          }`,
-                          color:
-                            isLensOpen && currLens === "connections"
-                              ? colors.accentEmerald
-                              : colors.textPrimary,
-                        }}
-                      >
-                        <span>
-                          {isAr
-                            ? `🔗 ${strings.formatNumber(connCount)} روابط`
-                            : `🔗 ${connCount} Links`}
-                        </span>
-                      </button>
-
-                      {/* Pill 3: Prophetic Era / Sahih Sabab al-Nuzul */}
-                      <button
-                        type="button"
-                        onClick={() => toggleLensTarget("prophetic")}
-                        className="qt-tap-btn"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          padding: "5px 10px",
-                          borderRadius: 999,
-                          fontSize: 11.5,
-                          fontWeight: hasSabab ? 800 : 650,
-                          backgroundColor:
-                            isLensOpen && currLens === "prophetic"
-                              ? `${colors.accentGold}28`
-                              : hasSabab
-                                ? `${colors.accentGold}18`
+                        <button
+                          type="button"
+                          onClick={() => handleTabToggle("tafsir")}
+                          className="qt-tap-btn"
+                          aria-pressed={activeTab === "tafsir"}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            padding: "5px 11px",
+                            borderRadius: 999,
+                            fontSize: 11.6,
+                            fontWeight: activeTab === "tafsir" ? 800 : 700,
+                            backgroundColor:
+                              activeTab === "tafsir"
+                                ? `${colors.accentEmerald}24`
                                 : colors.pillBackground,
-                          border: `1px solid ${
-                            isLensOpen && currLens === "prophetic"
-                              ? colors.accentGold
-                              : hasSabab
-                                ? `${colors.accentGold}88`
+                            border: `1px solid ${
+                              activeTab === "tafsir"
+                                ? colors.accentEmerald
                                 : colors.pillBorder
-                          }`,
-                          color: hasSabab
-                            ? colors.accentGold
-                            : isLensOpen && currLens === "prophetic"
-                              ? colors.accentGold
-                              : colors.textPrimary,
-                        }}
-                      >
-                        <span>
-                          {hasSabab
-                            ? isAr
-                              ? "🕌 سبب نزول ★"
-                              : "🕌 Sahih Sabab ★"
-                            : isAr
-                              ? "🕌 التنزيل"
-                              : "🕌 Revelation"}
-                        </span>
-                      </button>
+                            }`,
+                            color:
+                              activeTab === "tafsir"
+                                ? colors.accentEmerald
+                                : colors.textPrimary,
+                          }}
+                        >
+                          <span>📖</span>
+                          <span>
+                            {isAr
+                              ? `التفسير (${activeEditionMeta.shortAr})`
+                              : `Tafsir (${activeEditionMeta.shortEn})`}
+                          </span>
+                        </button>
 
-                      {/* Pill 4: Tadabbur & Action */}
-                      <button
-                        type="button"
-                        onClick={() => toggleLensTarget("life")}
-                        className="qt-tap-btn"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          padding: "5px 10px",
-                          borderRadius: 999,
-                          fontSize: 11.5,
-                          fontWeight:
-                            isLensOpen && currLens === "life" ? 800 : 650,
-                          backgroundColor:
-                            isLensOpen && currLens === "life"
-                              ? `${colors.accentEmerald}26`
-                              : `${colors.accentEmerald}12`,
-                          border: `1px solid ${
-                            isLensOpen && currLens === "life"
-                              ? colors.accentEmerald
-                              : `${colors.accentEmerald}4D`
-                          }`,
-                          color: colors.accentEmerald,
-                        }}
-                      >
-                        <span>
-                          {isAr
-                            ? `🌱 تدبر${tadabburCount > 0 ? ` (${strings.formatNumber(tadabburCount)})` : ""}`
-                            : `🌱 Reflect${tadabburCount > 0 ? ` (${tadabburCount})` : ""}`}
-                        </span>
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => handleTabToggle("connections")}
+                          className="qt-tap-btn"
+                          aria-pressed={activeTab === "connections"}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "5px 10px",
+                            borderRadius: 999,
+                            fontSize: 11.5,
+                            fontWeight: activeTab === "connections" ? 800 : 650,
+                            backgroundColor:
+                              activeTab === "connections"
+                                ? `${colors.accentEmerald}22`
+                                : colors.pillBackground,
+                            border: `1px solid ${
+                              activeTab === "connections"
+                                ? colors.accentEmerald
+                                : colors.pillBorder
+                            }`,
+                            color:
+                              activeTab === "connections"
+                                ? colors.accentEmerald
+                                : colors.textPrimary,
+                          }}
+                        >
+                          <span>
+                            {isAr
+                              ? `🔗 ${strings.formatNumber(connCount)} روابط`
+                              : `🔗 ${connCount} Links`}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleTabToggle("prophetic")}
+                          className="qt-tap-btn"
+                          aria-pressed={activeTab === "prophetic"}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "5px 10px",
+                            borderRadius: 999,
+                            fontSize: 11.5,
+                            fontWeight:
+                              activeTab === "prophetic" || hasSabab ? 800 : 650,
+                            backgroundColor:
+                              activeTab === "prophetic"
+                                ? `${colors.accentGold}28`
+                                : hasSabab
+                                  ? `${colors.accentGold}18`
+                                  : colors.pillBackground,
+                            border: `1px solid ${
+                              activeTab === "prophetic"
+                                ? colors.accentGold
+                                : hasSabab
+                                  ? `${colors.accentGold}88`
+                                  : colors.pillBorder
+                            }`,
+                            color:
+                              hasSabab || activeTab === "prophetic"
+                                ? colors.accentGold
+                                : colors.textPrimary,
+                          }}
+                        >
+                          <span>
+                            {hasSabab
+                              ? isAr
+                                ? "🕌 سبب نزول ★"
+                                : "🕌 Sahih Sabab ★"
+                              : isAr
+                                ? "🕌 التنزيل"
+                                : "🕌 Revelation"}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleTabToggle("life")}
+                          className="qt-tap-btn"
+                          aria-pressed={activeTab === "life"}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "5px 10px",
+                            borderRadius: 999,
+                            fontSize: 11.5,
+                            fontWeight: activeTab === "life" ? 800 : 650,
+                            backgroundColor:
+                              activeTab === "life"
+                                ? `${colors.accentEmerald}26`
+                                : `${colors.accentEmerald}12`,
+                            border: `1px solid ${
+                              activeTab === "life"
+                                ? colors.accentEmerald
+                                : `${colors.accentEmerald}4D`
+                            }`,
+                            color: colors.accentEmerald,
+                          }}
+                        >
+                          <span>
+                            {isAr
+                              ? `🌱 تدبر${tadabburCount > 0 ? ` (${strings.formatNumber(tadabburCount)})` : ""}`
+                              : `🌱 Reflect${tadabburCount > 0 ? ` (${tadabburCount})` : ""}`}
+                          </span>
+                        </button>
+                      </div>
+
+                      {activeTab === "tafsir" && (
+                        <SwipeableTafsirCarousel
+                          surahId={vSid}
+                          verseNumber={v.verseNumber}
+                          isExpanded={true}
+                          onToggleExpand={() => handleTabToggle("tafsir")}
+                          activeEditionId={activeEditionId}
+                          onSelectEdition={handleSelectEdition}
+                          langFilter={langFilter}
+                          onChangeLangFilter={handleChangeLangFilter}
+                          strings={strings}
+                          colors={colors}
+                          hideCollapsedHeader
+                        />
+                      )}
+
+                      {activeTab !== null && activeTab !== "tafsir" && (
+                        <AyahThreeLensPanel
+                          surahId={vSid}
+                          verseNumber={v.verseNumber}
+                          insight={insight}
+                          isExpanded={true}
+                          onToggleExpand={() => handleTabToggle(activeTab)}
+                          requestedLens={activeTab as LensFilter}
+                          hideCollapsedHeader
+                          strings={strings}
+                          colors={colors}
+                          onJumpToConnectedVerse={onJumpToConnectedVerse}
+                        />
+                      )}
+                    </>
                   );
                 })()}
-
-                {/* 1. Expandable & Swipeable Multi-Tafsir Carousel */}
-                <SwipeableTafsirCarousel
-                  surahId={vSid}
-                  verseNumber={v.verseNumber}
-                  isExpanded={Boolean(expandedTafsirMap[v.verseKey])}
-                  onToggleExpand={() =>
-                    setExpandedTafsirMap((prev) => ({
-                      ...prev,
-                      [v.verseKey]: !prev[v.verseKey],
-                    }))
-                  }
-                  activeEditionId={activeEditionId}
-                  onSelectEdition={handleSelectEdition}
-                  langFilter={langFilter}
-                  onChangeLangFilter={handleChangeLangFilter}
-                  strings={strings}
-                  colors={colors}
-                  hideCollapsedHeader
-                />
-
-                {/* 2. Expandable 3-Lens Tadabbur & Connections Panel */}
-                <AyahThreeLensPanel
-                  surahId={vSid}
-                  verseNumber={v.verseNumber}
-                  insight={insight}
-                  isExpanded={Boolean(expandedLensMap[v.verseKey])}
-                  onToggleExpand={() =>
-                    setExpandedLensMap((prev) => ({
-                      ...prev,
-                      [v.verseKey]: !prev[v.verseKey],
-                    }))
-                  }
-                  requestedLens={requestedLensMap[v.verseKey] ?? "all"}
-                  onActiveLensChange={(nextLens) =>
-                    setRequestedLensMap((prev) => ({
-                      ...prev,
-                      [v.verseKey]: nextLens,
-                    }))
-                  }
-                  hideCollapsedHeader
-                  strings={strings}
-                  colors={colors}
-                  onJumpToConnectedVerse={onJumpToConnectedVerse}
-                />
               </article>
 
               {/* Quiet Single-Line Mushaf Page Marker (Zero mid-Wird popups or buttons!) */}
@@ -1263,6 +1271,7 @@ export interface AyahStudyBottomSheetProps {
   verse: VerseData | null;
   strings: AppStrings;
   colors: ThemeColors;
+  isTajweedEnabled?: boolean;
   isBookmarked: boolean;
   playingWbwWordKey?: string | null;
   onToggleBookmark: () => void;
@@ -1280,6 +1289,7 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
   verse,
   strings,
   colors,
+  isTajweedEnabled = true,
   isBookmarked,
   playingWbwWordKey = null,
   onToggleBookmark,
@@ -1294,8 +1304,8 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
   const [langFilter, setLangFilter] = useState<"ar" | "en" | "all">(() =>
     studyRepo.getTafsirLangFilter(strings.isArabic)
   );
-  const [tafsirOpen, setTafsirOpen] = useState<boolean>(true);
-  const [lensesOpen, setLensesOpen] = useState<boolean>(true);
+  const [sheetTab, setSheetTab] = useState<ActiveAyahStudyTab | null>("tafsir");
+  const [sheetFontReady, setSheetFontReady] = useState<boolean>(false);
   const [insightsSurah, setInsightsSurah] =
     useState<SurahInsightsData | null>(null);
   const [wbwSurah, setWbwSurah] = useState<WbwSurahData | null>(null);
@@ -1303,15 +1313,17 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
   useEffect(() => {
     if (!verse) return;
     let cancelled = false;
-    setTafsirOpen(true);
-    setLensesOpen(true);
+    setSheetTab("tafsir");
+    setSheetFontReady(quranRepo.isFontLoaded(verse.page));
     Promise.all([
       studyRepo.loadSurahInsights(verse.surahId),
       studyRepo.loadSurahWbw(verse.surahId),
+      quranRepo.ensureFontLoaded(verse.page),
     ]).then(([ins, wbw]) => {
       if (cancelled) return;
       setInsightsSurah(ins);
       setWbwSurah(wbw);
+      setSheetFontReady(true);
     });
     return () => {
       cancelled = true;
@@ -1324,13 +1336,14 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
   const insight = insightsSurah?.verses[String(verse.verseNumber)] ?? null;
   const verseWbw = wbwSurah?.verses[String(verse.verseNumber)] ?? null;
 
-  const words =
+  const rawSheetWords =
     verseWbw && verseWbw.words.length > 0
-      ? verseWbw.words.map((w) => ({ index: w.i, text: w.u }))
+      ? verseWbw.words.map((w) => ({ index: w.i, text: w.u, arGloss: w.ar, enGloss: w.en }))
       : verse.uthmaniText
           .split(/\s+/)
           .filter(Boolean)
-          .map((w, idx) => ({ index: idx + 1, text: w }));
+          .map((w, idx) => ({ index: idx + 1, text: w, arGloss: "", enGloss: "" }));
+  const words = buildAlignedVerseWords(verse, rawSheetWords);
 
   return (
     <div
@@ -1505,15 +1518,19 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
                       background: isSpeaking
                         ? `${colors.accentGold}24`
                         : "transparent",
-                      fontFamily:
-                        '"QuranUthmani", "Amiri Quran", "Traditional Arabic", serif',
-                      fontSize: 23,
-                      lineHeight: 1.65,
-                      color: colors.textPrimary,
                       cursor: "pointer",
                     }}
                   >
-                    {w.text}
+                    <TajweedWordGlyph
+                      page={verse.page}
+                      glyphText={w.glyphText}
+                      fallbackUthmani={w.text}
+                      fontSizePx={24}
+                      isDarkTheme={colors.isDark}
+                      isTajweedEnabled={isTajweedEnabled}
+                      fontLoaded={sheetFontReady}
+                      fallbackColor={colors.textPrimary}
+                    />
                   </button>
                 );
               })}
@@ -1536,38 +1553,99 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
             )}
           </div>
 
-          <SwipeableTafsirCarousel
-            surahId={verse.surahId}
-            verseNumber={verse.verseNumber}
-            isExpanded={tafsirOpen}
-            onToggleExpand={() => setTafsirOpen((p) => !p)}
-            activeEditionId={activeEditionId}
-            onSelectEdition={(id) => {
-              setActiveEditionId(id);
-              studyRepo.savePreferredTafsirEdition(id, strings.isArabic);
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              flexWrap: "wrap",
+              marginBottom: 4,
             }}
-            langFilter={langFilter}
-            onChangeLangFilter={(f) => {
-              setLangFilter(f);
-              studyRepo.saveTafsirLangFilter(f);
-            }}
-            strings={strings}
-            colors={colors}
-          />
+          >
+            {(
+              [
+                { id: "tafsir" as const, label: isAr ? "📖 التفسير" : "📖 Tafsir" },
+                {
+                  id: "connections" as const,
+                  label: isAr
+                    ? `🔗 ${strings.formatNumber(insight?.connections.length ?? 0)} روابط`
+                    : `🔗 ${insight?.connections.length ?? 0} Links`,
+                },
+                {
+                  id: "prophetic" as const,
+                  label: insight?.prophetic.hasSabab
+                    ? isAr
+                      ? "🕌 سبب نزول ★"
+                      : "🕌 Sahih Sabab ★"
+                    : isAr
+                      ? "🕌 التنزيل"
+                      : "🕌 Revelation",
+                },
+                { id: "life" as const, label: isAr ? "🌱 التدبر" : "🌱 Reflect" },
+              ]
+            ).map((tb) => {
+              const active = sheetTab === tb.id;
+              return (
+                <button
+                  key={tb.id}
+                  type="button"
+                  onClick={() => setSheetTab((curr) => (curr === tb.id ? null : tb.id))}
+                  className="qt-tap-btn"
+                  style={{
+                    padding: "5px 11px",
+                    borderRadius: 999,
+                    fontSize: 11.6,
+                    fontWeight: active ? 800 : 700,
+                    backgroundColor: active ? `${colors.accentEmerald}24` : colors.pillBackground,
+                    border: `1px solid ${active ? colors.accentEmerald : colors.pillBorder}`,
+                    color: active ? colors.accentEmerald : colors.textPrimary,
+                  }}
+                >
+                  {tb.label}
+                </button>
+              );
+            })}
+          </div>
 
-          <AyahThreeLensPanel
-            surahId={verse.surahId}
-            verseNumber={verse.verseNumber}
-            insight={insight}
-            isExpanded={lensesOpen}
-            onToggleExpand={() => setLensesOpen((p) => !p)}
-            strings={strings}
-            colors={colors}
-            onJumpToConnectedVerse={(tSid, tAy, fSid, fAy) => {
-              onClose();
-              onJumpToConnectedVerse(tSid, tAy, fSid, fAy);
-            }}
-          />
+          {sheetTab === "tafsir" && (
+            <SwipeableTafsirCarousel
+              surahId={verse.surahId}
+              verseNumber={verse.verseNumber}
+              isExpanded={true}
+              onToggleExpand={() => setSheetTab(null)}
+              activeEditionId={activeEditionId}
+              onSelectEdition={(id) => {
+                setActiveEditionId(id);
+                studyRepo.savePreferredTafsirEdition(id, strings.isArabic);
+              }}
+              langFilter={langFilter}
+              onChangeLangFilter={(f) => {
+                setLangFilter(f);
+                studyRepo.saveTafsirLangFilter(f);
+              }}
+              strings={strings}
+              colors={colors}
+              hideCollapsedHeader
+            />
+          )}
+
+          {sheetTab !== null && sheetTab !== "tafsir" && (
+            <AyahThreeLensPanel
+              surahId={verse.surahId}
+              verseNumber={verse.verseNumber}
+              insight={insight}
+              isExpanded={true}
+              onToggleExpand={() => setSheetTab(null)}
+              requestedLens={sheetTab as LensFilter}
+              hideCollapsedHeader
+              strings={strings}
+              colors={colors}
+              onJumpToConnectedVerse={(tSid, tAy, fSid, fAy) => {
+                onClose();
+                onJumpToConnectedVerse(tSid, tAy, fSid, fAy);
+              }}
+            />
+          )}
         </div>
       </div>
     </div>

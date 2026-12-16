@@ -49,11 +49,12 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = (
   colors,
   hideCollapsedHeader = false,
 }) => {
+  const effectiveFilter = strings.isArabic ? "ar" : langFilter === "all" ? "all" : "en";
   const editions: TafsirEditionMeta[] = useMemo(() => {
-    const filtered = studyRepo.getEditionsForFilter(langFilter, strings.isArabic);
+    const filtered = studyRepo.getEditionsForFilter(effectiveFilter, strings.isArabic);
     if (filtered.length > 0) return filtered;
     return studyRepo.getEditionsForFilter("all", strings.isArabic);
-  }, [langFilter, strings.isArabic]);
+  }, [effectiveFilter, strings.isArabic]);
 
   const activeIndex = useMemo(() => {
     const foundIdx = editions.findIndex((ed) => ed.id === activeEditionId);
@@ -239,11 +240,7 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = (
 
   const isCommentaryArabic = activeMeta ? activeMeta.lang === "ar" : strings.isArabic;
 
-  const filterOptions: Array<{ value: "ar" | "en" | "all"; label: string }> = [
-    { value: "ar", label: strings.isArabic ? "عربي" : "AR" },
-    { value: "en", label: "EN" },
-    { value: "all", label: strings.isArabic ? "الكل" : "All" },
-  ];
+  void onChangeLangFilter;
 
   if (hideCollapsedHeader && !isExpanded) {
     return null;
@@ -444,44 +441,7 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = (
               })}
             </div>
 
-            {/* Compact Segmented Language Filter */}
-            <div
-              role="group"
-              aria-label={strings.isArabic ? "تصفية لغة التفسير" : "Filter Tafsir language"}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                borderRadius: 999,
-                padding: 2,
-                background: colors.pillBackground,
-                border: `1px solid ${colors.pillBorder}`,
-                flexShrink: 0,
-              }}
-            >
-              {filterOptions.map((opt) => {
-                const active = langFilter === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => onChangeLangFilter(opt.value)}
-                    style={{
-                      padding: "3px 8px",
-                      borderRadius: 999,
-                      border: "none",
-                      fontSize: 11,
-                      fontWeight: active ? 700 : 500,
-                      cursor: "pointer",
-                      background: active ? colors.accentGold : "transparent",
-                      color: active ? "#1A1A1A" : colors.textSubtle,
-                      transition: "background 130ms ease",
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+
           </div>
 
           {/* Swipeable Commentary Stage */}

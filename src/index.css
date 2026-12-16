@@ -375,6 +375,63 @@ input[type="range"].qt-slider::-moz-range-thumb {
   animation: qt-eq-bar 0.64s ease-in-out 0.08s infinite;
 }
 
+/* Living Wird Progress Bar Shine & Non-Stopping Animated Head Beacon */
+@keyframes qt-bar-shine-rtl {
+  0% {
+    transform: translate3d(130%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-230%, 0, 0);
+  }
+}
+
+@keyframes qt-bar-shine-ltr {
+  0% {
+    transform: translate3d(-130%, 0, 0);
+  }
+  100% {
+    transform: translate3d(230%, 0, 0);
+  }
+}
+
+.qt-progress-shine-rtl {
+  animation: qt-bar-shine-rtl 2.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.qt-progress-shine-ltr {
+  animation: qt-bar-shine-ltr 2.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes qt-head-beacon-pulse {
+  0%,
+  100% {
+    transform: scale(0.86);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.42);
+    opacity: 0.16;
+  }
+}
+
+@keyframes qt-head-core-breathe {
+  0%,
+  100% {
+    transform: scale(0.95);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+.qt-progress-head-halo {
+  animation: qt-head-beacon-pulse 1.55s ease-in-out infinite;
+}
+
+.qt-progress-head-core {
+  animation: qt-head-core-breathe 1.55s ease-in-out infinite;
+}
+
 .qt-modal-backdrop {
   position: fixed;
   inset: 0;
