@@ -140,10 +140,14 @@ class OfflineMushafManager {
       // ignore
     }
 
-    // Ensure Service Worker is registered (HTTPS / localhost)
+    // Ensure Service Worker is registered (HTTPS / localhost) with no HTTP caching of sw.js
     try {
       if ("serviceWorker" in navigator && window.isSecureContext) {
-        await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
+        const reg = await navigator.serviceWorker.register(
+          `${import.meta.env.BASE_URL}sw.js`,
+          { updateViaCache: "none" }
+        );
+        void reg.update();
       }
     } catch {
       // ignore

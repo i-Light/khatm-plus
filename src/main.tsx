@@ -9,28 +9,47 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   </React.StrictMode>
 );
 
-if ("serviceWorker" in navigator && import.meta.env.PROD) {
-  const hadController = Boolean(navigator.serviceWorker.controller);
-  let refreshing = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!hadController || refreshing) return;
-    refreshing = true;
-    window.location.reload();
-  });
-
+if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker
-      .register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: "none" })
-      .then((reg) => {
-        void reg.update();
-        document.addEventListener("visibilitychange", () => {
-          if (document.visibilityState === "visible") {
-            void reg.update();
-          }
-        });
-      })
-      .catch(() => {
-        // optional in dev
+    const wantsOfflineSw =
+      localStorage.getItem("quran_tajweed_offline_complete_v1") === "true";
+
+    // Purge any legacy v1/v2 cache buckets immediately
+    if (typeof caches !== "undefined") {
+      void caches.keys().then((keys) =>
+        Promise.all(
+          keys
+            .filter(
+              (k) =>
+                k === "quran-tajweed-offline-v1" ||
+                k === "quran-tajweed-offline-v2"
+            )
+            .map((k) => caches.delete(k))
+        )
+      );
+    }
+
+    if (!wantsOfflineSw) {
+      // Keep normal & remote-tunnel sessions completely free of SW cache traps
+      void navigator.serviceWorker.getRegistrations().then((regs) => {
+        for (const r of regs) {
+          void r.unregister();
+        }
       });
+      return;
+    }
+
+    if (import.meta.env.PROD) {
+      navigator.serviceWorker
+        .register(`${import.meta.env.BASE_URL}sw.js`, {
+          updateViaCache: "none",
+        })
+        .then((reg) => {
+          void reg.update();
+        })
+        .catch(() => {
+          // optional
+        });
+    }
   });
 }
