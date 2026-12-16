@@ -78,6 +78,7 @@ class OfflineMushafManager {
       `${base}ort/ort-wasm-simd-threaded.jsep.wasm`,
       `${base}ort/ort-wasm-simd-threaded.mjs`,
       `${base}ort/ort-wasm-simd-threaded.wasm`,
+      `${base}model/tilawa-v2-lite-c16-l128-int8-v1.onnx`,
     ]);
 
     // Include currently loaded JS/CSS bundle files from DOM
@@ -104,11 +105,14 @@ class OfflineMushafManager {
 
   async refreshStatus(): Promise<boolean> {
     try {
-      if (typeof caches === "undefined") return false;
       const marked = localStorage.getItem(COMPLETE_MARKER_KEY) === "true";
       if (!marked) {
         this.updateState((s) => ({ ...s, isDownloaded: false }));
         return false;
+      }
+      if (typeof caches === "undefined") {
+        this.updateState((s) => ({ ...s, isDownloaded: true }));
+        return true;
       }
       const cache = await caches.open(OFFLINE_CACHE_NAME);
       const base = import.meta.env.BASE_URL;
@@ -127,10 +131,7 @@ class OfflineMushafManager {
 
   async downloadAllForOffline(): Promise<boolean> {
     if (this._state.isDownloading) return false;
-    if (typeof caches === "undefined") {
-      this.updateState((s) => ({ ...s, error: "CACHE_UNSUPPORTED" }));
-      return false;
-    }
+    const hasCacheApi = typeof caches !== "undefined";
 
     // Request persistent storage so mobile OS won't evict the offline Mushaf
     try {
@@ -139,9 +140,9 @@ class OfflineMushafManager {
       // ignore
     }
 
-    // Ensure Service Worker is registered
+    // Ensure Service Worker is registered (HTTPS / localhost)
     try {
-      if ("serviceWorker" in navigator) {
+      if ("serviceWorker" in navigator && window.isSecureContext) {
         await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
       }
     } catch {
@@ -165,7 +166,7 @@ class OfflineMushafManager {
     }));
 
     try {
-      const cache = await caches.open(OFFLINE_CACHE_NAME);
+      const cache = hasCacheApi ? await caches.open(OFFLINE_CACHE_NAME) : null;
       let completed = 0;
       const concurrency = 8;
       let cursor = 0;
@@ -176,14 +177,16 @@ class OfflineMushafManager {
           const idx = cursor++;
           const url = urls[idx];
 
-          // Skip if already cached (resume-friendly!)
-          const existing = await cache.match(url);
+          const existing = cache ? await cache.match(url) : null;
           if (!existing) {
             const resp = await fetch(url, { signal: controller.signal });
             if (resp.ok) {
-              await cache.put(url, resp.clone());
-            } else if (!url.includes("/ort/")) {
-              // Ignore optional ORT variants if missing, fail on core Mushaf assets
+              if (cache) {
+                await cache.put(url, resp.clone());
+              } else {
+                await resp.arrayBuffer();
+              }
+            } else if (!url.includes("/ort/") && !url.includes("/model/")) {
               throw new Error(`HTTP ${resp.status} for ${url}`);
             }
           }
@@ -226,7 +229,7 @@ class OfflineMushafManager {
         return false;
       }
       const isOffline =
-        typeof navigator !== "undefined" && !navigator.onLine ? true : err instanceof TypeError;
+        typeof navigator !== "undefined" && navigator.onLine === false;
       this.updateState((s) => ({
         ...s,
         isDownloading: false,

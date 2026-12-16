@@ -1433,7 +1433,8 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                         />
                       </div>
                     </div>
-                  ) : tilawaState.isModelDownloaded ? (
+                  ) : tilawaState.isModelDownloaded &&
+                    (tilawaState.cachedTier ?? "lite") === selectedModelTier ? (
                     <div
                       style={{
                         display: "flex",
@@ -1458,17 +1459,19 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                               tilawaState.cachedTier ?? "lite"
                             ).toUpperCase()})`}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => tilawaEngine.deleteModel()}
-                        style={{
-                          fontSize: 11.5,
-                          color: colors.textSubtle,
-                          textDecoration: "underline",
-                        }}
-                      >
-                        {isAr ? "حذف" : "Remove"}
-                      </button>
+                      {tilawaState.cachedTier === "full" && (
+                        <button
+                          type="button"
+                          onClick={() => tilawaEngine.deleteModel()}
+                          style={{
+                            fontSize: 11.5,
+                            color: colors.textSubtle,
+                            textDecoration: "underline",
+                          }}
+                        >
+                          {isAr ? "العودة للخفيف" : "Reset to Lite"}
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <button
@@ -1490,17 +1493,19 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     >
                       {selectedModelTier === "lite"
                         ? isAr
-                          ? "تحميل النموذج الخفيف (٢٥ ميجا • لمرة واحدة)"
-                          : "Download 25 MB Lite Model (One-Time Wi-Fi)"
+                          ? "تفعيل النموذج الخفيف المدمج (٢٥ ميجا)"
+                          : "Activate 25 MB Lite Model (Bundled Offline)"
                         : isAr
-                          ? "تحميل النموذج الكامل (٦٥ ميجا • لمرة واحدة)"
-                          : "Download 65 MB Full Model (One-Time Wi-Fi)"}
+                          ? "تحميل النموذج الكامل (٦٥ ميجا • دقة قصوى)"
+                          : "Download 65 MB Full Model (Max Accuracy)"}
                     </button>
                   )}
 
                   {tilawaState.downloadError && (
                     <div style={{ fontSize: 11.5, color: "#F87171" }}>
-                      {tilawaState.downloadError}
+                      {tilawaState.downloadError === "NO_INTERNET"
+                        ? strings.voiceNoInternetError
+                        : tilawaState.downloadError}
                     </div>
                   )}
                 </div>

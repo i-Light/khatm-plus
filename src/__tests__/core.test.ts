@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_STATE, sanitizeState } from "../lib/storage";
+import { sha256PureJs } from "../engine/tilawaWebEngine";
 import {
   buildDaySchedule,
   buildSevenDayPreview,
@@ -117,5 +119,26 @@ describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
     expect(schedule.slots[0].assignedPages).toEqual([1, 2, 3, 4]);
     expect(schedule.slots[1].done).toBe(false);
     expect(schedule.slots[1].assignedPages).toEqual([5, 6, 7, 8]);
+  });
+
+  it("verifies HTTP-safe pure-JS SHA-256 fallback and bundled local 25 MB Tilawa Lite ONNX model", () => {
+    const abcBytes = new TextEncoder().encode("abc");
+    expect(sha256PureJs(abcBytes)).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+
+    const modelPath = path.join(
+      process.cwd(),
+      "public/model/tilawa-v2-lite-c16-l128-int8-v1.onnx"
+    );
+    const stat = fs.statSync(modelPath);
+    expect(stat.size).toBe(24_684_101);
+    const digest = crypto
+      .createHash("sha256")
+      .update(fs.readFileSync(modelPath))
+      .digest("hex");
+    expect(digest).toBe(
+      "46a9eb19dd20174dd7236364202f98d6f35027c6aba9e1c550d4ad69f34557af"
+    );
   });
 });

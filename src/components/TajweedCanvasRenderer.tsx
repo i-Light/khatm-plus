@@ -15,6 +15,9 @@ export interface CenteredLineToken {
 
 export interface CenteredSurahLine {
   lineIndex: number;
+  page: number;
+  juz: number;
+  hizb: number;
   firstVerseNumber: number;
   lineHeightPx: number;
   contentWidth: number;
@@ -215,9 +218,13 @@ export function buildCenteredSurahLines(
       currentOffset += rt.widthPx + effectiveWordGap;
     }
 
+    const firstVerse = rawTokens[firstIdx].verse;
     resultLines.push({
       lineIndex: resultLines.length,
-      firstVerseNumber: rawTokens[firstIdx].verse.verseNumber,
+      page: firstVerse.page,
+      juz: firstVerse.juz,
+      hizb: firstVerse.hizb,
+      firstVerseNumber: firstVerse.verseNumber,
       lineHeightPx,
       contentWidth: lineContentWidth,
       tokens: placedTokens,
@@ -227,6 +234,16 @@ export function buildCenteredSurahLines(
   let i = 0;
   while (i < rawTokens.length) {
     const rt = rawTokens[i];
+
+    // Never mix two Madinah Mushaf pages on the same line so page-by-page dividers align 1:1
+    if (i > lineStart && rt.verse.page !== rawTokens[lineStart].verse.page) {
+      emitCenteredLine(lineStart, i - 1);
+      lineStart = i;
+      currentSpan = rt.widthPx;
+      i++;
+      continue;
+    }
+
     const w = rt.widthPx;
     const needed = i === lineStart ? w : currentSpan + wordGap + w;
 

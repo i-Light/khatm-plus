@@ -151,23 +151,18 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
     (tilawaState.isListening || tilawaState.isInitializing);
 
   const handleDirectVoiceTap = async () => {
-    if (!tilawaState.isModelDownloaded) {
-      onShowToast(
-        isAr
-          ? "حمّل نموذج التلاوة الصوتي (٢٥ ميجا) من الإعدادات أولاً"
-          : "Download the 25 MB offline voice model in Settings first"
-      );
-      onOpenSettings();
-      return;
-    }
     if (isDirectActive) {
       await tilawaEngine.stopListening();
-    } else {
-      try {
-        await tilawaEngine.startFreeListening();
-      } catch {
-        onShowToast(strings.voiceMicPermissionRequired);
-      }
+      return;
+    }
+    try {
+      await tilawaEngine.startFreeListening();
+    } catch (err) {
+      onShowToast(
+        err instanceof Error && err.message
+          ? err.message
+          : strings.voiceMicPermissionRequired
+      );
     }
   };
 

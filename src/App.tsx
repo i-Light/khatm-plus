@@ -148,7 +148,13 @@ export const App: React.FC = () => {
       if (!cancelled) {
         setState(persisted);
         setNotifPermission(perm);
-        if (!modelReady && quranRepo.isVoiceFollowEnabled()) {
+        if (
+          modelReady &&
+          localStorage.getItem("quran_tajweed_web_voice_follow") === null
+        ) {
+          setVoiceFollowEnabled(true);
+          quranRepo.saveVoiceFollowEnabled(true);
+        } else if (!modelReady && quranRepo.isVoiceFollowEnabled()) {
           setVoiceFollowEnabled(false);
         }
         setLastRead(quranRepo.getLastReadPosition());
@@ -416,6 +422,23 @@ export const App: React.FC = () => {
     handleThemeSelect(next);
   }, [currentTheme, handleThemeSelect]);
 
+  const handleLogFreeWirdPages = useCallback(() => {
+    const nextPendingSlot = todaySchedule.slots.find((s) => !s.done);
+    if (nextPendingSlot) {
+      handleToggleSlotDone(nextPendingSlot.id);
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      cursorPage: wrapMushafPage(prev.cursorPage + 4),
+    }));
+    showToast(
+      isArabic
+        ? "تم تسجيل +٤ صفحات في تقدم الختمة"
+        : "Logged +4 pages toward Khatma cursor"
+    );
+  }, [todaySchedule, handleToggleSlotDone, isArabic, showToast]);
+
   const activeWirdReaderSlot: ActiveWirdReaderSlot | null = useMemo(() => {
     if (!activeWirdSlotId) return null;
     if (activeWirdSlotId === "extra") {
@@ -546,7 +569,13 @@ export const App: React.FC = () => {
           }}
           strings={strings}
           colors={colors}
+          currentTheme={currentTheme}
+          onThemeSelect={handleThemeSelect}
           isTajweedEnabled={isTajweedEnabled}
+          onTajweedEnabledChange={(on) => {
+            setIsTajweedEnabled(on);
+            quranRepo.saveTajweedEnabled(on);
+          }}
           bookmarks={bookmarks}
           onToggleBookmark={(sid, vid) => {
             const added = quranRepo.toggleBookmark(sid, vid);
@@ -555,6 +584,9 @@ export const App: React.FC = () => {
           }}
           onNavigateToSurah={(sid, vid) =>
             handleOpenSurah(sid, vid, Boolean(activeWirdSlotId))
+          }
+          onOpenPage={(pg) =>
+            handleOpenPage(pg, Boolean(activeWirdSlotId))
           }
           onSaveReadingPosition={(sid, vid) => {
             quranRepo.saveLastReadPosition(sid, vid);
@@ -567,6 +599,10 @@ export const App: React.FC = () => {
           }}
           onOpenSettings={() => setShowSettingsDialog(true)}
           voiceFollowEnabled={voiceFollowEnabled}
+          onVoiceFollowChange={(on) => {
+            setVoiceFollowEnabled(on);
+            quranRepo.saveVoiceFollowEnabled(on);
+          }}
           voiceMistakesEnabled={voiceMistakesEnabled}
           voiceHighlightOpacity={voiceHighlightOpacity}
           voiceVibrateEnabled={voiceVibrateEnabled}
@@ -574,6 +610,9 @@ export const App: React.FC = () => {
           onVibrateAlert={triggerMistakeVibration}
           onShowToast={showToast}
           activeWirdSlot={activeWirdReaderSlot}
+          pagesReadToday={stats.pagesReadToday}
+          dailyPagesGoal={state.dailyPagesGoal || 20}
+          onLogFreeWirdPages={handleLogFreeWirdPages}
         />
       )}
 
