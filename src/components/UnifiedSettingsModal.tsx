@@ -1,0 +1,2030 @@
+import React, { useEffect, useState } from "react";
+import { quranRepo } from "../data/quranRepository";
+import type { AppLanguageCode, AppStrings } from "../data/strings";
+import {
+  APP_THEMES,
+  getThemeColors,
+  TAJWEED_RULE_COLORS,
+  type AppThemeId,
+  type ThemeColors,
+} from "../data/themes";
+import { offlineManager } from "../data/offlineManager";
+import {
+  tilawaEngine,
+  useTilawaState,
+  type TilawaModelTierId,
+} from "../engine/tilawaWebEngine";
+import type {
+  AppState,
+  ComputedDaySchedule,
+  PrayerId,
+  QueuedAlarmItem,
+} from "../types";
+import { IMBABA_ANCHOR } from "../lib/storage";
+import {
+  crossCheckAlAdhanMethod5,
+  formatCairoTime,
+  PRAYER_META,
+} from "../lib/prayers";
+import { requestNotificationPermissions } from "../lib/notifications";
+import {
+  BellAlarmIcon,
+  CheckCircleIcon,
+  OpenMushafIcon,
+  PRAYER_VISUALS,
+  PaletteSwatchIcon,
+  PinLocationIcon,
+  SquircleBadge,
+  VoiceWaveIcon,
+} from "./AppIcons";
+
+interface UnifiedSettingsModalProps {
+  state: AppState;
+  todaySchedule: ComputedDaySchedule;
+  queuedAlarms: QueuedAlarmItem[];
+  notifPermission: "granted" | "denied" | "prompt" | "unsupported";
+  currentTheme: AppThemeId;
+  currentLanguage: AppLanguageCode;
+  isTajweedEnabled: boolean;
+  fontSizeSp: number;
+  maxFontSize: number;
+  autoScrollSpeed: number;
+  voiceFollowEnabled: boolean;
+  voiceMistakesEnabled: boolean;
+  voiceHighlightOpacity: number;
+  voiceVibrateEnabled: boolean;
+  voiceVibrateStrength: number;
+  strings: AppStrings;
+  colors: ThemeColors;
+  onThemeSelect: (theme: AppThemeId) => void;
+  onLanguageSelect: (lang: AppLanguageCode) => void;
+  onTajweedEnabledChange: (enabled: boolean) => void;
+  onFontSizeChange: (size: number) => void;
+  onAutoScrollSpeedChange: (speed: number) => void;
+  onVoiceFollowChange: (enabled: boolean) => void;
+  onVoiceMistakesChange: (enabled: boolean) => void;
+  onVoiceHighlightOpacityChange: (opacity: number) => void;
+  onVoiceVibrateChange: (enabled: boolean) => void;
+  onVoiceVibrateStrengthChange: (strength: number) => void;
+  onPreviewVibration: (strength: number) => void;
+  onUpdateSpacing: (prayer: PrayerId, minutes: number) => void;
+  onApplySpacingToAll: (minutes: number) => void;
+  onUpdateExtraSlot: (patch: Partial<AppState["extraSlot"]>) => void;
+  onUpdateLocation: (loc: AppState["location"]) => void;
+  onRefreshNotifPermission: (
+    next: "granted" | "denied" | "prompt" | "unsupported"
+  ) => void;
+  onExportBackupXml: () => void;
+  onImportBackupXml: () => void;
+  onDismiss: () => void;
+}
+
+const SPACING_PRESETS = [10, 15, 20, 30] as const;
+const EXTRA_PRESETS = [-90, -60, -45, -30] as const;
+
+const TAJWEED_GUIDE_ITEMS: ReadonlyArray<{
+  color: string;
+  arTitle: string;
+  enTitle: string;
+  arDesc: string;
+  enDesc: string;
+  sample: string;
+}> = [
+  {
+    color: "#E30000",
+    arTitle: "المد اللازم (٦ حركات)",
+    enTitle: "Necessary Madd Lazim (6 counts)",
+    arDesc: "يمد ست حركات لزوماً عند سكون أصلي أو شدة بعد حرف المد.",
+    enDesc: "Hold strictly for 6 counts before permanent sukoon or shaddah.",
+    sample: "وَلَا ٱلضَّآلِّينَ",
+  },
+  {
+    color: "#FF8E3B",
+    arTitle: "المد الواجب المتصل (٤–٥ حركات)",
+    enTitle: "Obligatory Madd Wajib (4–5 counts)",
+    arDesc: "حرف مد تلاه همز في نفس الكلمة.",
+    enDesc: "Madd letter followed by Hamzah within the same word.",
+    sample: "جَآءَ • السَّمَآءِ",
+  },
+  {
+    color: "#FF5E8E",
+    arTitle: "المد الجائز والطبيعي (٢–٦ حركات)",
+    enTitle: "Permissible & Normal Madd (2–6 counts)",
+    arDesc: "المد المنفصل والعارض للسكون والمد الطبيعي.",
+    enDesc: "Munfasil, Arid lis-Sukoon (on pause), and 2-count natural madd.",
+    sample: "ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+  },
+  {
+    color: "#26B55D",
+    arTitle: "الغنّة والإخفاء والإدغام بغنّة",
+    enTitle: "Ghunnah, Ikhfa & Idgham w/ Ghunnah",
+    arDesc: "صوت خيشومي بمقدار حركتين في النون والميم المشددتين والإخفاء.",
+    enDesc: "2-count nasal resonance on Noon/Meem Mushaddadah, Ikhfa & Idgham.",
+    sample: "إِنَّ • مَن يَقُولُ",
+  },
+  {
+    color: "#3C84D5",
+    arTitle: "القلقلة (قطب جد)",
+    enTitle: "Qalqalah Echo (ق ط ب ج د)",
+    arDesc: "اضطراب ونبرة خفيفة في الحرف الساكن من حروف قطب جد.",
+    enDesc: "Crisp echoing bounce when any of ق ط ب ج د carries sukoon.",
+    sample: "قُلْ هُوَ ٱللَّهُ أَحَدٌ",
+  },
+  {
+    color: "#00DEFF",
+    arTitle: "الإقلاب والتفخيم",
+    enTitle: "Iqlab & Tafkheem",
+    arDesc: "قلب النون الساكنة أو التنوين ميماً مخفاة مع الغنة قبل الباء.",
+    enDesc: "Labial conversion of Noon/Tanween into hidden Meem before ب.",
+    sample: "مِنۢ بَعْدِ",
+  },
+  {
+    color: "#9D9999",
+    arTitle: "حروف لا تُلفظ وهمزة الوصل",
+    enTitle: "Silent Letters & Hamzat al-Wasl",
+    arDesc: "تُكتب في الرسم العثماني ولا تُنطق وصلاً كاللام الشمسية.",
+    enDesc: "Written in Uthmani script without sound in connected recitation.",
+    sample: "ٱلشَّمْسِ • قَالُوا۟",
+  },
+];
+
+const SwitchControl: React.FC<{
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+  ariaLabel: string;
+}> = ({ checked, disabled, onChange, ariaLabel }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={ariaLabel}
+    disabled={disabled}
+    onClick={() => !disabled && onChange(!checked)}
+    className={`qt-switch ${checked ? "checked" : ""} ${
+      disabled ? "disabled" : ""
+    }`}
+  >
+    <span className="qt-switch-thumb" />
+  </button>
+);
+
+const CircleStepButton: React.FC<{
+  label: string;
+  colors: ThemeColors;
+  onClick: () => void;
+}> = ({ label, colors, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="qt-tap-btn"
+    style={{
+      minWidth: 36,
+      height: 36,
+      padding: "0 9px",
+      borderRadius: 11,
+      backgroundColor: colors.pillBackground,
+      border: `1px solid ${colors.pillBorder}`,
+      color: colors.textPrimary,
+      fontSize: 13.5,
+      fontWeight: 800,
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+    }}
+  >
+    {label}
+  </button>
+);
+
+export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
+  state,
+  todaySchedule,
+  queuedAlarms,
+  notifPermission,
+  currentTheme,
+  currentLanguage,
+  isTajweedEnabled,
+  fontSizeSp,
+  maxFontSize,
+  autoScrollSpeed,
+  voiceFollowEnabled,
+  voiceMistakesEnabled,
+  voiceHighlightOpacity,
+  voiceVibrateEnabled,
+  voiceVibrateStrength,
+  strings,
+  colors,
+  onThemeSelect,
+  onLanguageSelect,
+  onTajweedEnabledChange,
+  onFontSizeChange,
+  onAutoScrollSpeedChange,
+  onVoiceFollowChange,
+  onVoiceMistakesChange,
+  onVoiceHighlightOpacityChange,
+  onVoiceVibrateChange,
+  onVoiceVibrateStrengthChange,
+  onPreviewVibration,
+  onUpdateSpacing,
+  onApplySpacingToAll,
+  onUpdateExtraSlot,
+  onUpdateLocation,
+  onRefreshNotifPermission,
+  onExportBackupXml,
+  onImportBackupXml,
+  onDismiss,
+}) => {
+  const tilawaState = useTilawaState();
+  const [offlineSnap, setOfflineSnap] = useState(() =>
+    offlineManager.getState()
+  );
+  const [selectedModelTier, setSelectedModelTier] =
+    useState<TilawaModelTierId>("lite");
+  const [autoNextSurah, setAutoNextSurah] = useState(() =>
+    quranRepo.isAutoNextSurahEnabled()
+  );
+  const [showTajweedGuide, setShowTajweedGuide] = useState(false);
+  const [showAlarmQueue, setShowAlarmQueue] = useState(false);
+
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [crossLoading, setCrossLoading] = useState(false);
+  const [crossError, setCrossError] = useState<string | null>(null);
+  const [crossRows, setCrossRows] = useState<
+    Array<{
+      prayer: string;
+      localTime: string;
+      apiTime: string;
+      diffMin: number;
+    }> | null
+  >(null);
+
+  const isAr = strings.isArabic;
+
+  useEffect(() => {
+    void tilawaEngine.refreshModelStatus();
+    void offlineManager.refreshStatus();
+    return offlineManager.subscribe(() =>
+      setOfflineSnap(offlineManager.getState())
+    );
+  }, []);
+
+  useEffect(() => {
+    if (tilawaState.cachedTier) {
+      setSelectedModelTier(tilawaState.cachedTier);
+    }
+  }, [tilawaState.cachedTier]);
+
+  const cardStyle: React.CSSProperties = {
+    width: "100%",
+    borderRadius: 22,
+    backgroundColor: colors.cardSurface,
+    border: `1px solid ${colors.cardBorder}`,
+    padding: 16,
+    display: "flex",
+    flexDirection: "column",
+    gap: 13,
+    boxShadow: colors.isDark
+      ? "0 8px 24px rgba(0,0,0,0.28)"
+      : "0 4px 16px rgba(15,23,42,0.04)",
+  };
+
+  const dividerStyle: React.CSSProperties = {
+    width: "100%",
+    height: 1,
+    backgroundColor: colors.cardBorder,
+  };
+
+  const pctOpacity = Math.max(
+    15,
+    Math.min(100, Math.round(voiceHighlightOpacity * 100))
+  );
+  const pctVib = Math.max(
+    15,
+    Math.min(100, Math.round(voiceVibrateStrength * 100))
+  );
+
+  const handleEnableNotifs = async () => {
+    const res = await requestNotificationPermissions();
+    onRefreshNotifPermission(res);
+  };
+
+  const handleGpsReanchor = () => {
+    if (!navigator.geolocation) {
+      setGpsStatus(
+        isAr ? "خدمة الموقع غير متوفرة" : "Geolocation API unavailable"
+      );
+      return;
+    }
+    setGpsStatus(isAr ? "جارٍ تحديد الإحداثيات..." : "Acquiring GPS…");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(4));
+        const lng = Number(pos.coords.longitude.toFixed(4));
+        onUpdateLocation({
+          lat,
+          lng,
+          tz: "Africa/Cairo",
+          label: `GPS (${lat}, ${lng})`,
+        });
+        setGpsStatus(
+          isAr
+            ? `تم التحديث إلى (${lat}, ${lng})`
+            : `Anchored to ${lat}, ${lng}`
+        );
+      },
+      (err) => {
+        setGpsStatus(
+          isAr
+            ? `تعذر تحديد الموقع (${err.message})`
+            : `GPS unavailable (${err.message})`
+        );
+      },
+      { enableHighAccuracy: false, timeout: 8000 }
+    );
+  };
+
+  const handleCrossCheck = async () => {
+    setCrossLoading(true);
+    setCrossError(null);
+    try {
+      const res = await crossCheckAlAdhanMethod5(
+        state.location.lat,
+        state.location.lng
+      );
+      setCrossRows(res.rows);
+    } catch (e) {
+      setCrossError(
+        isAr
+          ? "لا يوجد اتصال بالإنترنت — الحساب المحلي للهيئة المصرية يعمل بدون إنترنت."
+          : `Offline (${
+              e instanceof Error ? e.message : "unreachable"
+            }) — local adhan-js Egyptian calculation works 100% offline.`
+      );
+    } finally {
+      setCrossLoading(false);
+    }
+  };
+
+  return (
+    <>
+      <div
+        className="qt-settings-page"
+        dir={isAr ? "rtl" : "ltr"}
+        style={{ backgroundColor: colors.background }}
+      >
+        {/* Sticky Blurred Header */}
+        <header
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            padding: "calc(12px + env(safe-area-inset-top, 0px)) 16px 12px",
+            flexShrink: 0,
+            backgroundColor: `${colors.cardSurface}ee`,
+            backdropFilter: "blur(14px)",
+            borderBottom: `1px solid ${colors.cardBorder}`,
+          }}
+        >
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="qt-tap-btn"
+            aria-label={strings.settingsBack}
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 14,
+              backgroundColor: colors.pillBackground,
+              border: `1px solid ${colors.pillBorder}`,
+              color: colors.textPrimary,
+              fontSize: 18,
+              fontWeight: 800,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            {isAr ? "→" : "←"}
+          </button>
+          <div style={{ minWidth: 0 }}>
+            <div
+              style={{
+                color: colors.textPrimary,
+                fontSize: 19,
+                fontWeight: 850,
+              }}
+            >
+              {isAr ? "الإعدادات وتخصيص الورد" : "Settings & Wird Preferences"}
+            </div>
+            <div style={{ color: colors.textSubtle, fontSize: 12 }}>
+              {isAr
+                ? "المظهر، مواقيت وتنبيهات القراءة، المصحف، والذكاء الاصطناعي المحلي"
+                : "Themes, post-prayer spacing, King Fahd Mushaf & local Tilawa AI"}
+            </div>
+          </div>
+        </header>
+
+        <div className="qt-settings-body">
+          <div className="qt-settings-grid">
+            {/* ==================== LEFT COLUMN ==================== */}
+            <div className="qt-settings-col">
+              {/* CARD 1: APPEARANCE & LANGUAGE */}
+              <section style={cardStyle}>
+                <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+                  <SquircleBadge
+                    color={colors.accentEmerald}
+                    size={40}
+                    radius={13}
+                  >
+                    <PaletteSwatchIcon size={20} />
+                  </SquircleBadge>
+                  <div>
+                    <div style={{ fontSize: 15, fontWeight: 800 }}>
+                      {isAr ? "المظهر واللغة" : "Theme & Language"}
+                    </div>
+                    <div style={{ fontSize: 12, color: colors.textSubtle }}>
+                      {isAr
+                        ? "٤ سمات مريحة للعين مع دعم كامل للعربية والإنجليزية"
+                        : "4 eye-comfort reading surfaces & bilingual RTL/LTR"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2x2 Visual Theme Cards */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: 8,
+                  }}
+                >
+                  {APP_THEMES.map((t) => {
+                    const sel = t.id === currentTheme;
+                    const tc = getThemeColors(t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => onThemeSelect(t.id)}
+                        className="qt-tap-btn"
+                        style={{
+                          borderRadius: 14,
+                          backgroundColor: sel
+                            ? `${colors.accentEmerald}20`
+                            : colors.pillBackground,
+                          border: `${sel ? "1.5px" : "1px"} solid ${
+                            sel ? colors.accentEmerald : colors.pillBorder
+                          }`,
+                          padding: "11px 11px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          textAlign: "start",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 9,
+                            minWidth: 0,
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 24,
+                              height: 24,
+                              borderRadius: "50%",
+                              backgroundColor: tc.background,
+                              border: `2px solid ${
+                                sel ? colors.accentEmerald : tc.accentGold
+                              }`,
+                              boxShadow: "inset 0 0 0 3px " + tc.cardSurface,
+                              flexShrink: 0,
+                            }}
+                          />
+                          <span
+                            style={{
+                              color: sel
+                                ? colors.accentEmerald
+                                : colors.textPrimary,
+                              fontSize: 12.5,
+                              fontWeight: sel ? 800 : 600,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {isAr ? t.titleArabic : t.titleEnglish}
+                          </span>
+                        </div>
+                        {sel && (
+                          <span style={{ color: colors.accentEmerald }}>
+                            <CheckCircleIcon size={15} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div style={dividerStyle} />
+
+                {/* Language Segmented Row */}
+                <div style={{ display: "flex", gap: 7 }}>
+                  {(
+                    [
+                      ["system", strings.langSystem],
+                      ["ar", strings.langArabic],
+                      ["en", strings.langEnglish],
+                    ] as [AppLanguageCode, string][]
+                  ).map(([code, label]) => {
+                    const sel = code === currentLanguage;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => onLanguageSelect(code)}
+                        className="qt-tap-btn"
+                        style={{
+                          flex: 1,
+                          minHeight: 40,
+                          borderRadius: 12,
+                          backgroundColor: sel
+                            ? `${colors.accentEmerald}24`
+                            : colors.pillBackground,
+                          border: `${sel ? "1.5px" : "1px"} solid ${
+                            sel ? colors.accentEmerald : colors.pillBorder
+                          }`,
+                          color: sel
+                            ? colors.accentEmerald
+                            : colors.textPrimary,
+                          fontSize: 12.5,
+                          fontWeight: sel ? 800 : 600,
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* CARD 2: POST-PRAYER SPACING & 48H ALARMS */}
+              <section style={cardStyle}>
+                <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+                  <SquircleBadge
+                    color={colors.accentGold}
+                    size={40}
+                    radius={13}
+                  >
+                    <BellAlarmIcon size={20} />
+                  </SquircleBadge>
+                  <div>
+                    <div style={{ fontSize: 15, fontWeight: 800 }}>
+                      {isAr
+                        ? "مهلة القراءة بعد كل صلاة والتنبيهات"
+                        : "Post-Prayer Reading Spacing"}
+                    </div>
+                    <div style={{ fontSize: 12, color: colors.textSubtle }}>
+                      {isAr
+                        ? "اضبط دقائق الانتظار بعد الأذان لكل صلاة على حدة"
+                        : "Independent post-Adhan reading offset per prayer"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Apply-to-All Bar */}
+                <div
+                  style={{
+                    borderRadius: 14,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    padding: "9px 11px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 8,
+                  }}
+                >
+                  <span style={{ fontSize: 12, fontWeight: 700 }}>
+                    {isAr ? "تطبيق على الصلوات الخمس:" : "Apply to all 5:"}
+                  </span>
+                  <div style={{ display: "flex", gap: 5 }}>
+                    {SPACING_PRESETS.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => onApplySpacingToAll(p)}
+                        className="qt-tap-btn tnum"
+                        style={{
+                          padding: "5px 10px",
+                          borderRadius: 999,
+                          backgroundColor: colors.cardSurface,
+                          border: `1px solid ${colors.cardBorder}`,
+                          fontSize: 11.5,
+                          fontWeight: 750,
+                          color: colors.accentGold,
+                        }}
+                      >
+                        +{strings.formatNumber(p)}
+                        {isAr ? "د" : "m"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 5 Prayers Individual Spacing Rows with Colored Icons */}
+                {PRAYER_META.map((meta) => {
+                  const slot = todaySchedule.slots.find(
+                    (s) => s.id === meta.id
+                  )!;
+                  const vis = PRAYER_VISUALS[meta.id];
+                  const minVal = state.spacingMin[meta.id];
+
+                  return (
+                    <div
+                      key={meta.id}
+                      style={{
+                        borderRadius: 16,
+                        backgroundColor: `${colors.pillBackground}88`,
+                        border: `1px solid ${colors.pillBorder}`,
+                        padding: "11px 12px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 9,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 9,
+                          }}
+                        >
+                          <SquircleBadge
+                            color={vis.accent}
+                            size={34}
+                            radius={10}
+                          >
+                            {vis.renderIcon(18)}
+                          </SquircleBadge>
+                          <div>
+                            <div style={{ fontSize: 14, fontWeight: 800 }}>
+                              {isAr ? meta.nameAr : meta.nameEn}
+                            </div>
+                            <div
+                              className="tnum"
+                              style={{
+                                fontSize: 11.5,
+                                color: colors.textSubtle,
+                              }}
+                            >
+                              {formatCairoTime(slot.prayerTime)} →{" "}
+                              <strong style={{ color: colors.accentEmerald }}>
+                                {formatCairoTime(slot.readingTime)}
+                              </strong>
+                            </div>
+                          </div>
+                        </div>
+
+                        <span
+                          className="tnum"
+                          style={{
+                            padding: "4px 10px",
+                            borderRadius: 999,
+                            backgroundColor: `${vis.accent}20`,
+                            color: vis.accent,
+                            fontSize: 12,
+                            fontWeight: 800,
+                          }}
+                        >
+                          +{strings.formatNumber(minVal)}{" "}
+                          {isAr ? "دقيقة" : "min"}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: "flex", gap: 5 }}>
+                          {([-5, -1, 1, 5] as const).map((delta) => (
+                            <CircleStepButton
+                              key={delta}
+                              label={delta > 0 ? `+${delta}` : `${delta}`}
+                              colors={colors}
+                              onClick={() =>
+                                onUpdateSpacing(
+                                  meta.id,
+                                  Math.min(180, Math.max(0, minVal + delta))
+                                )
+                              }
+                            />
+                          ))}
+                        </div>
+
+                        <div style={{ display: "flex", gap: 4 }}>
+                          {SPACING_PRESETS.map((pr) => {
+                            const active = minVal === pr;
+                            return (
+                              <button
+                                key={pr}
+                                type="button"
+                                onClick={() => onUpdateSpacing(meta.id, pr)}
+                                className="tnum"
+                                style={{
+                                  height: 32,
+                                  padding: "0 9px",
+                                  borderRadius: 9,
+                                  backgroundColor: active
+                                    ? colors.accentEmerald
+                                    : colors.cardSurface,
+                                  border: `1px solid ${
+                                    active
+                                      ? colors.accentEmerald
+                                      : colors.cardBorder
+                                  }`,
+                                  color: active
+                                    ? "#FFFFFF"
+                                    : colors.textSubtle,
+                                  fontSize: 11.5,
+                                  fontWeight: 750,
+                                }}
+                              >
+                                {strings.formatNumber(pr)}
+                                {isAr ? "د" : "m"}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <div style={dividerStyle} />
+
+                {/* Pre-Fajr Extra Reading Sub-Card */}
+                <div
+                  style={{
+                    borderRadius: 16,
+                    backgroundColor: `${PRAYER_VISUALS.extra.accent}12`,
+                    border: `1px solid ${PRAYER_VISUALS.extra.accent}44`,
+                    padding: "12px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                    }}
+                  >
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 9 }}
+                    >
+                      <SquircleBadge
+                        color={PRAYER_VISUALS.extra.accent}
+                        size={34}
+                        radius={10}
+                      >
+                        {PRAYER_VISUALS.extra.renderIcon(18)}
+                      </SquircleBadge>
+                      <div>
+                        <div style={{ fontSize: 13.5, fontWeight: 800 }}>
+                          {isAr ? "ورد السحر قبل الفجر" : "Pre-Fajr Extra Wird"}
+                        </div>
+                        <div
+                          className="tnum"
+                          style={{ fontSize: 11.5, color: colors.textSubtle }}
+                        >
+                          {formatCairoTime(todaySchedule.extraSlot.readingTime)}{" "}
+                          (Fajr {state.extraSlot.offsetMin}m)
+                        </div>
+                      </div>
+                    </div>
+
+                    <SwitchControl
+                      checked={state.extraSlot.enabled}
+                      onChange={(next) => onUpdateExtraSlot({ enabled: next })}
+                      ariaLabel="Toggle Pre-Fajr Extra Wird"
+                    />
+                  </div>
+
+                  {state.extraSlot.enabled && (
+                    <>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: "flex", gap: 5 }}>
+                          {([-5, -1, 1, 5] as const).map((d) => (
+                            <CircleStepButton
+                              key={d}
+                              label={d > 0 ? `+${d}` : `${d}`}
+                              colors={colors}
+                              onClick={() =>
+                                onUpdateExtraSlot({
+                                  offsetMin: Math.min(
+                                    -5,
+                                    Math.max(
+                                      -180,
+                                      state.extraSlot.offsetMin + d
+                                    )
+                                  ),
+                                })
+                              }
+                            />
+                          ))}
+                        </div>
+                        <div style={{ display: "flex", gap: 4 }}>
+                          {EXTRA_PRESETS.map((p) => {
+                            const sel = state.extraSlot.offsetMin === p;
+                            return (
+                              <button
+                                key={p}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateExtraSlot({ offsetMin: p })
+                                }
+                                className="tnum"
+                                style={{
+                                  height: 32,
+                                  padding: "0 9px",
+                                  borderRadius: 9,
+                                  backgroundColor: sel
+                                    ? PRAYER_VISUALS.extra.accent
+                                    : colors.cardSurface,
+                                  color: sel ? "#FFFFFF" : colors.textSubtle,
+                                  fontSize: 11.5,
+                                  fontWeight: 750,
+                                }}
+                              >
+                                {p}m
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          fontSize: 12.5,
+                        }}
+                      >
+                        <span>
+                          {isAr
+                            ? "تثبيت مؤشر الختمة (لا يحرك أوراد الصلوات)"
+                            : "Lock main 20-page cursor on Extra Wird"}
+                        </span>
+                        <SwitchControl
+                          checked={state.extraSlot.locked}
+                          onChange={(next) =>
+                            onUpdateExtraSlot({ locked: next })
+                          }
+                          ariaLabel="Lock extra slot cursor"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* 48-Hour Queued Alarms Inspector */}
+                <div
+                  style={{
+                    borderRadius: 14,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    padding: "11px 12px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowAlarmQueue((v) => !v)}
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: 750,
+                        color: colors.textPrimary,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <span>
+                        {isAr
+                          ? `تنبيهات الـ ٤٨ ساعة القادمة (${strings.formatNumber(queuedAlarms.length)})`
+                          : `48-Hour Alarm Queue (${queuedAlarms.length})`}
+                      </span>
+                      <span style={{ fontSize: 10 }}>
+                        {showAlarmQueue ? "▲" : "▼"}
+                      </span>
+                    </button>
+
+                    {notifPermission === "granted" ? (
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 750,
+                          color: colors.accentEmerald,
+                        }}
+                      >
+                        ✓ {isAr ? "مفعّلة" : "Enabled"}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleEnableNotifs}
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: 999,
+                          backgroundColor: colors.accentEmerald,
+                          color: "#FFFFFF",
+                          fontSize: 11.5,
+                          fontWeight: 750,
+                        }}
+                      >
+                        {isAr ? "تفعيل التنبيهات" : "Allow Alerts"}
+                      </button>
+                    )}
+                  </div>
+
+                  {showAlarmQueue && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 5,
+                        maxHeight: 160,
+                        overflowY: "auto",
+                      }}
+                    >
+                      {queuedAlarms.slice(0, 8).map((a) => (
+                        <div
+                          key={a.id}
+                          className="tnum"
+                          style={{
+                            fontSize: 11.5,
+                            padding: "6px 9px",
+                            borderRadius: 9,
+                            backgroundColor: colors.cardSurface,
+                            display: "flex",
+                            justifyContent: "space-between",
+                          }}
+                        >
+                          <span>
+                            <strong>{a.slotLabel}</strong> • {a.pagesLabel}
+                          </span>
+                          <span style={{ color: colors.textSubtle }}>
+                            {a.dateKey.slice(5)} {formatCairoTime(a.fireAt)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+
+            {/* ==================== RIGHT COLUMN ==================== */}
+            <div className="qt-settings-col">
+              {/* CARD 3: MUSHAF CALLIGRAPHY & 7-RULE TAJWEED */}
+              <section style={cardStyle}>
+                <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+                  <SquircleBadge color="#14B8A6" size={40} radius={13}>
+                    <OpenMushafIcon size={20} />
+                  </SquircleBadge>
+                  <div>
+                    <div style={{ fontSize: 15, fontWeight: 800 }}>
+                      {isAr
+                        ? "خط المصحف وأحكام التجويد"
+                        : "King Fahd Mushaf & Tajweed"}
+                    </div>
+                    <div style={{ fontSize: 12, color: colors.textSubtle }}>
+                      {isAr
+                        ? "٦٠٤ خطوط مجمع الملك فهد مع تلوين التجويد السباعي"
+                        : "604 Madinah Mushaf fonts with 7-rule COLR layers"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Color-Coded Tajweed vs Standard Monochrome */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: 8,
+                  }}
+                >
+                  {[
+                    {
+                      on: true,
+                      title: strings.tajweedModeTitle,
+                      desc: strings.tajweedModeDesc,
+                    },
+                    {
+                      on: false,
+                      title: strings.normalModeTitle,
+                      desc: strings.normalModeDesc,
+                    },
+                  ].map((m) => {
+                    const sel = isTajweedEnabled === m.on;
+                    return (
+                      <button
+                        key={String(m.on)}
+                        type="button"
+                        onClick={() => onTajweedEnabledChange(m.on)}
+                        style={{
+                          borderRadius: 14,
+                          backgroundColor: sel
+                            ? `${colors.accentEmerald}20`
+                            : colors.pillBackground,
+                          border: `${sel ? "1.5px" : "1px"} solid ${
+                            sel ? colors.accentEmerald : colors.pillBorder
+                          }`,
+                          padding: "11px",
+                          textAlign: "start",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 4,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 800,
+                            color: sel
+                              ? colors.accentEmerald
+                              : colors.textPrimary,
+                          }}
+                        >
+                          {m.title}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            color: colors.textSubtle,
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          {m.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 7-Color Tajweed Guide Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setShowTajweedGuide(true)}
+                  className="qt-card-hover"
+                  style={{
+                    borderRadius: 14,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.accentEmerald}55`,
+                    padding: "11px 13px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                      textAlign: "start",
+                    }}
+                  >
+                    <span style={{ fontSize: 13, fontWeight: 750 }}>
+                      {strings.tajweedGuideButton}
+                    </span>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      {TAJWEED_RULE_COLORS.map((c, idx) => (
+                        <span
+                          key={idx}
+                          style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: "50%",
+                            backgroundColor: c,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      color: colors.accentEmerald,
+                      fontSize: 12.5,
+                      fontWeight: 800,
+                    }}
+                  >
+                    {strings.viewArrow}
+                  </span>
+                </button>
+
+                <div style={dividerStyle} />
+
+                {/* Font Size Live Uthmani Preview */}
+                <div
+                  style={{ display: "flex", flexDirection: "column", gap: 8 }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span style={{ fontSize: 13.5, fontWeight: 750 }}>
+                      {strings.fontSizeTitle}
+                    </span>
+                    <span
+                      className="tnum"
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 800,
+                        color: colors.accentEmerald,
+                      }}
+                    >
+                      {strings.fontSizeUnit(Math.round(fontSizeSp))}
+                    </span>
+                  </div>
+
+                  <div
+                    dir="rtl"
+                    style={{
+                      borderRadius: 14,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      padding: "12px 10px",
+                      textAlign: "center",
+                      fontFamily: '"QuranUthmani", serif',
+                      fontSize: Math.max(18, Math.min(44, fontSizeSp * 0.62)),
+                      color: colors.textPrimary,
+                    }}
+                  >
+                    بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
+                  </div>
+
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 10 }}
+                  >
+                    <CircleStepButton
+                      label="−"
+                      colors={colors}
+                      onClick={() =>
+                        onFontSizeChange(Math.max(18, fontSizeSp - 2))
+                      }
+                    />
+                    <input
+                      type="range"
+                      className="qt-slider"
+                      min={18}
+                      max={maxFontSize}
+                      step={1}
+                      value={fontSizeSp}
+                      onChange={(e) => onFontSizeChange(Number(e.target.value))}
+                    />
+                    <CircleStepButton
+                      label="+"
+                      colors={colors}
+                      onClick={() =>
+                        onFontSizeChange(Math.min(maxFontSize, fontSizeSp + 2))
+                      }
+                    />
+                  </div>
+                </div>
+
+                {/* Auto-Scroll Speed */}
+                <div
+                  style={{ display: "flex", flexDirection: "column", gap: 6 }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span style={{ fontSize: 13.5, fontWeight: 750 }}>
+                      {strings.autoScrollSpeedTitle}
+                    </span>
+                    <span
+                      className="tnum"
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 800,
+                        color: colors.accentEmerald,
+                      }}
+                    >
+                      {autoScrollSpeed}x
+                    </span>
+                  </div>
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 10 }}
+                  >
+                    <CircleStepButton
+                      label="−"
+                      colors={colors}
+                      onClick={() =>
+                        onAutoScrollSpeedChange(
+                          Math.max(
+                            0.5,
+                            Math.round((autoScrollSpeed - 0.25) * 4) / 4
+                          )
+                        )
+                      }
+                    />
+                    <input
+                      type="range"
+                      className="qt-slider"
+                      min={0.5}
+                      max={6.0}
+                      step={0.25}
+                      value={autoScrollSpeed}
+                      onChange={(e) =>
+                        onAutoScrollSpeedChange(Number(e.target.value))
+                      }
+                    />
+                    <CircleStepButton
+                      label="+"
+                      colors={colors}
+                      onClick={() =>
+                        onAutoScrollSpeedChange(
+                          Math.min(
+                            6.0,
+                            Math.round((autoScrollSpeed + 0.25) * 4) / 4
+                          )
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* CARD 4: ON-DEVICE TILAWA AI VOICE RECITATION */}
+              <section style={cardStyle}>
+                <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+                  <SquircleBadge color="#A78BFA" size={40} radius={13}>
+                    <VoiceWaveIcon size={20} />
+                  </SquircleBadge>
+                  <div>
+                    <div style={{ fontSize: 15, fontWeight: 800 }}>
+                      {strings.voiceSectionTitle}
+                    </div>
+                    <div style={{ fontSize: 12, color: colors.textSubtle }}>
+                      {isAr
+                        ? "تتبع التلاوة كلمة بكلمة على جهازك بدون إرسال أي صوت"
+                        : "100% on-device ONNX recitation tracking with RecitationGuard"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Model Tier & Download Box */}
+                <div
+                  style={{
+                    borderRadius: 15,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${
+                      tilawaState.isModelDownloaded
+                        ? `${colors.accentEmerald}66`
+                        : colors.pillBorder
+                    }`,
+                    padding: 12,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {(
+                      [
+                        {
+                          id: "lite",
+                          label: isAr
+                            ? "خفيف ٢٥ ميجا (للجوال)"
+                            : "Lite • 25 MB (Phones)",
+                        },
+                        {
+                          id: "full",
+                          label: isAr
+                            ? "كامل ٦٥ ميجا (دقة قصوى)"
+                            : "Full • 65 MB (Max)",
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = selectedModelTier === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={tilawaState.isDownloadingModel}
+                          onClick={() => setSelectedModelTier(opt.id)}
+                          style={{
+                            flex: 1,
+                            padding: "8px 6px",
+                            borderRadius: 10,
+                            backgroundColor: active
+                              ? `${colors.accentEmerald}22`
+                              : colors.cardSurface,
+                            border: `1px solid ${
+                              active ? colors.accentEmerald : colors.cardBorder
+                            }`,
+                            color: active
+                              ? colors.accentEmerald
+                              : colors.textSubtle,
+                            fontSize: 12,
+                            fontWeight: 750,
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {tilawaState.isDownloadingModel ? (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          fontSize: 12,
+                          fontWeight: 750,
+                        }}
+                      >
+                        <span>
+                          {strings.voiceModelDownloading(
+                            Math.round(tilawaState.downloadProgress * 100)
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => tilawaEngine.cancelDownload()}
+                          style={{ color: "#EF4444", fontWeight: 800 }}
+                        >
+                          {isAr ? "إلغاء" : "Cancel"}
+                        </button>
+                      </div>
+                      <div
+                        style={{
+                          height: 8,
+                          borderRadius: 999,
+                          backgroundColor: colors.cardSurface,
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${Math.round(
+                              tilawaState.downloadProgress * 100
+                            )}%`,
+                            height: "100%",
+                            backgroundColor: colors.accentEmerald,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : tilawaState.isModelDownloaded ? (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: 800,
+                          color: colors.accentEmerald,
+                        }}
+                      >
+                        ✓{" "}
+                        {isAr
+                          ? `النموذج جاهز بدون إنترنت (${(
+                              tilawaState.cachedTier ?? "lite"
+                            ).toUpperCase()})`
+                          : `Offline ONNX Ready (${(
+                              tilawaState.cachedTier ?? "lite"
+                            ).toUpperCase()})`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => tilawaEngine.deleteModel()}
+                        style={{
+                          fontSize: 11.5,
+                          color: colors.textSubtle,
+                          textDecoration: "underline",
+                        }}
+                      >
+                        {isAr ? "حذف" : "Remove"}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        tilawaEngine.downloadModel(selectedModelTier, (ok) => {
+                          if (ok) onVoiceFollowChange(true);
+                        })
+                      }
+                      className="qt-tap-btn"
+                      style={{
+                        minHeight: 42,
+                        borderRadius: 12,
+                        backgroundColor: colors.accentEmerald,
+                        color: "#FFFFFF",
+                        fontSize: 13,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {selectedModelTier === "lite"
+                        ? isAr
+                          ? "تحميل النموذج الخفيف (٢٥ ميجا • لمرة واحدة)"
+                          : "Download 25 MB Lite Model (One-Time Wi-Fi)"
+                        : isAr
+                          ? "تحميل النموذج الكامل (٦٥ ميجا • لمرة واحدة)"
+                          : "Download 65 MB Full Model (One-Time Wi-Fi)"}
+                    </button>
+                  )}
+
+                  {tilawaState.downloadError && (
+                    <div style={{ fontSize: 11.5, color: "#F87171" }}>
+                      {tilawaState.downloadError}
+                    </div>
+                  )}
+                </div>
+
+                {/* Voice Follow Toggles */}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 750 }}>
+                      {strings.voiceFollowTitle}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: colors.textSubtle }}>
+                      {strings.voiceFollowDesc}
+                    </div>
+                  </div>
+                  <SwitchControl
+                    checked={voiceFollowEnabled}
+                    disabled={!tilawaState.isModelDownloaded}
+                    onChange={onVoiceFollowChange}
+                    ariaLabel={strings.voiceFollowTitle}
+                  />
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 750 }}>
+                      {isAr
+                        ? "الانتقال التلقائي للسورة التالية"
+                        : "Auto-advance to next Surah"}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: colors.textSubtle }}>
+                      {isAr
+                        ? "ينتقل بعد ١.٥ ثانية من آخر كلمة مع استمرار التتبع"
+                        : "Moves to next Surah 1.5s after final word"}
+                    </div>
+                  </div>
+                  <SwitchControl
+                    checked={autoNextSurah}
+                    onChange={(next) => {
+                      setAutoNextSurah(next);
+                      quranRepo.saveAutoNextSurahEnabled(next);
+                    }}
+                    ariaLabel="Auto-advance next surah"
+                  />
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 750 }}>
+                      {strings.voiceMistakesTitle}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: colors.textSubtle }}>
+                      {strings.voiceMistakesDesc}
+                    </div>
+                  </div>
+                  <SwitchControl
+                    checked={voiceMistakesEnabled}
+                    disabled={
+                      !tilawaState.isModelDownloaded || !voiceFollowEnabled
+                    }
+                    onChange={onVoiceMistakesChange}
+                    ariaLabel={strings.voiceMistakesTitle}
+                  />
+                </div>
+
+                {/* Highlight Opacity + Vibration Sliders */}
+                <div
+                  style={{ display: "flex", flexDirection: "column", gap: 6 }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                    }}
+                  >
+                    <span>
+                      {isAr
+                        ? "وضوح تظليل الكلمة النشطة"
+                        : "Active Word Highlight Opacity"}
+                    </span>
+                    <span
+                      className="tnum"
+                      style={{ color: colors.accentEmerald }}
+                    >
+                      {pctOpacity}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    className="qt-slider"
+                    min={15}
+                    max={100}
+                    value={pctOpacity}
+                    onChange={(e) =>
+                      onVoiceHighlightOpacityChange(Number(e.target.value) / 100)
+                    }
+                  />
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <span style={{ fontSize: 13, fontWeight: 700 }}>
+                    {isAr
+                      ? `اهتزاز التنبيه عند الخطأ (${pctVib}%)`
+                      : `Haptic Mistake Vibration (${pctVib}%)`}
+                  </span>
+                  <SwitchControl
+                    checked={voiceVibrateEnabled}
+                    disabled={
+                      !tilawaState.isModelDownloaded || !voiceMistakesEnabled
+                    }
+                    onChange={(next) => {
+                      onVoiceVibrateChange(next);
+                      if (next) onPreviewVibration(voiceVibrateStrength);
+                    }}
+                    ariaLabel="Haptic vibration"
+                  />
+                </div>
+                {voiceVibrateEnabled && (
+                  <input
+                    type="range"
+                    className="qt-slider"
+                    min={15}
+                    max={100}
+                    value={pctVib}
+                    onChange={(e) => {
+                      const s = Number(e.target.value) / 100;
+                      onVoiceVibrateStrengthChange(s);
+                      onPreviewVibration(s);
+                    }}
+                  />
+                )}
+              </section>
+
+              {/* CARD 5: IMBABA COORDINATES, SURVEY VERIFICATION, OFFLINE CACHE & BACKUP */}
+              <section style={cardStyle}>
+                <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+                  <SquircleBadge color="#38BDF8" size={40} radius={13}>
+                    <PinLocationIcon size={19} />
+                  </SquircleBadge>
+                  <div>
+                    <div style={{ fontSize: 15, fontWeight: 800 }}>
+                      {isAr
+                        ? "الموقع، التحقق، والعمل بدون إنترنت"
+                        : "Coordinates, Offline Cache & Backup"}
+                    </div>
+                    <div
+                      className="tnum"
+                      style={{ fontSize: 12, color: colors.textSubtle }}
+                    >
+                      {state.location.label} ({state.location.lat},{" "}
+                      {state.location.lng}) • Africa/Cairo
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+                  <button
+                    type="button"
+                    onClick={handleGpsReanchor}
+                    className="qt-tap-btn"
+                    style={{
+                      padding: "8px 12px",
+                      borderRadius: 11,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      fontSize: 12,
+                      fontWeight: 750,
+                    }}
+                  >
+                    📍 {isAr ? "تحديث عبر GPS" : "GPS Re-anchor"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateLocation({ ...IMBABA_ANCHOR });
+                      setGpsStatus(
+                        isAr
+                          ? "تمت استعادة موقع إمبابة، الجيزة"
+                          : "Restored Imbaba, Giza (30.0763, 31.2089)"
+                      );
+                    }}
+                    className="qt-tap-btn"
+                    style={{
+                      padding: "8px 12px",
+                      borderRadius: 11,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      fontSize: 12,
+                      fontWeight: 750,
+                    }}
+                  >
+                    ↺ {isAr ? "إعادة لإمبابة" : "Reset to Imbaba"}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={crossLoading}
+                    onClick={handleCrossCheck}
+                    className="qt-tap-btn"
+                    style={{
+                      padding: "8px 12px",
+                      borderRadius: 11,
+                      backgroundColor: `${colors.accentEmerald}1c`,
+                      border: `1px solid ${colors.accentEmerald}55`,
+                      color: colors.accentEmerald,
+                      fontSize: 12,
+                      fontWeight: 750,
+                    }}
+                  >
+                    {crossLoading
+                      ? "…"
+                      : isAr
+                        ? "مقارنة مع AlAdhan (method=5)"
+                        : "Verify vs AlAdhan (method=5)"}
+                  </button>
+                </div>
+
+                {gpsStatus && (
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: colors.accentEmerald,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {gpsStatus}
+                  </div>
+                )}
+
+                {crossError && (
+                  <div style={{ fontSize: 12, color: colors.accentGold }}>
+                    {crossError}
+                  </div>
+                )}
+
+                {crossRows && (
+                  <table
+                    className="tnum"
+                    style={{
+                      width: "100%",
+                      borderCollapse: "collapse",
+                      fontSize: 12,
+                    }}
+                  >
+                    <thead>
+                      <tr style={{ color: colors.textSubtle }}>
+                        <th style={{ textAlign: "start", padding: "5px" }}>
+                          Prayer
+                        </th>
+                        <th style={{ textAlign: "start", padding: "5px" }}>
+                          Local
+                        </th>
+                        <th style={{ textAlign: "start", padding: "5px" }}>
+                          AlAdhan
+                        </th>
+                        <th style={{ textAlign: "start", padding: "5px" }}>
+                          Δ
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {crossRows.map((r) => (
+                        <tr key={r.prayer}>
+                          <td style={{ padding: "5px", fontWeight: 750 }}>
+                            {r.prayer}
+                          </td>
+                          <td style={{ padding: "5px" }}>{r.localTime}</td>
+                          <td style={{ padding: "5px" }}>{r.apiTime}</td>
+                          <td
+                            style={{
+                              padding: "5px",
+                              color: colors.accentEmerald,
+                              fontWeight: 750,
+                            }}
+                          >
+                            {r.diffMin <= 1 ? "±0–1m" : `${r.diffMin}m`}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+
+                <div style={dividerStyle} />
+
+                {/* Offline 604 Mushaf Fonts Pre-Cache + XML Backup */}
+                <div
+                  style={{
+                    borderRadius: 14,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    padding: "11px 12px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5, fontWeight: 750 }}>
+                      {isAr
+                        ? "تخزين خطوط المصحف الـ ٦٠٤ بالكامل بدون إنترنت"
+                        : "Pre-cache All 604 Mushaf Page Fonts Offline"}
+                    </span>
+                    {offlineSnap.isDownloaded ? (
+                      <span
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 800,
+                          color: colors.accentEmerald,
+                        }}
+                      >
+                        ✓ {isAr ? "مكتمل" : "Cached"}
+                      </span>
+                    ) : offlineSnap.isDownloading ? (
+                      <span
+                        className="tnum"
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 800,
+                          color: colors.accentGold,
+                        }}
+                      >
+                        {Math.round(offlineSnap.progress * 100)}%
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => offlineManager.downloadAllForOffline()}
+                        style={{
+                          padding: "5px 11px",
+                          borderRadius: 999,
+                          backgroundColor: colors.accentEmerald,
+                          color: "#FFFFFF",
+                          fontSize: 11.5,
+                          fontWeight: 750,
+                        }}
+                      >
+                        {isAr ? "حفظ للعمل أوفلاين" : "Cache All"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={onExportBackupXml}
+                    className="qt-tap-btn"
+                    style={{
+                      flex: 1,
+                      minHeight: 40,
+                      borderRadius: 12,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      fontSize: 12.5,
+                      fontWeight: 750,
+                    }}
+                  >
+                    ⬇ {isAr ? "تصدير نسخة XML" : "Export Backup XML"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onImportBackupXml}
+                    className="qt-tap-btn"
+                    style={{
+                      flex: 1,
+                      minHeight: 40,
+                      borderRadius: 12,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      fontSize: 12.5,
+                      fontWeight: 750,
+                    }}
+                  >
+                    ⬆ {isAr ? "استعادة XML" : "Restore XML"}
+                  </button>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Interactive 7-Rule Tajweed Color Guide Modal */}
+      {showTajweedGuide && (
+        <div
+          className="qt-modal-backdrop"
+          onClick={() => setShowTajweedGuide(false)}
+        >
+          <div
+            dir={isAr ? "rtl" : "ltr"}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 480,
+              maxHeight: "86dvh",
+              overflowY: "auto",
+              borderRadius: 24,
+              backgroundColor: colors.cardSurface,
+              border: `1px solid ${colors.cardBorder}`,
+              padding: 18,
+              display: "flex",
+              flexDirection: "column",
+              gap: 11,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <strong style={{ fontSize: 17 }}>
+                {strings.tajweedGuideButton}
+              </strong>
+              <button
+                type="button"
+                onClick={() => setShowTajweedGuide(false)}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: "50%",
+                  backgroundColor: colors.pillBackground,
+                  fontWeight: 800,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {TAJWEED_GUIDE_ITEMS.map((item) => (
+              <div
+                key={item.enTitle}
+                style={{
+                  borderRadius: 15,
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  padding: "11px 13px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 5,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                  }}
+                >
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 8 }}
+                  >
+                    <span
+                      style={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: "50%",
+                        backgroundColor: item.color,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <strong style={{ fontSize: 13.5, color: item.color }}>
+                      {isAr ? item.arTitle : item.enTitle}
+                    </strong>
+                  </div>
+                  <span
+                    dir="rtl"
+                    style={{
+                      fontFamily: '"QuranUthmani", serif',
+                      fontSize: 17,
+                      color: item.color,
+                    }}
+                  >
+                    {item.sample}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: colors.textSubtle }}>
+                  {isAr ? item.arDesc : item.enDesc}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

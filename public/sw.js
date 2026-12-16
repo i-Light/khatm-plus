@@ -1,60 +1,78 @@
-const CACHE_NAME = 'wird-tilawa-shell-v1';
-const PRECACHE_URLS = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/icon.svg',
-  '/data/mushaf-604.json',
-  '/fonts/UthmanicHafs.woff2',
-  '/fonts/AmiriQuran-400-arabic.woff2',
-  '/fonts/AmiriQuran-400-latin.woff2',
-  '/fonts/Amiri-400-arabic.woff2',
-  '/fonts/Amiri-700-arabic.woff2'
-];
+const CACHE_NAME = "quran-tajweed-offline-v1";
 
-self.addEventListener('install', (event) => {
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
-      .then(() => self.skipWaiting())
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter((k) => k.startsWith("quran-tajweed-offline-") && k !== CACHE_NAME)
+          .map((k) => caches.delete(k))
+      );
+      await self.clients.claim();
+    })()
   );
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((k) => k.startsWith('wird-tilawa-shell-') && k !== CACHE_NAME)
-            .map((k) => caches.delete(k))
-        )
-      )
-      .then(() => self.clients.claim())
-  );
-});
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
 
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  if (request.method !== 'GET') return;
-  const url = new URL(request.url);
-  // Only cache same-origin static assets; Tilawa caches ONNX models in its own Cache API store
+  const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request)
-        .then((response) => {
-          if (response.ok && response.status === 200) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+  // Navigation requests (HTML): Network first, fallback to cached index.html when offline
+  if (req.mode === "navigate") {
+    event.respondWith(
+      (async () => {
+        try {
+          const netRes = await fetch(req);
+          if (netRes && netRes.ok) {
+            const cache = await caches.open(CACHE_NAME);
+            cache.put(req, netRes.clone());
+            const basePath = new URL("./", self.registration.scope).href;
+            cache.put(basePath, netRes.clone());
           }
-          return response;
-        })
-        .catch(() => caches.match('/index.html'));
-    })
+          return netRes;
+        } catch {
+          const cache = await caches.open(CACHE_NAME);
+          const scopeUrl = new URL("./", self.registration.scope).href;
+          const indexUrl = new URL("./index.html", self.registration.scope).href;
+          return (
+            (await cache.match(req)) ||
+            (await cache.match(scopeUrl)) ||
+            (await cache.match(indexUrl)) ||
+            new Response("Offline", { status: 503, statusText: "Offline" })
+          );
+        }
+      })()
+    );
+    return;
+  }
+
+  // Static assets (fonts, TSV/BIN data, JS/CSS bundles, ORT WASM/MJS, icons): Cache first, then network
+  event.respondWith(
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(req, { ignoreSearch: false });
+      if (cached) return cached;
+
+      try {
+        const netRes = await fetch(req);
+        if (netRes && netRes.ok) {
+          cache.put(req, netRes.clone());
+        }
+        return netRes;
+      } catch {
+        return (
+          (await cache.match(req, { ignoreSearch: true })) ||
+          new Response("", { status: 503, statusText: "Offline" })
+        );
+      }
+    })()
   );
 });

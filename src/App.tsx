@@ -1,122 +1,194 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { quranRepo } from "./data/quranRepository";
+import type { BookmarkEntry, LastReadPosition } from "./data/quranRepository";
 import {
-  BookOpen,
-  CalendarDays,
-  Clock,
-  Cpu,
-  Moon,
-  SlidersHorizontal,
-  Sun,
-  Sunset,
-  X,
-} from 'lucide-react';
-import type {
-  AppState,
-  MushafDataset,
-  PrayerId,
-  QueuedAlarmItem,
-  ReaderTheme,
-  TabId,
-} from './types';
+  ArabicStrings,
+  EnglishStrings,
+  resolveIsArabic,
+  type AppLanguageCode,
+} from "./data/strings";
+import { getThemeColors, type AppThemeId } from "./data/themes";
+import { tilawaEngine } from "./engine/tilawaWebEngine";
+import {
+  ContinuousReaderScreen,
+  type ActiveWirdReaderSlot,
+} from "./components/ContinuousReaderScreen";
+import { ReadingHistoryPage } from "./components/ReadingHistoryPage";
+import { UnifiedHomeScreen } from "./components/UnifiedHomeScreen";
+import { UnifiedSettingsModal } from "./components/UnifiedSettingsModal";
+import type { AppState, PrayerId, QueuedAlarmItem } from "./types";
 import {
   loadPersistedState,
   loadSyncFallbackState,
   savePersistedState,
-} from './lib/storage';
+} from "./lib/storage";
 import {
   buildSevenDayPreview,
   computeStreakAndTodayStats,
   getCairoDateParts,
   getNextSlotCountdown,
   wrapMushafPage,
-} from './lib/prayers';
+} from "./lib/prayers";
 import {
   getNotificationPermissionStatus,
   reschedule48HourNotifications,
-} from './lib/notifications';
-import { loadMushafDataset } from './lib/mushaf';
-import { inspectTilawaCache } from './lib/tilawaClient';
-import { TodayScreen } from './components/TodayScreen';
-import { ReaderScreen } from './components/ReaderScreen';
-import { PreviewStreakScreen } from './components/PreviewStreakScreen';
-import { SettingsScreen } from './components/SettingsScreen';
-import { ModelSetupModal } from './components/ModelSetupModal';
+} from "./lib/notifications";
 
-const THEME_ORDER: ReaderTheme[] = ['sepia', 'light', 'dark'];
+const THEME_CYCLE: AppThemeId[] = ["dark", "oled", "sepia", "light"];
 
 export const App: React.FC = () => {
+  const [isReady, setIsReady] = useState(quranRepo.isLoaded);
   const [state, setState] = useState<AppState>(() => loadSyncFallbackState());
-  const [activeTab, setActiveTab] = useState<TabId>('today');
-  const [dataset, setDataset] = useState<MushafDataset | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
-  const [modelModalOpen, setModelModalOpen] = useState<boolean>(false);
-  const [activeSlotId, setActiveSlotId] = useState<PrayerId | 'extra' | null>(
-    null
+
+  // Reader navigation (0 = Home, 1..114 = King Fahd ContinuousReaderScreen)
+  const [activeSurahId, setActiveSurahId] = useState(0);
+  const [activeInitialVerse, setActiveInitialVerse] = useState(1);
+  const [activeWirdSlotId, setActiveWirdSlotId] = useState<
+    PrayerId | "extra" | null
+  >(null);
+
+  // Quran-Tajweed-Web preferences synced cleanly with quranRepo
+  const [currentTheme, setCurrentTheme] = useState<AppThemeId>(() => {
+    const saved = localStorage.getItem("quran_tajweed_web_app_theme");
+    if (
+      saved === "oled" ||
+      saved === "dark" ||
+      saved === "sepia" ||
+      saved === "light"
+    ) {
+      return saved;
+    }
+    return "dark";
+  });
+  const [currentLanguage, setCurrentLanguage] = useState<AppLanguageCode>(() =>
+    quranRepo.getAppLanguage()
   );
+  const [isTajweedEnabled, setIsTajweedEnabled] = useState<boolean>(() =>
+    quranRepo.isTajweedEnabled()
+  );
+  const [fontSizeSp, setFontSizeSp] = useState<number>(() =>
+    quranRepo.getFontSizeSp()
+  );
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth <= 768 : false
+  );
+  const maxFontSize = isMobileViewport ? 70 : 120;
+  const effectiveFontSize = Math.min(fontSizeSp, maxFontSize);
+
+  const [autoScrollSpeed, setAutoScrollSpeed] = useState<number>(() =>
+    quranRepo.getAutoScrollSpeed()
+  );
+  const [voiceFollowEnabled, setVoiceFollowEnabled] = useState<boolean>(() =>
+    quranRepo.isVoiceFollowEnabled()
+  );
+  const [voiceMistakesEnabled, setVoiceMistakesEnabled] = useState<boolean>(
+    () => quranRepo.isVoiceMistakesEnabled()
+  );
+  const [voiceHighlightOpacity, setVoiceHighlightOpacity] = useState<number>(
+    () => quranRepo.getVoiceHighlightOpacity()
+  );
+  const [voiceVibrateEnabled, setVoiceVibrateEnabled] = useState<boolean>(() =>
+    quranRepo.isVoiceVibrateEnabled()
+  );
+  const [voiceVibrateStrength, setVoiceVibrateStrength] = useState<number>(() =>
+    quranRepo.getVoiceVibrateStrength()
+  );
+
+  const [lastRead, setLastRead] = useState<LastReadPosition | null>(() =>
+    quranRepo.getLastReadPosition()
+  );
+  const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>(() =>
+    quranRepo.getBookmarks()
+  );
+  const [showSettingsDialog, setShowSettingsDialog] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+
   const [queuedAlarms, setQueuedAlarms] = useState<QueuedAlarmItem[]>([]);
   const [notifPermission, setNotifPermission] = useState<
-    'granted' | 'denied' | 'prompt' | 'unsupported'
-  >('prompt');
-  const [toast, setToast] = useState<{ title: string; body: string } | null>(
-    null
+    "granted" | "denied" | "prompt" | "unsupported"
+  >("prompt");
+
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastCairoDateRef = useRef<string>(
+    getCairoDateParts(new Date()).dateKey
   );
 
-  const lastCairoDateRef = useRef<string>(getCairoDateParts(new Date()).dateKey);
+  const isArabic = resolveIsArabic(currentLanguage);
+  const strings = isArabic ? ArabicStrings : EnglishStrings;
+  const colors = useMemo(() => getThemeColors(currentTheme), [currentTheme]);
 
-  // Sync persisted Capacitor Preferences + load 604-page Mushaf + inspect Tilawa Cache API
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current !== null)
+      window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 3200);
+  }, []);
+
   useEffect(() => {
-    let mounted = true;
+    const onResize = () => setIsMobileViewport(window.innerWidth <= 768);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
-    void loadPersistedState().then((persisted) => {
-      if (!mounted) return;
-      setState(persisted);
-      if (!persisted.tilawa.firstRunDismissed && !persisted.tilawa.modelReady) {
-        setModelModalOpen(true);
+  // Load persisted Prayer Wird state + King Fahd Mushaf TSV/COLR binary + Tilawa model cache status
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [persisted] = await Promise.all([
+        loadPersistedState(),
+        quranRepo.ensureLoaded(),
+      ]);
+      const modelReady = await tilawaEngine.refreshModelStatus();
+      const perm = await getNotificationPermissionStatus();
+
+      if (!cancelled) {
+        setState(persisted);
+        setNotifPermission(perm);
+        if (!modelReady && quranRepo.isVoiceFollowEnabled()) {
+          setVoiceFollowEnabled(false);
+        }
+        setLastRead(quranRepo.getLastReadPosition());
+        setBookmarks(quranRepo.getBookmarks());
+        setIsReady(true);
       }
-    });
-
-    void loadMushafDataset()
-      .then((d) => {
-        if (mounted) setDataset(d);
-      })
-      .catch((err) => {
-        console.error('Mushaf load failed:', err);
-      });
-
-    void inspectTilawaCache().then((cacheInfo) => {
-      if (!mounted || !cacheInfo.hasCachedModel) return;
-      setState((prev) => ({
-        ...prev,
-        tilawa: {
-          ...prev.tilawa,
-          modelReady: true,
-          cachedTier: cacheInfo.cachedTier,
-        },
-      }));
-    });
-
-    void getNotificationPermissionStatus().then((perm) => {
-      if (mounted) setNotifPermission(perm);
-    });
-
+    })();
     return () => {
-      mounted = false;
+      cancelled = true;
     };
   }, []);
 
-  // Sync data-theme attribute on documentElement
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', state.reader.theme);
-  }, [state.reader.theme]);
-
-  // Persist every state change
+  // Persist Prayer & Wird state on every mutation
   useEffect(() => {
     void savePersistedState(state);
   }, [state]);
 
-  // Live 1-second clock + 00:01 Africa/Cairo midnight rollover recalculation & reschedule trigger
+  // Sync CSS custom properties & document direction/lang
   useEffect(() => {
-    const interval = setInterval(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--bg", colors.background);
+    root.style.setProperty("--card", colors.cardSurface);
+    root.style.setProperty("--border", colors.cardBorder);
+    root.style.setProperty("--text", colors.textPrimary);
+    root.style.setProperty("--subtle", colors.textSubtle);
+    root.style.setProperty("--emerald", colors.accentEmerald);
+    root.style.setProperty("--gold", colors.accentGold);
+    root.style.setProperty("--pill", colors.pillBackground);
+    root.style.setProperty("--pill-border", colors.pillBorder);
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", colors.background);
+
+    root.lang = isArabic ? "ar" : "en";
+    root.dir = isArabic ? "rtl" : "ltr";
+  }, [colors, isArabic]);
+
+  // Live 1-second clock + 00:01 Africa/Cairo midnight prayer & alarm rollover
+  useEffect(() => {
+    const timer = window.setInterval(() => {
       const tick = new Date();
       setNow(tick);
       const cairo = getCairoDateParts(tick);
@@ -124,18 +196,18 @@ export const App: React.FC = () => {
         lastCairoDateRef.current = cairo.dateKey;
         void reschedule48HourNotifications(
           state,
-          (title, body) => setToast({ title, body }),
+          (title) => showToast(title),
           tick
         ).then(setQueuedAlarms);
       }
     }, 1000);
-    return () => clearInterval(interval);
-  }, [state]);
+    return () => window.clearInterval(timer);
+  }, [state, showToast]);
 
   // Reschedule 48-hour alarm queue whenever spacing, extraSlot, location, or completions change
   useEffect(() => {
-    void reschedule48HourNotifications(state, (title, body) =>
-      setToast({ title, body })
+    void reschedule48HourNotifications(state, (title) =>
+      showToast(title)
     ).then(setQueuedAlarms);
   }, [
     state.spacingMin,
@@ -144,7 +216,62 @@ export const App: React.FC = () => {
     state.completedSlots,
     state.completedExtra,
     state.cursorPage,
+    showToast,
   ]);
+
+  // Keep Screen Awake while reading
+  useEffect(() => {
+    let wakeLock: WakeLockSentinel | null = null;
+    const requestWakeLock = async () => {
+      try {
+        if (
+          "wakeLock" in navigator &&
+          document.visibilityState === "visible"
+        ) {
+          wakeLock = await navigator.wakeLock.request("screen");
+        }
+      } catch {
+        // ignore
+      }
+    };
+    void requestWakeLock();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void requestWakeLock();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      wakeLock?.release().catch(() => {});
+    };
+  }, []);
+
+  // Browser back button closes Settings / History or exits Reader back to Home
+  useEffect(() => {
+    if (!showSettingsDialog && !showHistory) return;
+    window.history.pushState({ qtOverlay: true }, "");
+    const onPop = () => {
+      setShowSettingsDialog(false);
+      setShowHistory(false);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+    };
+  }, [showSettingsDialog, showHistory]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setActiveSurahId((curr) => {
+        if (curr !== 0) {
+          void tilawaEngine.stopListening();
+          return 0;
+        }
+        return curr;
+      });
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   const sevenDays = useMemo(
     () => buildSevenDayPreview(state, now),
@@ -152,55 +279,117 @@ export const App: React.FC = () => {
   );
   const todaySchedule = sevenDays[0];
   const tomorrowSchedule = sevenDays[1];
-
   const countdown = useMemo(
     () => getNextSlotCountdown(todaySchedule, tomorrowSchedule, now),
     [todaySchedule, tomorrowSchedule, now]
   );
-
   const stats = useMemo(
     () => computeStreakAndTodayStats(state, now),
     [state, now]
   );
 
-  const handleToggleSlotDone = useCallback((slotId: PrayerId) => {
-    const todayKey = getCairoDateParts(new Date()).dateKey;
-    setState((prev) => {
-      const currentDone = prev.completedSlots[todayKey] ?? [];
-      const alreadyDone = currentDone.includes(slotId);
-      const nextDone = alreadyDone
-        ? currentDone.filter((id) => id !== slotId)
-        : [...currentDone, slotId];
-      const nextCursor = alreadyDone
-        ? wrapMushafPage(prev.cursorPage - 4)
-        : wrapMushafPage(prev.cursorPage + 4);
-
-      return {
-        ...prev,
-        cursorPage: nextCursor,
-        completedSlots: {
-          ...prev.completedSlots,
-          [todayKey]: nextDone,
-        },
-        reader: {
-          ...prev.reader,
-          activeViewPage: alreadyDone
-            ? prev.reader.activeViewPage
-            : nextCursor,
-        },
-      };
-    });
+  const triggerMistakeVibration = useCallback((strength: number) => {
+    try {
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.vibrate === "function"
+      ) {
+        const s = Math.max(0.15, Math.min(1.0, strength));
+        navigator.vibrate(Math.round(45 + 135 * s));
+      }
+    } catch {
+      // ignore
+    }
   }, []);
+
+  const handleOpenSurah = useCallback(
+    (surahId: number, initialVerse: number, preserveWirdSlot = false) => {
+      void tilawaEngine.stopListening();
+      if (!preserveWirdSlot) {
+        setActiveWirdSlotId(null);
+      }
+      setActiveInitialVerse(initialVerse);
+      setActiveSurahId(surahId);
+      quranRepo.saveLastReadPosition(surahId, initialVerse);
+      setLastRead({ surahId, verseNumber: initialVerse });
+      try {
+        window.history.pushState({ surahId }, "", `#surah-${surahId}`);
+      } catch {
+        // ignore
+      }
+    },
+    []
+  );
+
+  const handleOpenSurahFromVoice = useCallback(
+    (surahId: number, initialVerse: number) => {
+      if (!voiceFollowEnabled) {
+        setVoiceFollowEnabled(true);
+        quranRepo.saveVoiceFollowEnabled(true);
+      }
+      setActiveWirdSlotId(null);
+      setActiveInitialVerse(initialVerse);
+      setActiveSurahId(surahId);
+      quranRepo.saveLastReadPosition(surahId, initialVerse);
+      setLastRead({ surahId, verseNumber: initialVerse });
+    },
+    [voiceFollowEnabled]
+  );
+
+  const handleOpenPage = useCallback(
+    (page: number, preserveWirdSlot = false) => {
+      const pos = quranRepo.getFirstVerseForPage(page);
+      handleOpenSurah(pos.surahId, pos.verseNumber, preserveWirdSlot);
+    },
+    [handleOpenSurah]
+  );
+
+  const handleOpenWirdSlot = useCallback(
+    (pages: number[], slotId: PrayerId | "extra") => {
+      setActiveWirdSlotId(slotId);
+      const firstPage = wrapMushafPage(pages[0] ?? state.cursorPage);
+      handleOpenPage(firstPage, true);
+    },
+    [handleOpenPage, state.cursorPage]
+  );
+
+  const handleToggleSlotDone = useCallback(
+    (slotId: PrayerId) => {
+      const todayKey = getCairoDateParts(new Date()).dateKey;
+      setState((prev) => {
+        const currentDone = prev.completedSlots[todayKey] ?? [];
+        const alreadyDone = currentDone.includes(slotId);
+        const nextDone = alreadyDone
+          ? currentDone.filter((id) => id !== slotId)
+          : [...currentDone, slotId];
+        const nextCursor = alreadyDone
+          ? wrapMushafPage(prev.cursorPage - 4)
+          : wrapMushafPage(prev.cursorPage + 4);
+        return {
+          ...prev,
+          cursorPage: nextCursor,
+          completedSlots: {
+            ...prev.completedSlots,
+            [todayKey]: nextDone,
+          },
+        };
+      });
+      showToast(
+        isArabic
+          ? "تم تحديث ورد الصلاة (+٤ صفحات)"
+          : "Prayer Wird updated (+4 pages)"
+      );
+    },
+    [isArabic, showToast]
+  );
 
   const handleToggleExtraDone = useCallback(() => {
     const todayKey = getCairoDateParts(new Date()).dateKey;
     setState((prev) => {
       const wasDone = Boolean(prev.completedExtra[todayKey]);
-      const shouldShiftCursor = !prev.extraSlot.locked;
-      const nextCursor = shouldShiftCursor
+      const nextCursor = !prev.extraSlot.locked
         ? wrapMushafPage(prev.cursorPage + (wasDone ? -4 : 4))
         : prev.cursorPage;
-
       return {
         ...prev,
         cursorPage: nextCursor,
@@ -212,311 +401,317 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const handleOpenReaderForSlot = useCallback(
-    (pages: number[], slotId?: PrayerId | 'extra') => {
-      const firstPage = wrapMushafPage(pages[0] ?? state.cursorPage);
-      setActiveSlotId(slotId ?? null);
-      setState((prev) => ({
-        ...prev,
-        reader: {
-          ...prev.reader,
-          activeViewPage: firstPage,
-        },
-      }));
-      setActiveTab('reader');
-    },
-    [state.cursorPage]
-  );
-
-  const handleJumpToPage = useCallback((page: number) => {
-    const valid = wrapMushafPage(page);
-    setActiveSlotId(null);
+  const handleThemeSelect = useCallback((theme: AppThemeId) => {
+    setCurrentTheme(theme);
+    quranRepo.saveAppTheme(theme);
     setState((prev) => ({
       ...prev,
-      reader: {
-        ...prev.reader,
-        activeViewPage: valid,
-      },
+      reader: { ...prev.reader, theme },
     }));
-    setActiveTab('reader');
   }, []);
 
-  const handleAdvanceCatchUp = useCallback((pagesCount: number) => {
-    setState((prev) => {
-      const nextCursor = wrapMushafPage(prev.cursorPage + pagesCount);
+  const handleCycleTheme = useCallback(() => {
+    const idx = THEME_CYCLE.indexOf(currentTheme);
+    const next = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
+    handleThemeSelect(next);
+  }, [currentTheme, handleThemeSelect]);
+
+  const activeWirdReaderSlot: ActiveWirdReaderSlot | null = useMemo(() => {
+    if (!activeWirdSlotId) return null;
+    if (activeWirdSlotId === "extra") {
       return {
-        ...prev,
-        cursorPage: nextCursor,
-        reader: {
-          ...prev.reader,
-          activeViewPage: nextCursor,
-        },
-      };
-    });
-  }, []);
-
-  const handleUpdateReader = useCallback(
-    (patch: Partial<AppState['reader']>) => {
-      setState((prev) => ({
-        ...prev,
-        reader: { ...prev.reader, ...patch },
-      }));
-    },
-    []
-  );
-
-  const handleUpdateTilawa = useCallback(
-    (patch: Partial<AppState['tilawa']>) => {
-      setState((prev) => ({
-        ...prev,
-        tilawa: { ...prev.tilawa, ...patch },
-      }));
-    },
-    []
-  );
-
-  const handleCycleTheme = () => {
-    const idx = THEME_ORDER.indexOf(state.reader.theme);
-    const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
-    handleUpdateReader({ theme: next });
-  };
-
-  const activeSlotContext = useMemo(() => {
-    if (!activeSlotId) return null;
-    if (activeSlotId === 'extra') {
-      return {
-        slotId: 'extra' as const,
-        label: 'Extra Pre-Fajr Wird',
+        label: isArabic ? "ورد السحر" : "Extra Wird",
         pages: todaySchedule.slots[0]?.assignedPages ?? [state.cursorPage],
         done: todaySchedule.extraSlot.done,
+        onToggleDone: handleToggleExtraDone,
+        onJumpPage: (pg) => handleOpenPage(pg, true),
+        onDismiss: () => setActiveWirdSlotId(null),
       };
     }
-    const found = todaySchedule.slots.find((s) => s.id === activeSlotId);
+    const found = todaySchedule.slots.find((s) => s.id === activeWirdSlotId);
     if (!found) return null;
     return {
-      slotId: found.id,
-      label: `${found.nameEn} Wird`,
+      label: isArabic ? `ورد ${found.nameAr}` : `${found.nameEn} Wird`,
       pages: found.assignedPages,
       done: found.done,
+      onToggleDone: () => handleToggleSlotDone(found.id),
+      onJumpPage: (pg) => handleOpenPage(pg, true),
+      onDismiss: () => setActiveWirdSlotId(null),
     };
-  }, [activeSlotId, todaySchedule, state.cursorPage]);
+  }, [
+    activeWirdSlotId,
+    isArabic,
+    todaySchedule,
+    state.cursorPage,
+    handleToggleExtraDone,
+    handleToggleSlotDone,
+    handleOpenPage,
+  ]);
 
-  const ThemeIcon =
-    state.reader.theme === 'dark'
-      ? Moon
-      : state.reader.theme === 'light'
-      ? Sun
-      : Sunset;
+  const handleExportXml = useCallback(() => {
+    const xml = quranRepo.exportReadingHistoryXml();
+    const blob = new Blob([xml], { type: "application/xml" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "quran-wird-backup.xml";
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(strings.backupExportSuccessToast);
+  }, [showToast, strings.backupExportSuccessToast]);
+
+  if (!isReady) {
+    return (
+      <div
+        style={{
+          height: "100dvh",
+          width: "100%",
+          backgroundColor: colors.background,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 14,
+        }}
+      >
+        <div className="qt-spinner" />
+        <div
+          style={{
+            color: colors.textSubtle,
+            fontSize: 13.5,
+            fontWeight: 650,
+          }}
+        >
+          {isArabic
+            ? "جارٍ تجهيز المصحف الشريف ومواقيت إمبابة..."
+            : "Loading King Fahd Mushaf & Imbaba Prayer Schedule…"}
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="app-outer">
-      <div
-        className={`phone-shell ${
-          activeTab === 'reader' && state.reader.dualPage
-            ? 'is-wide-spread'
-            : ''
-        }`}
-      >
-        {/* Top Mobile Bar */}
-        <header className="top-bar">
-          <div className="brand-cluster">
-            <div className="brand-emblem" aria-hidden="true">
-              و
-            </div>
-            <div className="brand-titles">
-              <span className="brand-title">Wird &amp; Tilawa</span>
-              <span className="brand-sub tnum">
-                {state.location.label} • p. {state.cursorPage}/604
-              </span>
-            </div>
-          </div>
-
-          <div className="top-actions">
-            <button
-              type="button"
-              className="ai-pill-btn"
-              onClick={() => setModelModalOpen(true)}
-              title="Manage Offline Tilawa ONNX Model"
-            >
-              <span
-                className={`status-dot ${
-                  state.tilawa.modelReady ? 'ready' : ''
-                }`}
-              />
-              <Cpu size={13} />
-              <span>
-                {state.tilawa.modelReady
-                  ? `AI ${(state.tilawa.cachedTier ?? 'lite').toUpperCase()}`
-                  : '25 MB AI'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="theme-cycle-btn"
-              onClick={handleCycleTheme}
-              title={`Theme: ${state.reader.theme} (tap to cycle)`}
-              aria-label={`Switch theme (current: ${state.reader.theme})`}
-            >
-              <ThemeIcon size={16} />
-            </button>
-          </div>
-        </header>
-
-        {/* Live In-App Reading Alarm Toast */}
-        {toast && (
-          <div className="toast-banner" role="alert">
-            <div>
-              <strong>{toast.title}</strong>
-              <div style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
-                {toast.body}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setToast(null)}
-              aria-label="Dismiss reminder"
-            >
-              <X size={15} />
-            </button>
-          </div>
-        )}
-
-        {/* Active Screen */}
-        <main className="screen-body">
-          {activeTab === 'today' && (
-            <TodayScreen
-              state={state}
-              dataset={dataset}
-              todaySchedule={todaySchedule}
-              countdown={countdown}
-              pagesReadToday={stats.pagesReadToday}
-              slotsDoneToday={stats.slotsDoneToday}
-              streakDays={stats.streakDays}
-              yesterdayMissedSlots={stats.yesterdayMissedSlots}
-              onOpenReaderForSlot={handleOpenReaderForSlot}
-              onToggleSlotDone={handleToggleSlotDone}
-              onToggleExtraDone={handleToggleExtraDone}
-              onAdvanceCatchUp={handleAdvanceCatchUp}
-            />
-          )}
-
-          {activeTab === 'reader' && (
-            <ReaderScreen
-              state={state}
-              dataset={dataset}
-              activeSlotContext={activeSlotContext}
-              onUpdateReader={handleUpdateReader}
-              onUpdateTilawa={handleUpdateTilawa}
-              onCompleteActiveSlot={(id) =>
-                id === 'extra'
-                  ? handleToggleExtraDone()
-                  : handleToggleSlotDone(id)
-              }
-              onOpenModelModal={() => setModelModalOpen(true)}
-            />
-          )}
-
-          {activeTab === 'preview' && (
-            <PreviewStreakScreen
-              state={state}
-              sevenDays={sevenDays}
-              pagesReadToday={stats.pagesReadToday}
-              streakDays={stats.streakDays}
-              projectedFinishDateLabel={stats.projectedFinishDateLabel}
-              daysRemainingForKhatma={stats.daysRemainingForKhatma}
-              onJumpToPage={handleJumpToPage}
-            />
-          )}
-
-          {activeTab === 'settings' && (
-            <SettingsScreen
-              state={state}
-              todaySchedule={todaySchedule}
-              queuedAlarms={queuedAlarms}
-              notifPermission={notifPermission}
-              onUpdateSpacing={(prayer, minutes) =>
-                setState((prev) => ({
-                  ...prev,
-                  spacingMin: { ...prev.spacingMin, [prayer]: minutes },
-                }))
-              }
-              onApplySpacingToAll={(minutes) =>
-                setState((prev) => ({
-                  ...prev,
-                  spacingMin: {
-                    fajr: minutes,
-                    dhuhr: minutes,
-                    asr: minutes,
-                    maghrib: minutes,
-                    isha: minutes,
-                  },
-                }))
-              }
-              onUpdateExtraSlot={(patch) =>
-                setState((prev) => ({
-                  ...prev,
-                  extraSlot: { ...prev.extraSlot, ...patch },
-                }))
-              }
-              onUpdateTilawa={handleUpdateTilawa}
-              onUpdateLocation={(location) =>
-                setState((prev) => ({ ...prev, location }))
-              }
-              onRefreshNotifPermission={setNotifPermission}
-              onOpenModelModal={() => setModelModalOpen(true)}
-            />
-          )}
-        </main>
-
-        {/* Bottom Thumb Navigation */}
-        <nav className="bottom-nav" aria-label="Primary sections">
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === 'today' ? 'active' : ''}`}
-            onClick={() => setActiveTab('today')}
-          >
-            <Clock size={19} />
-            <span>Today</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === 'reader' ? 'active' : ''}`}
-            onClick={() => setActiveTab('reader')}
-          >
-            <BookOpen size={19} />
-            <span>Mushaf</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === 'preview' ? 'active' : ''}`}
-            onClick={() => setActiveTab('preview')}
-          >
-            <CalendarDays size={19} />
-            <span>7-Day</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === 'settings' ? 'active' : ''}`}
-            onClick={() => setActiveTab('settings')}
-          >
-            <SlidersHorizontal size={19} />
-            <span>Settings</span>
-          </button>
-        </nav>
-
-        {/* Screen 5: First-Run / Offline Model Download Sheet */}
-        <ModelSetupModal
-          open={modelModalOpen}
+    <>
+      {activeSurahId === 0 ? (
+        <UnifiedHomeScreen
           state={state}
-          onUpdateTilawa={handleUpdateTilawa}
-          onClose={() => setModelModalOpen(false)}
+          strings={strings}
+          colors={colors}
+          todaySchedule={todaySchedule}
+          sevenDays={sevenDays}
+          countdown={countdown}
+          pagesReadToday={stats.pagesReadToday}
+          slotsDoneToday={stats.slotsDoneToday}
+          streakDays={stats.streakDays}
+          yesterdayMissedSlots={stats.yesterdayMissedSlots}
+          projectedFinishDateLabel={stats.projectedFinishDateLabel}
+          daysRemainingForKhatma={stats.daysRemainingForKhatma}
+          lastRead={lastRead}
+          bookmarks={bookmarks}
+          onOpenWirdSlot={handleOpenWirdSlot}
+          onToggleSlotDone={handleToggleSlotDone}
+          onToggleExtraDone={handleToggleExtraDone}
+          onAdvanceCatchUp={(n) =>
+            setState((prev) => ({
+              ...prev,
+              cursorPage: wrapMushafPage(prev.cursorPage + n),
+            }))
+          }
+          onOpenSurah={(sid, vid) => handleOpenSurah(sid, vid, false)}
+          onOpenSurahFromVoice={handleOpenSurahFromVoice}
+          onOpenPage={(pg) => handleOpenPage(pg, false)}
+          onRemoveBookmark={(sid, vid) => {
+            quranRepo.removeBookmark(sid, vid);
+            setBookmarks(quranRepo.getBookmarks());
+          }}
+          onCycleTheme={handleCycleTheme}
+          onOpenHistory={() => setShowHistory(true)}
+          onOpenSettings={() => setShowSettingsDialog(true)}
+          onShowToast={showToast}
         />
-      </div>
-    </div>
+      ) : (
+        <ContinuousReaderScreen
+          surahId={activeSurahId}
+          initialVerse={activeInitialVerse}
+          fontSizeSp={effectiveFontSize}
+          maxFontSize={maxFontSize}
+          onFontSizeChange={(sz) => {
+            setFontSizeSp(sz);
+            quranRepo.saveFontSizeSp(sz);
+          }}
+          autoScrollSpeed={autoScrollSpeed}
+          onAutoScrollSpeedChange={(sp) => {
+            setAutoScrollSpeed(sp);
+            quranRepo.saveAutoScrollSpeed(sp);
+          }}
+          strings={strings}
+          colors={colors}
+          isTajweedEnabled={isTajweedEnabled}
+          bookmarks={bookmarks}
+          onToggleBookmark={(sid, vid) => {
+            const added = quranRepo.toggleBookmark(sid, vid);
+            setBookmarks(quranRepo.getBookmarks());
+            return added;
+          }}
+          onNavigateToSurah={(sid, vid) =>
+            handleOpenSurah(sid, vid, Boolean(activeWirdSlotId))
+          }
+          onSaveReadingPosition={(sid, vid) => {
+            quranRepo.saveLastReadPosition(sid, vid);
+            setLastRead({ surahId: sid, verseNumber: vid });
+          }}
+          onBackToHome={() => {
+            void tilawaEngine.stopListening();
+            setActiveSurahId(0);
+            setHistoryRefreshKey((k) => k + 1);
+          }}
+          onOpenSettings={() => setShowSettingsDialog(true)}
+          voiceFollowEnabled={voiceFollowEnabled}
+          voiceMistakesEnabled={voiceMistakesEnabled}
+          voiceHighlightOpacity={voiceHighlightOpacity}
+          voiceVibrateEnabled={voiceVibrateEnabled}
+          voiceVibrateStrength={voiceVibrateStrength}
+          onVibrateAlert={triggerMistakeVibration}
+          onShowToast={showToast}
+          activeWirdSlot={activeWirdReaderSlot}
+        />
+      )}
+
+      {/* Full-Page Reading History Overlay */}
+      {showHistory && (
+        <ReadingHistoryPage
+          refreshKey={historyRefreshKey}
+          strings={strings}
+          colors={colors}
+          onOpen={(sid, vid) => {
+            setShowHistory(false);
+            handleOpenSurah(sid, vid, false);
+          }}
+          onDismiss={() => setShowHistory(false)}
+        />
+      )}
+
+      {/* Full-Page Icon-Rich Settings Overlay */}
+      {showSettingsDialog && (
+        <UnifiedSettingsModal
+          state={state}
+          todaySchedule={todaySchedule}
+          queuedAlarms={queuedAlarms}
+          notifPermission={notifPermission}
+          currentTheme={currentTheme}
+          currentLanguage={currentLanguage}
+          isTajweedEnabled={isTajweedEnabled}
+          fontSizeSp={effectiveFontSize}
+          maxFontSize={maxFontSize}
+          autoScrollSpeed={autoScrollSpeed}
+          voiceFollowEnabled={voiceFollowEnabled}
+          voiceMistakesEnabled={voiceMistakesEnabled}
+          voiceHighlightOpacity={voiceHighlightOpacity}
+          voiceVibrateEnabled={voiceVibrateEnabled}
+          voiceVibrateStrength={voiceVibrateStrength}
+          strings={strings}
+          colors={colors}
+          onThemeSelect={handleThemeSelect}
+          onLanguageSelect={(lang) => {
+            setCurrentLanguage(lang);
+            quranRepo.saveAppLanguage(lang);
+          }}
+          onTajweedEnabledChange={(on) => {
+            setIsTajweedEnabled(on);
+            quranRepo.saveTajweedEnabled(on);
+          }}
+          onFontSizeChange={(sz) => {
+            setFontSizeSp(sz);
+            quranRepo.saveFontSizeSp(sz);
+          }}
+          onAutoScrollSpeedChange={(sp) => {
+            setAutoScrollSpeed(sp);
+            quranRepo.saveAutoScrollSpeed(sp);
+          }}
+          onVoiceFollowChange={(on) => {
+            setVoiceFollowEnabled(on);
+            quranRepo.saveVoiceFollowEnabled(on);
+          }}
+          onVoiceMistakesChange={(on) => {
+            setVoiceMistakesEnabled(on);
+            quranRepo.saveVoiceMistakesEnabled(on);
+          }}
+          onVoiceHighlightOpacityChange={(op) => {
+            setVoiceHighlightOpacity(op);
+            quranRepo.saveVoiceHighlightOpacity(op);
+          }}
+          onVoiceVibrateChange={(on) => {
+            setVoiceVibrateEnabled(on);
+            quranRepo.saveVoiceVibrateEnabled(on);
+          }}
+          onVoiceVibrateStrengthChange={(st) => {
+            setVoiceVibrateStrength(st);
+            quranRepo.saveVoiceVibrateStrength(st);
+          }}
+          onPreviewVibration={triggerMistakeVibration}
+          onUpdateSpacing={(prayer, minutes) =>
+            setState((prev) => ({
+              ...prev,
+              spacingMin: { ...prev.spacingMin, [prayer]: minutes },
+            }))
+          }
+          onApplySpacingToAll={(minutes) =>
+            setState((prev) => ({
+              ...prev,
+              spacingMin: {
+                fajr: minutes,
+                dhuhr: minutes,
+                asr: minutes,
+                maghrib: minutes,
+                isha: minutes,
+              },
+            }))
+          }
+          onUpdateExtraSlot={(patch) =>
+            setState((prev) => ({
+              ...prev,
+              extraSlot: { ...prev.extraSlot, ...patch },
+            }))
+          }
+          onUpdateLocation={(location) =>
+            setState((prev) => ({ ...prev, location }))
+          }
+          onRefreshNotifPermission={setNotifPermission}
+          onExportBackupXml={handleExportXml}
+          onImportBackupXml={() => fileInputRef.current?.click()}
+          onDismiss={() => setShowSettingsDialog(false)}
+        />
+      )}
+
+      {/* Hidden File Input for XML Backup Restore */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".xml,text/xml,application/xml"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const res = quranRepo.importReadingHistoryXml(
+                String(reader.result ?? "")
+              );
+              setLastRead(quranRepo.getLastReadPosition());
+              setBookmarks(quranRepo.getBookmarks());
+              setHistoryRefreshKey((k) => k + 1);
+              showToast(strings.backupImportSuccessToast(res.bookmarkCount));
+            } catch {
+              showToast(strings.backupImportErrorToast);
+            }
+          };
+          reader.readAsText(f);
+          e.target.value = "";
+        }}
+      />
+
+      {toastMsg && <div className="qt-toast">{toastMsg}</div>}
+    </>
   );
 };

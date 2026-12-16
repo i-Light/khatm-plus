@@ -1,23 +1,27 @@
-# Wird & Tilawa — Offline Tajweed & Prayer Reader
+# Quran & Prayer Wird — القرآن والورد اليومي
 
-Phone-first, local-first Quran Tajweed & Egyptian Prayer Reader built with **Vite + React + TypeScript + Capacitor**, pairing `@tilawa/core/web` on-device ONNX recitation AI with `adhan` (`CalculationMethod.Egyptian()`) anchored to **Imbaba, Giza (`30.0763, 31.2089`, `Africa/Cairo`)** and a bundled **604-page Uthmani Tajweed Madani Mushaf**.
+Phone-first, 100% offline-capable Quran Tajweed & Egyptian Prayer Wird web app built with **React 19 + Vite + TypeScript + Capacitor**, uniting:
 
-## Features
-
-- **Today / Prayer Timeline**: Read-only Fajr–Isha Egyptian General Authority of Survey prayer times, live countdown ring to next reading window, optional locked Pre-Fajr Extra Reading (`Fajr - 60 min`), post-prayer reading offsets (`+20 min` default), 4-page modulo-604 auto-advance cursor (`20 pages/day`), and one-day catch-up nudge.
-- **604-Page Offline Tajweed Mushaf + Tilawa Read-Along**:
-  - Bundled `public/data/mushaf-604.json` (all 114 Surahs, 6,236 Ayahs, 17 character-level Tajweed rules, 0 word-index mismatches against Tilawa `ref-v3.json`).
-  - Locally bundled `.woff2` Mushaf scripts (`KFGQPC Uthmanic Script` & `Amiri Quran`), Light / Sepia / Dark themes, `20–40px` slider + two-finger pinch-to-zoom, dual-page spread mode on wide screens, tap-to-jump Page (`1–604`), Surah (`1–114`), or Juz (`1–30`), and word-level tap Tajweed rule inspector.
-  - `@tilawa/core/web` live microphone tracking (`prepareMicrophone()` + `startMemorization()` + `session.subscribe()`) with non-color-overriding translucent active word wash, Pronunciation Mode (`madd`, `shadda`, `ghunna`, `qalqalah`, `tafkheem`, `makharij`), calm *Tartil* pace hint, and interactive Demo Read-Along simulator.
-- **Spacing & Rules Settings**: Independent `-5/-1/+1/+5` steppers + `10/15/20/30m` presets per prayer, 48-hour cancel-and-reschedule local notification loop, GPS re-anchor + Imbaba reset, and AlAdhan `method=5` verification table.
-- **7-Day Preview & Streak**: Daily streak, pages read vs. 20-page goal, 604-page Mushaf completion bar, Khatma finish-date projection, 7-day consistency heatmap, and 7-day computed prayer/reading schedule table.
-- **First-Run Offline AI Setup**: One-time Wi-Fi download of `tilawa-v3-lite-c16-l256-int8` (`25 MB`) or `full` (`68 MB`) cached in Cache API, with local `/ort/*.wasm` + `/data/ref-v3.json` and instant reader-only skip mode.
+1. **Authentic 604-Page King Fahd Complex COLR Tajweed Canvas Reader & `RecitationGuard`** from [`ksa402/quran-tajweed-android`](https://github.com/ksa402/quran-tajweed-android) / [`ksa402/Quran-Tajweed-Web`](https://github.com/ksa402/Quran-Tajweed-Web) (`p001.ttf`–`p604.ttf`, `colr_layers.bin` 7-rule Tajweed color layers, `chapter_headers.ttf`, `bismillah.ttf`, `surah_icons.ttf`, `ref-v3.bin`, voice-driven auto-scroll, and `RecitationGuard`).
+2. **Icon-Rich Imbaba Prayer & 20-Page Daily Wird Dashboard (`30.0763, 31.2089 • Africa/Cairo`)**:
+   - Offline `adhan` (`CalculationMethod.Egyptian()`) prayer times with custom duo-tone time-of-day squircle iconography (Pre-Fajr Extra Wird, Fajr, Sunrise divider, Dhuhr, Asr, Maghrib, Isha).
+   - Live circular 20-page progress ring & next reading window countdown, 4-page modulo-604 auto-advance cursor (`+4p` per prayer), floating **Active Prayer Wird Strip** inside the reader, 114 Surahs search & bookmarks, Reading History log, and 7-Day Khatma projection & consistency matrix.
+3. **Polished Bilingual Settings (`OLED Black`, `Dark Slate`, `Warm Sepia`, `Daylight White` • `العربية / English`)**:
+   - Independent post-prayer reading offsets (`-5 / -1 / +1 / +5` steppers + `10 / 15 / 20 / 30m` presets), 48-hour cancel-and-reschedule alarm queue, 25 MB Lite / 65 MB Full SHA-256 verified offline Tilawa ONNX model downloader, one-tap offline pre-cacher for all 604 Mushaf fonts, AlAdhan `method=5` cross-check, and XML backup/restore.
 
 ## Commands
 
 ```bash
-npm run dev         # Start phone-first dev server (LAN-accessible via --host)
-npm run typecheck   # Strict TypeScript check
-npm test            # Run Vitest unit & Mushaf dataset verification suite
-npm run build       # Production offline bundle in dist/
+pnpm install
+pnpm run dev        # Start phone-first dev server (--host)
+pnpm run typecheck  # Strict TypeScript check
+pnpm test           # Run Vitest unit & 604-font asset suite
+pnpm run build      # Build offline production bundle into dist/
+pnpm run preview    # Serve production build on port 4179 (--host)
 ```
+
+## License & Credits
+
+- Application code: MIT License (incorporating reader & Tilawa web engine components from `ksa402/quran-tajweed-android` & `ksa402/Quran-Tajweed-Web`, MIT).
+- Mushaf calligraphy fonts: King Fahd Glorious Quran Printing Complex.
+- On-device recitation engine: [Tilawa](https://github.com/yazinsai/tilawa) (code MIT, model weights CC BY 4.0).
