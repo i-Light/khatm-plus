@@ -316,19 +316,6 @@ async function idbDeleteKey(key: string): Promise<void> {
   });
 }
 
-async function checkBundledLocalModel(tierId: TilawaModelTierId): Promise<boolean> {
-  try {
-    const resp = await fetch(MODEL_SPECS[tierId].localUrl, { method: "HEAD" });
-    if (!resp.ok) return false;
-    const ct = (resp.headers.get("content-type") ?? "").toLowerCase();
-    if (ct.includes("text/html")) return false;
-    const cl = Number(resp.headers.get("content-length") ?? "0");
-    return cl === 0 || cl >= 10_000_000;
-  } catch {
-    return false;
-  }
-}
-
 async function warmupBackend(backend: InferenceBackend, manifest: LoadedModel["manifest"]) {
   const feeds: Parameters<InferenceBackend["run"]>[0] = {
     x: {
@@ -414,8 +401,7 @@ class TilawaWebEngine {
         // ignore
       }
     }
-    if (await idbHasKey(key)) return true;
-    return checkBundledLocalModel(tierId);
+    return idbHasKey(key);
   }
 
   async refreshModelStatus(): Promise<boolean> {
@@ -490,19 +476,6 @@ class TilawaWebEngine {
       if (idbBytes) {
         this.memoryModel = { bytes: idbBytes, tierId };
         return this.memoryModel;
-      }
-
-      // Check bundled local model in public/model/
-      if (await checkBundledLocalModel(tierId)) {
-        const resp = await fetch(MODEL_SPECS[tierId].localUrl);
-        if (resp.ok) {
-          const buf = await resp.arrayBuffer();
-          if (buf.byteLength >= 10_000_000) {
-            const bytes = new Uint8Array(buf);
-            await this.persistModelBytes(tierId, bytes);
-            return { bytes, tierId };
-          }
-        }
       }
     }
     return null;
@@ -704,11 +677,10 @@ class TilawaWebEngine {
     await idbDeleteKey(MODEL_SPECS.full.cacheKey);
     await idbDeleteKey(MODEL_SPECS.lite.cacheKey);
 
-    const stillBundled = await checkBundledLocalModel("lite");
     this.updateState((s) => ({
       ...s,
-      isModelDownloaded: stillBundled,
-      cachedTier: stillBundled ? "lite" : null,
+      isModelDownloaded: false,
+      cachedTier: null,
       downloadProgress: 0,
       downloadError: null,
     }));
