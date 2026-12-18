@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { HistoryIcon } from "./ReadingHistoryPage";
 import { quranRepo } from "../data/quranRepository";
 import type {
   BookmarkEntry,
@@ -36,6 +35,7 @@ import {
   CalendarPlanIcon,
   CheckCircleIcon,
   FlameStreakIcon,
+  HistoryIcon,
   MosqueArchIcon,
   OctagonalVerseMedallion,
   OpenMushafIcon,
@@ -95,7 +95,28 @@ function formatCountdown(totalSec: number, isAr: boolean): string {
     : `in ${m}m ${String(s).padStart(2, "0")}s`;
 }
 
-export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
+const LiveCountdownText: React.FC<{ targetTime: Date; isAr: boolean }> = React.memo(
+  ({ targetTime, isAr }) => {
+    const [remainingSec, setRemainingSec] = useState<number>(() =>
+      Math.max(0, Math.floor((targetTime.getTime() - Date.now()) / 1000))
+    );
+
+    useEffect(() => {
+      const update = () => {
+        setRemainingSec(
+          Math.max(0, Math.floor((targetTime.getTime() - Date.now()) / 1000))
+        );
+      };
+      update();
+      const id = window.setInterval(update, 1000);
+      return () => window.clearInterval(id);
+    }, [targetTime]);
+
+    return <>{formatCountdown(remainingSec, isAr)}</>;
+  }
+);
+
+export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   state,
   strings,
   colors,
@@ -368,6 +389,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
       >
         {/* 1. Compact Illuminated Sticky App Header */}
         <header
+          className="qt-glass-header"
           style={{
             padding:
               "calc(10px + env(safe-area-inset-top, 0px)) 15px 10px 15px",
@@ -376,9 +398,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
             justifyContent: "space-between",
             gap: 10,
             borderBottom: `1px solid ${colors.cardBorder}`,
-            backgroundColor: `${colors.background}eb`,
-            backdropFilter: "blur(16px)",
-            WebkitBackdropFilter: "blur(16px)",
+            backgroundColor: `${colors.background}f0`,
             flexShrink: 0,
             zIndex: 25,
           }}
@@ -599,10 +619,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                       padding: "4px 10px",
                       borderRadius: 999,
                       backgroundColor: colors.isDark
-                        ? "rgba(8, 14, 20, 0.62)"
-                        : "rgba(255, 255, 255, 0.72)",
+                        ? "rgba(8, 14, 20, 0.72)"
+                        : "rgba(255, 255, 255, 0.84)",
                       border: `1px solid ${colors.cardBorder}`,
-                      backdropFilter: "blur(8px)",
                       fontSize: 11.2,
                       fontWeight: 700,
                       color: colors.textPrimary,
@@ -704,7 +723,10 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                         marginTop: 2,
                       }}
                     >
-                      {formatCountdown(countdown.remainingSec, isAr)}
+                      <LiveCountdownText
+                        targetTime={countdown.targetTime}
+                        isAr={isAr}
+                      />
                     </div>
 
                     <div
@@ -812,7 +834,6 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                   style={{
                     position: "relative",
                     zIndex: 1,
-                    margin: "-4px -10px -6px",
                   }}
                 >
                   <NiyyahSessionPill
@@ -826,6 +847,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                     renewedInSession={homeNiyyahRenewed}
                     strings={strings}
                     colors={colors}
+                    embedded={true}
                     onOpen={() => setShowHomeNiyyahModal(true)}
                   />
                 </div>
@@ -1067,21 +1089,6 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                   gap: 10,
                 }}
               >
-                {/* Vertical Spine Rail running along the timeline nodes */}
-                <div
-                  aria-hidden="true"
-                  style={{
-                    position: "absolute",
-                    top: 24,
-                    bottom: 24,
-                    insetInlineStart: 10,
-                    width: 2,
-                    borderRadius: 99,
-                    background: `linear-gradient(180deg, ${colors.accentGold}66 0%, ${colors.accentEmerald}88 50%, ${colors.cardBorder} 100%)`,
-                    pointerEvents: "none",
-                  }}
-                />
-
                 {/* Pre-Fajr Sahar / Qiyam Optional Card */}
                 {todaySchedule.extraSlot && (
                   <div
@@ -1090,6 +1097,19 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                       paddingInlineStart: 26,
                     }}
                   >
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        position: "absolute",
+                        insetInlineStart: 10,
+                        top: 29,
+                        bottom: -34,
+                        width: 2,
+                        borderRadius: 99,
+                        background: `linear-gradient(180deg, ${colors.accentGold}88 0%, ${colors.accentEmerald}88 100%)`,
+                        pointerEvents: "none",
+                      }}
+                    />
                     {/* Timeline Node Dot */}
                     <span
                       aria-hidden="true"
@@ -1284,10 +1304,11 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                 )}
 
                 {/* 5 Obligatory Daily Prayer Timeline Cards */}
-                {todaySchedule.slots.map((slot) => {
+                {todaySchedule.slots.map((slot, slotIdx) => {
                   const vis = PRAYER_VISUALS[slot.id];
                   const isNext = countdown.slotId === slot.id && !slot.done;
                   const isCompleted = Boolean(slot.done || slot.coveredByExtra);
+                  const isLastSlot = slotIdx === todaySchedule.slots.length - 1;
                   const ctx = quranRepo.getPageRangeContext(slot.assignedPages);
                   const firstSurah: SurahInfo | null = ctx.firstSurah;
                   const lastSurah: SurahInfo | null = ctx.lastSurah;
@@ -1308,6 +1329,25 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                           paddingInlineStart: 26,
                         }}
                       >
+                        {!isLastSlot && (
+                          <div
+                            aria-hidden="true"
+                            style={{
+                              position: "absolute",
+                              insetInlineStart: 10,
+                              top: 32,
+                              bottom: slot.id === "fajr" ? -68 : -41,
+                              width: 2,
+                              borderRadius: 99,
+                              background: isCompleted
+                                ? `${colors.accentEmerald}88`
+                                : `linear-gradient(180deg, ${
+                                    isNext ? colors.accentGold : colors.cardBorder
+                                  } 0%, ${colors.cardBorder} 100%)`,
+                              pointerEvents: "none",
+                            }}
+                          />
+                        )}
                         {/* Spine Node Jewel */}
                         <span
                           aria-hidden="true"
@@ -1484,17 +1524,20 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                               <div
                                 title={surahRangeText}
                                 style={{
-                                  fontFamily: '"QuranChapterHeaders", serif',
-                                  fontSize: 28,
+                                  fontFamily: '"QuranSurahIcons", serif',
+                                  fontSize: "clamp(24px, 6.2vw, 32px)",
                                   color: slot.done
                                     ? colors.accentEmerald
                                     : colors.accentGold,
-                                  lineHeight: 1,
+                                  lineHeight: 1.15,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
                                   flexShrink: 0,
                                   padding: "0 3px",
                                 }}
                               >
-                                {firstSurah.headerChar}
+                                {firstSurah.iconChar}
                               </div>
                             )}
                           </div>
@@ -2169,14 +2212,17 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
 
                         <span
                           style={{
-                            fontFamily: '"QuranChapterHeaders", serif',
-                            fontSize: 30,
+                            fontFamily: '"QuranSurahIcons", serif',
+                            fontSize: "clamp(24px, 6.2vw, 32px)",
                             color: colors.accentGold,
-                            lineHeight: 1,
+                            lineHeight: 1.15,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
                             flexShrink: 0,
                           }}
                         >
-                          {s.headerChar}
+                          {s.iconChar}
                         </span>
                       </button>
                     );
@@ -2354,7 +2400,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
                       width: `${Math.max(2, mushafPct)}%`,
                       height: "100%",
                       borderRadius: 999,
-                      background: `linear-gradient(90deg, ${colors.accentEmerald}, ${colors.accentGold})`,
+                      background: `linear-gradient(${isAr ? "270deg" : "90deg"}, ${colors.accentEmerald}, ${colors.accentGold})`,
                       transition: "width 260ms ease",
                     }}
                   />
@@ -2822,12 +2868,13 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
             right: 0,
             zIndex: 30,
             padding:
-              "8px 14px calc(10px + env(safe-area-inset-bottom, 0px)) 14px",
-            background: `linear-gradient(180deg, rgba(0,0,0,0) 0%, ${colors.background}d9 28%, ${colors.background}f8 100%)`,
+              "18px 14px calc(10px + env(safe-area-inset-bottom, 0px)) 14px",
+            background: `linear-gradient(180deg, ${colors.background}00 0%, ${colors.background}d8 38%, ${colors.background} 100%)`,
             pointerEvents: "none",
           }}
         >
           <div
+            className="qt-glass-nav"
             style={{
               pointerEvents: "auto",
               display: "grid",
@@ -2836,11 +2883,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
               padding: 5,
               borderRadius: 20,
               backgroundColor: colors.isDark
-                ? `${colors.cardSurface}f0`
-                : `${colors.cardSurface}f5`,
+                ? `${colors.cardSurface}f5`
+                : `${colors.cardSurface}fa`,
               border: `1.2px solid ${colors.cardBorder}`,
-              backdropFilter: "blur(18px)",
-              WebkitBackdropFilter: "blur(18px)",
               boxShadow: colors.isDark
                 ? "0 12px 32px rgba(0, 0, 0, 0.58)"
                 : "0 10px 28px rgba(15, 28, 23, 0.12)",
@@ -2935,4 +2980,4 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = ({
       />
     </div>
   );
-};
+});

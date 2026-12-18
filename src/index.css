@@ -1,19 +1,25 @@
 @font-face {
   font-family: "QuranChapterHeaders";
   src: url("/assets/fonts/chapter_headers.ttf") format("truetype");
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
   font-family: "QuranUthmani";
   src: url("/assets/fonts/uthmani.ttf") format("truetype");
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
   font-family: "QuranBismillah";
   src: url("/assets/fonts/bismillah.ttf") format("truetype");
-  font-display: block;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "QuranSurahIcons";
+  src: url("/assets/fonts/surah_icons.ttf") format("truetype");
+  font-display: swap;
 }
 
 :root {
@@ -241,20 +247,9 @@ input[type="range"].qt-slider::-moz-range-thumb {
   animation: qt-pulse-ring 2.4s infinite;
 }
 
-@keyframes qt-aura-breathe {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(232, 185, 84, 0.24),
-      0 8px 24px rgba(16, 185, 129, 0.12);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgba(232, 185, 84, 0.06),
-      0 12px 30px rgba(16, 185, 129, 0.22);
-  }
-}
-
 .qt-active-prayer-aura {
-  animation: qt-aura-breathe 3.2s ease-in-out infinite;
+  box-shadow: 0 0 0 3px rgba(232, 185, 84, 0.14),
+    0 10px 26px rgba(16, 185, 129, 0.16);
 }
 
 @keyframes qt-twinkle {
@@ -409,7 +404,7 @@ input[type="range"].qt-slider::-moz-range-thumb {
     opacity: 0.72;
   }
   50% {
-    transform: scale(1.42);
+    transform: scale(1.32);
     opacity: 0.16;
   }
 }
@@ -530,6 +525,68 @@ input[type="range"].qt-slider::-moz-range-thumb {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 6px 4px 0;
+}
+
+/* Mobile-safe glass surfaces (blur only on desktop >= 769px) */
+.qt-glass-header,
+.qt-glass-nav {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+@media (min-width: 769px) {
+  .qt-glass-header {
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  .qt-glass-nav {
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+}
+
+/* Responsive Reader Header & Bottom Dock */
+.qt-reader-header-inner {
+  gap: clamp(5px, 1.6vw, 9px);
+}
+
+.qt-reader-surah-title {
+  font-size: clamp(13px, 3.6vw, 16px);
+}
+
+.qt-reader-surah-meta {
+  font-size: clamp(10px, 2.7vw, 11.6px);
+}
+
+.qt-mode-toggle-btn {
+  padding: 0 10px;
+}
+
+@media (max-width: 390px) {
+  .qt-mode-toggle-btn {
+    padding: 0 8px;
+  }
+}
+
+@media (max-width: 370px) {
+  .qt-mode-toggle-icon {
+    display: none;
+  }
+}
+
+.qt-dock-btn-row {
+  gap: 7px;
+}
+
+@media (max-width: 380px) {
+  .qt-dock-btn-row {
+    gap: 5px;
+  }
+  .qt-dock-btn-row > button {
+    padding-left: 7px !important;
+    padding-right: 7px !important;
+    font-size: 11.6px !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

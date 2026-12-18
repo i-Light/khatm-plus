@@ -1,15 +1,50 @@
 import { useSyncExternalStore } from "react";
-import * as ort from "onnxruntime-web";
-import { createEngine, loadReferenceIndex } from "./tilawa-core/index";
-import { MODEL_REGISTRY } from "./tilawa-core/registry";
-import { BUNDLED_PHRASES } from "./tilawa-core/tilawa";
-import { Resampler } from "./tilawa-core/runtime/audio";
-import { ortBackend } from "./tilawa-core/runtime/ort";
 import type { OrtModule } from "./tilawa-core/runtime/ort";
 import type { InferenceBackend, LoadedModel } from "./tilawa-core/runtime/model";
 import type { TilawaSession } from "./tilawa-core/session";
+import type { createEngine as CreateEngineFn } from "./tilawa-core/index";
 import type { EngineEvent, ReferenceIndex } from "./tilawa-core/engine/index";
-import { RecitationGuard } from "./recitation-guard";
+import type { RecitationGuard as RecitationGuardType } from "./recitation-guard";
+
+interface TilawaRuntimeModules {
+  ort: typeof import("onnxruntime-web");
+  createEngine: typeof import("./tilawa-core/index").createEngine;
+  loadReferenceIndex: typeof import("./tilawa-core/index").loadReferenceIndex;
+  MODEL_REGISTRY: typeof import("./tilawa-core/registry").MODEL_REGISTRY;
+  BUNDLED_PHRASES: typeof import("./tilawa-core/tilawa").BUNDLED_PHRASES;
+  Resampler: typeof import("./tilawa-core/runtime/audio").Resampler;
+  ortBackend: typeof import("./tilawa-core/runtime/ort").ortBackend;
+  RecitationGuard: typeof import("./recitation-guard").RecitationGuard;
+}
+
+let tilawaRuntimePromise: Promise<TilawaRuntimeModules> | null = null;
+
+function loadTilawaRuntime(): Promise<TilawaRuntimeModules> {
+  if (!tilawaRuntimePromise) {
+    tilawaRuntimePromise = Promise.all([
+      import("onnxruntime-web"),
+      import("./tilawa-core/index"),
+      import("./tilawa-core/registry"),
+      import("./tilawa-core/tilawa"),
+      import("./tilawa-core/runtime/audio"),
+      import("./tilawa-core/runtime/ort"),
+      import("./recitation-guard"),
+    ]).then(([ort, core, registry, tilawa, audio, ortMod, guardMod]) => ({
+      ort,
+      createEngine: core.createEngine,
+      loadReferenceIndex: core.loadReferenceIndex,
+      MODEL_REGISTRY: registry.MODEL_REGISTRY,
+      BUNDLED_PHRASES: tilawa.BUNDLED_PHRASES,
+      Resampler: audio.Resampler,
+      ortBackend: ortMod.ortBackend,
+      RecitationGuard: guardMod.RecitationGuard,
+    })).catch((err) => {
+      tilawaRuntimePromise = null;
+      throw err;
+    });
+  }
+  return tilawaRuntimePromise;
+}
 
 export interface TilawaWordPosition {
   surah: number;
@@ -364,10 +399,11 @@ class TilawaWebEngine {
   private downloadAbort: AbortController | null = null;
   private memoryModel: { bytes: Uint8Array; tierId: TilawaModelTierId } | null = null;
 
-  private engine: ReturnType<typeof createEngine> | null = null;
+  private engine: ReturnType<typeof CreateEngineFn> | null = null;
   private loadedEngineTier: TilawaModelTierId | null = null;
   private referenceIndex: ReferenceIndex | null = null;
   private backend: InferenceBackend | null = null;
+  private runtime: TilawaRuntimeModules | null = null;
   private initPromise: Promise<void> | null = null;
 
   private session: TilawaSession | null = null;
@@ -733,9 +769,12 @@ class TilawaWebEngine {
         throw new Error("Model not downloaded");
       }
 
+      const rt = await loadTilawaRuntime();
+      this.runtime = rt;
+
       const tier =
-        MODEL_REGISTRY.tiers.find((t) => t.tier === cached.tierId) ??
-        MODEL_REGISTRY.tiers[0];
+        rt.MODEL_REGISTRY.tiers.find((t) => t.tier === cached.tierId) ??
+        rt.MODEL_REGISTRY.tiers[0];
       if (!tier) {
         throw new Error("Unknown Tilawa model tier");
       }
@@ -749,16 +788,16 @@ class TilawaWebEngine {
         const ds = new DecompressionStream("gzip");
         const text = await new Response(resp.body.pipeThrough(ds)).text();
         const refAsset = JSON.parse(text);
-        const index = loadReferenceIndex(refAsset);
+        const index = rt.loadReferenceIndex(refAsset);
         this.referenceIndex = index;
         return index;
       })();
 
-      ort.env.wasm.wasmPaths = `${window.location.origin}${baseUrl}ort/`;
-      ort.env.wasm.numThreads = 1;
+      rt.ort.env.wasm.wasmPaths = `${window.location.origin}${baseUrl}ort/`;
+      rt.ort.env.wasm.numThreads = 1;
 
-      const backend = await ortBackend(
-        ort as unknown as OrtModule,
+      const backend = await rt.ortBackend(
+        rt.ort as unknown as OrtModule,
         modelBytes,
         "onnxruntime-web/wasm",
         { executionProviders: ["wasm"] }
@@ -775,9 +814,9 @@ class TilawaWebEngine {
         supported: tier.supported,
       };
 
-      this.engine = createEngine({
+      this.engine = rt.createEngine({
         reference,
-        phrases: BUNDLED_PHRASES,
+        phrases: rt.BUNDLED_PHRASES,
         model,
         info: {
           modelRelease: tier.version,
@@ -829,6 +868,8 @@ class TilawaWebEngine {
         if (!ok) throw new Error("Could not load voice model");
       }
       await this.ensureEngineInitialized();
+      const rt = this.runtime ?? (await loadTilawaRuntime());
+      this.runtime = rt;
       if (!this.engine || !this.referenceIndex) throw new Error("Engine not ready");
 
       const sess = this.engine.startMemorization(
@@ -840,7 +881,7 @@ class TilawaWebEngine {
         }
       );
       this.session = sess;
-      const guard = new RecitationGuard(this.referenceIndex.words, { surah: surahId });
+      const guard = new rt.RecitationGuard(this.referenceIndex.words, { surah: surahId });
       this.unsubSession = sess.subscribe((ev) => this.handleGuardedEvent(guard, ev));
 
       await this.attachMicToSession(sess, gestureMic);
@@ -894,6 +935,8 @@ class TilawaWebEngine {
         if (!ok) throw new Error("Could not load voice model");
       }
       await this.ensureEngineInitialized();
+      const rt = this.runtime ?? (await loadTilawaRuntime());
+      this.runtime = rt;
       if (!this.engine || !this.referenceIndex) throw new Error("Engine not ready");
 
       const sess = this.engine.startFreeRecitation({
@@ -902,7 +945,7 @@ class TilawaWebEngine {
         countSelfCorrections: false,
       });
       this.session = sess;
-      const guard = new RecitationGuard(this.referenceIndex.words, { surah: null });
+      const guard = new rt.RecitationGuard(this.referenceIndex.words, { surah: null });
       this.unsubSession = sess.subscribe((ev) => this.handleGuardedEvent(guard, ev));
 
       await this.attachMicToSession(sess, gestureMic);
@@ -933,7 +976,9 @@ class TilawaWebEngine {
       await ctx.resume();
     }
 
-    const resampler = new Resampler(ctx.sampleRate, TARGET_SAMPLE_RATE);
+    const rt = this.runtime ?? (await loadTilawaRuntime());
+    this.runtime = rt;
+    const resampler = new rt.Resampler(ctx.sampleRate, TARGET_SAMPLE_RATE);
     let pendingPcm = new Float32Array(0);
     this.pushQueue = Promise.resolve();
 
@@ -1059,7 +1104,7 @@ class TilawaWebEngine {
     }));
   }
 
-  private handleGuardedEvent(guard: RecitationGuard, rawEv: EngineEvent): void {
+  private handleGuardedEvent(guard: RecitationGuardType, rawEv: EngineEvent): void {
     let events: EngineEvent[];
     try {
       events = guard.push(rawEv);

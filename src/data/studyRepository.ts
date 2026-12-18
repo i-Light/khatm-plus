@@ -111,6 +111,19 @@ export interface SurahInsightsData {
   verses: Record<string, AyahInsightEntry>;
 }
 
+export interface AyahInsightMeta {
+  t: string;
+  c: string;
+  cc: number;
+  s: 0 | 1;
+  tc: number;
+}
+
+export interface SurahInsightsMetaData {
+  surah: number;
+  verses: Record<string, AyahInsightMeta>;
+}
+
 export interface SurahMacroGroupStat {
   groupEn: string;
   groupAr: string;
@@ -371,9 +384,12 @@ export function getQuranComWordAudioUrl(
   return `https://audio.qurancdn.com/wbw/${pad3(surahId)}_${pad3(verseNumber)}_${pad3(wordIndex)}.mp3`;
 }
 
+let studyIdbPromise: Promise<IDBDatabase | null> | null = null;
+
 function openStudyIdb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
-  return new Promise((resolve) => {
+  if (studyIdbPromise) return studyIdbPromise;
+  studyIdbPromise = new Promise((resolve) => {
     try {
       const req = indexedDB.open(STUDY_IDB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -382,12 +398,27 @@ function openStudyIdb(): Promise<IDBDatabase | null> {
           db.createObjectStore(STUDY_IDB_STORE);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => {
+          studyIdbPromise = null;
+        };
+        db.onversionchange = () => {
+          db.close();
+          studyIdbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        studyIdbPromise = null;
+        resolve(null);
+      };
     } catch {
+      studyIdbPromise = null;
       resolve(null);
     }
   });
+  return studyIdbPromise;
 }
 
 async function idbGetJson<T>(key: string): Promise<T | null> {
@@ -398,15 +429,13 @@ async function idbGetJson<T>(key: string): Promise<T | null> {
       const tx = db.transaction(STUDY_IDB_STORE, "readonly");
       const req = tx.objectStore(STUDY_IDB_STORE).get(key);
       req.onsuccess = () => {
-        db.close();
         resolve((req.result as T) ?? null);
       };
       req.onerror = () => {
-        db.close();
         resolve(null);
       };
     } catch {
-      db.close();
+      studyIdbPromise = null;
       resolve(null);
     }
   });
@@ -420,21 +449,22 @@ async function idbPutJson<T>(key: string, val: T): Promise<void> {
       const tx = db.transaction(STUDY_IDB_STORE, "readwrite");
       tx.objectStore(STUDY_IDB_STORE).put(val, key);
       tx.oncomplete = () => {
-        db.close();
         resolve();
       };
       tx.onerror = () => {
-        db.close();
         resolve();
       };
     } catch {
-      db.close();
+      studyIdbPromise = null;
       resolve();
     }
   });
 }
 
+const EASTERN_DIGIT_RE = /[\u0660-\u0669\u06F0-\u06F9]/;
+
 function normalizeToWesternNumerals(raw: string): string {
+  if (!EASTERN_DIGIT_RE.test(raw)) return raw;
   return raw.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (ch) => {
     const cp = ch.charCodeAt(0);
     return String(cp >= 0x06f0 ? cp - 0x06f0 : cp - 0x0660);
@@ -469,11 +499,19 @@ class StudyRepository {
     Promise<SurahInsightsData | null>
   >();
 
+  private insightsMetaCache = new Map<number, SurahInsightsMetaData>();
+  private insightsMetaPromises = new Map<
+    number,
+    Promise<SurahInsightsMetaData | null>
+  >();
+
   private rootsCache: Record<string, RootLexiconEntry> | null = null;
   private rootsPromise: Promise<Record<string, RootLexiconEntry>> | null = null;
 
   private introsCache: Map<number, SurahIntroEntry> | null = null;
   private introsPromise: Promise<Map<number, SurahIntroEntry>> | null = null;
+  private singleIntroCache = new Map<number, SurahIntroEntry>();
+  private singleIntroPromises = new Map<number, Promise<SurahIntroEntry | null>>();
 
   getEditions(): TafsirEditionMeta[] {
     return DEFAULT_TAFSIR_EDITIONS;
@@ -513,6 +551,30 @@ class StudyRepository {
 
     const p = (async () => {
       if (meta.bundled) {
+        if (meta.id === "ar-saadi") {
+          try {
+            const optResp = await fetch(
+              `${BASE_URL}assets/study/tafsir-opt/ar-saadi/s${pad3(surahId)}.json`
+            );
+            if (optResp.ok) {
+              const optDoc = (await optResp.json()) as {
+                t?: string[];
+                m?: Record<string, number>;
+              };
+              const texts = Array.isArray(optDoc.t) ? optDoc.t : [];
+              const mapping = optDoc.m ?? {};
+              const ayahs: Record<string, string> = {};
+              for (const [k, idx] of Object.entries(mapping)) {
+                ayahs[k] = texts[idx] ?? "";
+              }
+              this.tafsirCache.set(key, ayahs);
+              return ayahs;
+            }
+          } catch {
+            // fall through to unchunked file
+          }
+        }
+
         const resp = await fetch(
           `${BASE_URL}assets/study/tafsir/${meta.id}/s${pad3(surahId)}.json`
         );
@@ -523,7 +585,8 @@ class StudyRepository {
         const rawAyahs = doc.ayahs ?? {};
         const ayahs: Record<string, string> = {};
         for (const [k, val] of Object.entries(rawAyahs)) {
-          ayahs[k] = normalizeToWesternNumerals(String(val ?? ""));
+          const s = String(val ?? "");
+          ayahs[k] = normalizeToWesternNumerals(s);
         }
         this.tafsirCache.set(key, ayahs);
         return ayahs;
@@ -595,6 +658,55 @@ class StudyRepository {
     });
 
     this.wbwPromises.set(surahId, p);
+    return p;
+  }
+
+  async loadSurahInsightsMeta(
+    surahId: number
+  ): Promise<SurahInsightsMetaData | null> {
+    const full = this.insightsCache.get(surahId);
+    if (full) {
+      const verses: Record<string, AyahInsightMeta> = {};
+      for (const [k, entry] of Object.entries(full.verses)) {
+        const lt = entry.lifeToday;
+        verses[k] = {
+          t: entry.topic?.topicAr ?? "",
+          c: entry.topic?.color ?? "",
+          cc: entry.connections?.length ?? 0,
+          s: entry.prophetic?.hasSabab ? 1 : 0,
+          tc:
+            (lt?.reflectionsAr?.length ?? 0) +
+            (lt?.directivesAr?.length ?? 0) +
+            (lt?.actionsAr?.length ?? 0),
+        };
+      }
+      const derived: SurahInsightsMetaData = { surah: surahId, verses };
+      this.insightsMetaCache.set(surahId, derived);
+      return derived;
+    }
+
+    const mem = this.insightsMetaCache.get(surahId);
+    if (mem) return mem;
+    const pending = this.insightsMetaPromises.get(surahId);
+    if (pending) return pending;
+
+    const p = (async () => {
+      try {
+        const resp = await fetch(
+          `${BASE_URL}assets/study/insights-meta/s${pad3(surahId)}.json`
+        );
+        if (!resp.ok) return null;
+        const doc = (await resp.json()) as SurahInsightsMetaData;
+        this.insightsMetaCache.set(surahId, doc);
+        return doc;
+      } catch {
+        return null;
+      }
+    })().finally(() => {
+      this.insightsMetaPromises.delete(surahId);
+    });
+
+    this.insightsMetaPromises.set(surahId, p);
     return p;
   }
 
@@ -690,12 +802,43 @@ class StudyRepository {
   }
 
   async getSurahIntro(surahId: number): Promise<SurahIntroEntry | null> {
-    const map = await this.loadSurahIntros();
-    return map.get(surahId) ?? null;
+    const bulk = this.introsCache?.get(surahId);
+    if (bulk) return bulk;
+    const single = this.singleIntroCache.get(surahId);
+    if (single) return single;
+
+    const pending = this.singleIntroPromises.get(surahId);
+    if (pending) return pending;
+
+    const p = (async () => {
+      try {
+        const resp = await fetch(
+          `${BASE_URL}assets/study/intros/s${pad3(surahId)}.json`
+        );
+        if (resp.ok) {
+          const entry = (await resp.json()) as SurahIntroEntry;
+          this.singleIntroCache.set(surahId, entry);
+          return entry;
+        }
+      } catch {
+        // fall through to bulk intros
+      }
+      const map = await this.loadSurahIntros();
+      return map.get(surahId) ?? null;
+    })().finally(() => {
+      this.singleIntroPromises.delete(surahId);
+    });
+
+    this.singleIntroPromises.set(surahId, p);
+    return p;
   }
 
   getSurahIntroSync(surahId: number): SurahIntroEntry | null {
-    return this.introsCache?.get(surahId) ?? null;
+    return (
+      this.singleIntroCache.get(surahId) ??
+      this.introsCache?.get(surahId) ??
+      null
+    );
   }
 
   getPreferredTafsirEdition(isArabicUi: boolean): string {

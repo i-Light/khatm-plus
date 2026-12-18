@@ -4,7 +4,11 @@ import type { ThemeColors } from "../data/themes";
 
 export interface MorphingWirdProgressBarProps {
   /** Continuous reading progress within the base Wird (or Surah in free mode), clamped 0..1 */
-  progress: number;
+  progress?: number;
+  /** Optional scroll container ref to track scroll progress directly on the DOM without parent re-renders */
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+  /** Changes whenever the scroll container's content/mode changes so initial ratio re-syncs */
+  scrollTrackKey?: string;
   /** Current active Mushaf page (1..604) */
   currentPage: number;
   /** Ordered list of pages in the active Wird (base + any unlocked extra pages), or single/session pages in free mode */
@@ -32,8 +36,10 @@ export interface MorphingWirdProgressBarProps {
  * 5. Creative Dynamic Morph: briefly morphs from the sleek 7px continuous bar into segmented
  *    page-number pills when crossing into a new Mushaf page (or when tapped), then fuses back.
  */
-export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = ({
-  progress,
+export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = React.memo(({
+  progress = 0.02,
+  scrollContainerRef,
+  scrollTrackKey,
   currentPage,
   pages,
   basePageCount,
@@ -47,6 +53,11 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = (
   const [isMorphedToPills, setIsMorphedToPills] = useState(false);
   const lastPageRef = useRef<number>(currentPage);
   const morphTimerRef = useRef<number | null>(null);
+  const fillElRef = useRef<HTMLDivElement | null>(null);
+  const headElRef = useRef<HTMLDivElement | null>(null);
+  const latestRatioRef = useRef<number>(
+    Math.max(0.02, Math.min(1, Number.isFinite(progress) ? progress : 0.02))
+  );
 
   const triggerTemporaryMorph = (durationMs = 1350) => {
     if (pages.length <= 1) return;
@@ -78,9 +89,82 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = (
 
   // Once extra pages are added (or Wird is marked done), fill stays at max (1.0) and head stays pulsing at max!
   const hasExtraPages = extraCount > 0;
-  const effectiveRatio =
-    isDone || hasExtraPages
-      ? 1
+  const forceFull = isDone || hasExtraPages;
+
+  useEffect(() => {
+    const applyDomRatio = (ratio: number) => {
+      const effective = forceFull
+        ? 1
+        : Math.max(0.02, Math.min(1, Number.isFinite(ratio) ? ratio : 0.02));
+      const pct = `${(effective * 100).toFixed(3)}%`;
+      if (fillElRef.current) fillElRef.current.style.width = pct;
+      if (headElRef.current) headElRef.current.style.insetInlineStart = pct;
+    };
+
+    const el = scrollContainerRef?.current;
+    if (!el) {
+      latestRatioRef.current = Math.max(
+        0.02,
+        Math.min(1, Number.isFinite(progress) ? progress : 0.02)
+      );
+      applyDomRatio(latestRatioRef.current);
+      return;
+    }
+
+    let rafId: number | null = null;
+    const computeRatio = () => {
+      rafId = null;
+      const maxRaw = Math.max(1, el.scrollHeight - el.clientHeight);
+      const footerEl = el.querySelector<HTMLElement>(
+        '[data-testid="wird-end-unlock-footer"]'
+      );
+      let denom = maxRaw;
+      if (footerEl) {
+        denom = Math.max(
+          1,
+          Math.min(maxRaw, footerEl.offsetTop - el.clientHeight * 0.62)
+        );
+      }
+      const raw = el.scrollTop / denom;
+      const clamped = Math.max(
+        0.02,
+        Math.min(1, Number.isFinite(raw) ? raw : 0.02)
+      );
+      latestRatioRef.current = clamped;
+      applyDomRatio(clamped);
+    };
+
+    const scheduleCompute = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(computeRatio);
+      }
+    };
+
+    computeRatio();
+    el.addEventListener("scroll", scheduleCompute, { passive: true });
+    window.addEventListener("resize", scheduleCompute);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(scheduleCompute);
+      ro.observe(el);
+      if (el.firstElementChild) {
+        ro.observe(el.firstElementChild);
+      }
+    }
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      el.removeEventListener("scroll", scheduleCompute);
+      window.removeEventListener("resize", scheduleCompute);
+      ro?.disconnect();
+    };
+  }, [scrollContainerRef, scrollTrackKey, forceFull, progress]);
+
+  const effectiveRatio = forceFull
+    ? 1
+    : scrollContainerRef
+      ? latestRatioRef.current
       : Math.max(0.02, Math.min(1, Number.isFinite(progress) ? progress : 0.02));
 
   const pctNum = effectiveRatio * 100;
@@ -131,10 +215,9 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = (
       style={{
         position: "relative",
         width: "100%",
-        height: isMorphedToPills ? 26 : 16,
+        height: 28,
         display: "flex",
         alignItems: "center",
-        transition: "height 260ms cubic-bezier(0.22, 1, 0.36, 1)",
         cursor: pages.length > 1 ? "pointer" : "default",
         userSelect: "none",
       }}
@@ -143,11 +226,13 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = (
       {pages.length > 1 && (
         <div
           aria-hidden={!isMorphedToPills}
+          className="qt-no-scrollbar"
           style={{
             position: "absolute",
-            inset: isMorphedToPills ? "0px 4px" : "4.5px 8px",
+            inset: isMorphedToPills ? "0px 4px" : "4.5px 12px",
             display: "flex",
             alignItems: "center",
+            overflowX: "auto",
             gap: isMorphedToPills ? 5 : 0,
             opacity: isMorphedToPills ? 1 : 0,
             pointerEvents: isMorphedToPills ? "auto" : "none",
@@ -173,8 +258,8 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = (
                 }}
                 className="tnum"
                 style={{
-                  flex: isCurr ? 1.35 : 1,
-                  minWidth: 0,
+                  flex: isCurr ? "1.35 0 42px" : "1 0 36px",
+                  minWidth: 36,
                   height: "100%",
                   borderRadius: 999,
                   background: isCurr
@@ -245,7 +330,7 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = (
         style={{
           position: "relative",
           width: "100%",
-          paddingInline: 8,
+          paddingInline: 14,
           opacity: isMorphedToPills ? 0 : 1,
           transform: isMorphedToPills ? "scaleY(1.8)" : "scaleY(1)",
           transition:
@@ -273,6 +358,7 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = (
           >
             {/* Filled Progress Region */}
             <div
+              ref={fillElRef}
               data-testid="wird-progress-fill"
               style={{
                 position: "absolute",
@@ -329,6 +415,7 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = (
 
           {/* Unclipped Animated Progress Head Point (Locked to exact pctStr in RTL & LTR, never stops animating at max!) */}
           <div
+            ref={headElRef}
             data-testid="wird-progress-head"
             aria-hidden="true"
             style={{
@@ -346,10 +433,10 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = (
               className="qt-progress-head-halo"
               style={{
                 position: "absolute",
-                top: -10,
-                left: -10,
-                width: 20,
-                height: 20,
+                top: -9,
+                left: -9,
+                width: 18,
+                height: 18,
                 borderRadius: "50%",
                 backgroundColor: `${headColor}55`,
                 border: `1.5px solid ${headColor}`,
@@ -375,4 +462,4 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = (
       </div>
     </div>
   );
-};
+});

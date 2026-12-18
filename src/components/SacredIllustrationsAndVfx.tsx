@@ -230,146 +230,151 @@ export const CelestialMihrabBackdrop: React.FC<{
   isDark: boolean;
 }> = ({ phase, isDark }) => {
   const sky = getSkyPalette(phase, isDark);
-  const gradId = `mihrab_sky_${phase}_${isDark ? "d" : "l"}`;
-  const glowId = `mihrab_glow_${phase}_${isDark ? "d" : "l"}`;
 
   return (
-    <svg
+    <div
       aria-hidden="true"
-      viewBox="0 0 420 175"
-      preserveAspectRatio="xMidYMid slice"
       style={{
         position: "absolute",
         inset: 0,
-        width: "100%",
-        height: "100%",
         pointerEvents: "none",
+        overflow: "hidden",
+        backgroundImage: `radial-gradient(circle at 18% 72%, ${sky.horizonGlow} 0%, transparent 66%), linear-gradient(170deg, ${sky.gradStart} 0%, ${sky.gradMid} 56%, ${sky.gradEnd} 100%)`,
       }}
     >
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="0.15" y2="1">
-          <stop offset="0%" stopColor={sky.gradStart} />
-          <stop offset="56%" stopColor={sky.gradMid} />
-          <stop offset="100%" stopColor={sky.gradEnd} />
-        </linearGradient>
-        <radialGradient id={glowId} cx="22%" cy="68%" r="65%">
-          <stop offset="0%" stopColor={sky.horizonGlow} />
-          <stop offset="100%" stopColor="rgba(0,0,0,0)" />
-        </radialGradient>
-      </defs>
-
-      <rect width="420" height="175" fill={`url(#${gradId})`} />
-      <rect width="420" height="175" fill={`url(#${glowId})`} />
-
-      {/* Subtle Mamluk 8-Fold Girih Rosette Watermark on Left Horizon */}
-      <g
-        transform="translate(74, 88)"
-        stroke={sky.archStroke}
-        strokeWidth="0.9"
-        fill="none"
-        opacity={isDark ? 0.65 : 0.55}
+      <svg
+        viewBox="0 0 420 175"
+        preserveAspectRatio="xMidYMid meet"
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+        }}
       >
-        <circle r="68" strokeDasharray="3 4" />
-        <circle r="48" />
-        <rect x="-34" y="-34" width="68" height="68" />
-        <rect
-          x="-34"
-          y="-34"
-          width="68"
-          height="68"
-          transform="rotate(45)"
+        {/* Subtle Mamluk 8-Fold Girih Rosette Watermark on Left Horizon */}
+        <g
+          transform="translate(74, 88)"
+          stroke={sky.archStroke}
+          strokeWidth="0.9"
+          fill="none"
+          opacity={isDark ? 0.65 : 0.55}
+        >
+          <circle r="68" strokeDasharray="3 4" />
+          <circle r="48" />
+          <rect x="-34" y="-34" width="68" height="68" />
+          <rect
+            x="-34"
+            y="-34"
+            width="68"
+            height="68"
+            transform="rotate(45)"
+          />
+          <circle r="18" />
+        </g>
+
+        {/* Pointed Mosque Mihrab Arch Silhouette */}
+        <path
+          d="M 18 175 L 18 98 Q 18 42 74 22 Q 130 42 130 98 L 130 175"
+          fill="none"
+          stroke={sky.archStroke}
+          strokeWidth="1.25"
+          opacity="0.72"
         />
-        <circle r="18" />
-      </g>
+        <path
+          d="M 28 175 L 28 102 Q 28 52 74 34 Q 120 52 120 102 L 120 175"
+          fill="none"
+          stroke={sky.archStroke}
+          strokeWidth="0.75"
+          strokeDasharray="2.5 3.5"
+          opacity="0.55"
+        />
 
-      {/* Pointed Mosque Mihrab Arch Silhouette */}
-      <path
-        d="M 18 175 L 18 98 Q 18 42 74 22 Q 130 42 130 98 L 130 175"
-        fill="none"
-        stroke={sky.archStroke}
-        strokeWidth="1.25"
-        opacity="0.72"
-      />
-      <path
-        d="M 28 175 L 28 102 Q 28 52 74 34 Q 120 52 120 102 L 120 175"
-        fill="none"
-        stroke={sky.archStroke}
-        strokeWidth="0.75"
-        strokeDasharray="2.5 3.5"
-        opacity="0.55"
-      />
+        {/* Sun / Dawn Horizon Orb */}
+        {sky.showSunOrb && (
+          <g opacity={isDark ? 0.55 : 0.35}>
+            <circle cx="74" cy={sky.sunCy} r="28" fill={sky.horizonGlow} />
+            <circle cx="74" cy={sky.sunCy} r="13" fill={sky.celestialGold} />
+          </g>
+        )}
 
-      {/* Sun / Dawn Horizon Orb */}
-      {sky.showSunOrb && (
-        <g opacity={isDark ? 0.55 : 0.35}>
-          <circle cx="74" cy={sky.sunCy} r="28" fill={sky.horizonGlow} />
-          <circle cx="74" cy={sky.sunCy} r="13" fill={sky.celestialGold} />
-        </g>
-      )}
+        {/* Crescent Moon */}
+        {sky.showCrescent && (
+          <g transform="translate(66, 46)" opacity={isDark ? 0.85 : 0.45}>
+            <path
+              d="M 10 -11 A 13 13 0 1 0 21 9 A 10.5 10.5 0 1 1 10 -11 Z"
+              fill={sky.celestialGold}
+            />
+          </g>
+        )}
 
-      {/* Crescent Moon */}
-      {sky.showCrescent && (
-        <g transform="translate(66, 46)" opacity={isDark ? 0.85 : 0.45}>
-          <path
-            d="M 10 -11 A 13 13 0 1 0 21 9 A 10.5 10.5 0 1 1 10 -11 Z"
-            fill={sky.celestialGold}
-          />
-        </g>
-      )}
+        {/* Twinkling 8-Pointed Stars */}
+        {sky.showStars && (
+          <g fill={sky.celestialGold}>
+            <circle
+              cx="38"
+              cy="34"
+              r="1.4"
+              className="qt-star-twinkle"
+              style={{ animationDelay: "0s" }}
+            />
+            <circle
+              cx="116"
+              cy="28"
+              r="1.6"
+              className="qt-star-twinkle"
+              style={{ animationDelay: "0.9s" }}
+            />
+            <circle
+              cx="162"
+              cy="42"
+              r="1.2"
+              className="qt-star-twinkle"
+              style={{ animationDelay: "1.7s" }}
+            />
+            <circle
+              cx="236"
+              cy="24"
+              r="1.5"
+              className="qt-star-twinkle"
+              style={{ animationDelay: "0.4s" }}
+            />
+            <circle
+              cx="310"
+              cy="36"
+              r="1.2"
+              className="qt-star-twinkle"
+              style={{ animationDelay: "2.1s" }}
+            />
+            <path
+              d="M 145 20 L 146.5 23.5 L 150 25 L 146.5 26.5 L 145 30 L 143.5 26.5 L 140 25 L 143.5 23.5 Z"
+              opacity="0.7"
+              className="qt-star-twinkle"
+              style={{ animationDelay: "1.2s" }}
+            />
+          </g>
+        )}
+      </svg>
 
-      {/* Twinkling 8-Pointed Stars */}
-      {sky.showStars && (
-        <g fill={sky.celestialGold}>
-          <circle
-            cx="38"
-            cy="34"
-            r="1.4"
-            className="qt-star-twinkle"
-            style={{ animationDelay: "0s" }}
-          />
-          <circle
-            cx="116"
-            cy="28"
-            r="1.6"
-            className="qt-star-twinkle"
-            style={{ animationDelay: "0.9s" }}
-          />
-          <circle
-            cx="162"
-            cy="42"
-            r="1.2"
-            className="qt-star-twinkle"
-            style={{ animationDelay: "1.7s" }}
-          />
-          <circle
-            cx="236"
-            cy="24"
-            r="1.5"
-            className="qt-star-twinkle"
-            style={{ animationDelay: "0.4s" }}
-          />
-          <circle
-            cx="310"
-            cy="36"
-            r="1.2"
-            className="qt-star-twinkle"
-            style={{ animationDelay: "2.1s" }}
-          />
-          <path
-            d="M 145 20 L 146.5 23.5 L 150 25 L 146.5 26.5 L 145 30 L 143.5 26.5 L 140 25 L 143.5 23.5 Z"
-            opacity="0.7"
-            className="qt-star-twinkle"
-            style={{ animationDelay: "1.2s" }}
-          />
-        </g>
-      )}
-
-      {/* Distant Mosque Horizon Line at Bottom */}
-      <path
-        d="M 0 175 L 0 162 Q 35 158 56 162 Q 74 146 92 162 Q 150 166 220 164 Q 310 160 420 166 L 420 175 Z"
-        fill={isDark ? "rgba(0,0,0,0.28)" : "rgba(13, 122, 95, 0.06)"}
-      />
-    </svg>
+      {/* Distant Mosque Horizon Skyline Strip anchored cleanly to card bottom */}
+      <svg
+        viewBox="0 0 420 28"
+        preserveAspectRatio="none"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: "100%",
+          height: 28,
+        }}
+      >
+        <path
+          d="M 0 28 L 0 15 Q 35 11 56 15 Q 74 0 92 15 Q 150 19 220 17 Q 310 13 420 19 L 420 28 Z"
+          fill={isDark ? "rgba(0,0,0,0.28)" : "rgba(13, 122, 95, 0.06)"}
+        />
+      </svg>
+    </div>
   );
 };
 
@@ -450,23 +455,30 @@ export const FivePrayerSegmentedRing: React.FC<{
                 ? "rgba(255,255,255,0.15)"
                 : "rgba(15, 28, 23, 0.14)";
 
+          const arcD = buildArcPath(startAngle, endAngle);
           return (
-            <path
-              key={pid}
-              d={buildArcPath(startAngle, endAngle)}
-              fill="none"
-              stroke={stroke}
-              strokeWidth={isDone || isCurrent ? 5.2 : 4}
-              strokeLinecap="round"
-              style={{
-                transition: "stroke 0.3s ease, stroke-width 0.25s ease",
-                filter: isDone
-                  ? `drop-shadow(0 0 4px ${colors.accentEmerald}88)`
-                  : isCurrent
-                    ? `drop-shadow(0 0 4px ${colors.accentGold}88)`
-                    : "none",
-              }}
-            />
+            <g key={pid}>
+              {(isDone || isCurrent) && (
+                <path
+                  d={arcD}
+                  fill="none"
+                  stroke={stroke}
+                  strokeOpacity={0.28}
+                  strokeWidth={8.5}
+                  strokeLinecap="round"
+                />
+              )}
+              <path
+                d={arcD}
+                fill="none"
+                stroke={stroke}
+                strokeWidth={isDone || isCurrent ? 5.2 : 4}
+                strokeLinecap="round"
+                style={{
+                  transition: "stroke 0.3s ease, stroke-width 0.25s ease",
+                }}
+              />
+            </g>
           );
         })}
       </svg>
@@ -799,6 +811,7 @@ export const SurahRelationConstellation: React.FC<{
         borderRadius: 16,
         padding: "10px 10px 12px",
         border: `1px solid ${colors.accentGold}44`,
+        overflow: "hidden",
         background: colors.isDark
           ? "radial-gradient(circle at 50% 44%, rgba(16, 185, 129, 0.11), rgba(10, 15, 20, 0.88) 72%)"
           : "radial-gradient(circle at 50% 44%, rgba(217, 164, 65, 0.12), rgba(255, 255, 255, 0.72) 75%)",

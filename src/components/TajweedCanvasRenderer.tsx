@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { quranRepo } from "../data/quranRepository";
 import type { SurahInfo, VerseData } from "../data/quranRepository";
 import { getNormalTextColor, getTajweedColor } from "../data/themes";
@@ -28,6 +28,13 @@ export interface CenteredSurahLine {
 let measureCanvas: HTMLCanvasElement | null = null;
 let measureCtx: CanvasRenderingContext2D | null = null;
 
+export const MUSHAF_LINE_HEIGHT_RATIO = 2.62;
+export const MUSHAF_BASELINE_RATIO = 0.605;
+
+export function getMushafLineHeightPx(fontSizePx: number): number {
+  return Math.ceil(fontSizePx * MUSHAF_LINE_HEIGHT_RATIO);
+}
+
 // Cache normalized glyph advance widths (width at 100px / 100) keyed by "page:text"
 // so font-size changes never re-run expensive canvas measureText calls!
 const BASE_MEASURE_PX = 100;
@@ -48,19 +55,26 @@ function getTokenWidthPx(
   fontSizePx: number,
   currentFontPageRef: { page: number }
 ): number {
+  const fontLoaded = quranRepo.isFontLoaded(page);
   const key = `${page}:${text}`;
-  let unitW = tokenUnitWidthCache.get(key);
-  if (unitW === undefined) {
-    if (currentFontPageRef.page !== page) {
-      currentFontPageRef.page = page;
-      const family = quranRepo.getFontFamilyForId(page);
-      ctx.font = `${BASE_MEASURE_PX}px "${family}"`;
+  if (fontLoaded) {
+    const cached = tokenUnitWidthCache.get(key);
+    if (cached !== undefined) {
+      return cached * fontSizePx;
     }
-    let tw = 0;
-    for (let i = 0; i < text.length; i++) {
-      tw += ctx.measureText(text[i]).width;
-    }
-    unitW = tw / BASE_MEASURE_PX;
+  }
+  if (currentFontPageRef.page !== page) {
+    currentFontPageRef.page = page;
+    const family = quranRepo.getFontFamilyForId(page);
+    ctx.font = `${BASE_MEASURE_PX}px "${family}"`;
+  }
+  let tw = 0;
+  for (let i = 0; i < text.length; i++) {
+    tw += ctx.measureText(text[i]).width;
+  }
+  const unitW = tw / BASE_MEASURE_PX;
+  // Never cache fallback-font widths before the page's QCF font has finished loading
+  if (fontLoaded && unitW > 0) {
     tokenUnitWidthCache.set(key, unitW);
   }
   return unitW * fontSizePx;
@@ -240,10 +254,10 @@ export function buildCenteredSurahLines(
   if (verses.length === 0) return [];
 
   const textSizePx = fontSizePx;
-  const horizontalMargin = 4;
+  const horizontalMargin = Math.max(12, Math.ceil(textSizePx * 0.4));
   const maxLineWidth = Math.max(120, availableWidthPx - horizontalMargin * 2);
   const wordGap = Math.max(5, textSizePx * 0.16);
-  const lineHeightPx = textSizePx * 1.94;
+  const lineHeightPx = textSizePx * MUSHAF_LINE_HEIGHT_RATIO;
 
   const ctx = getMeasureCtx();
 
@@ -430,7 +444,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
       const canvas = canvasRef.current;
       if (!canvas || widthPx <= 0) return;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(widthPx * dpr);
       canvas.height = Math.round(rowHeight * dpr);
 
@@ -441,11 +455,20 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
       ctx.clearRect(0, 0, widthPx, rowHeight);
 
       const rowW = widthPx;
+      const edgePad = Math.max(8, Math.ceil(fontSizePx * 0.35));
+      const minRightX = Math.min(rowW - 2, line.contentWidth + edgePad);
+      const maxRightX = Math.max(minRightX, rowW - edgePad);
       const lineRightX = Math.max(
-        line.contentWidth + 2,
-        Math.min(Math.max(line.contentWidth + 2, rowW - 2), (rowW + line.contentWidth) * 0.5)
+        minRightX,
+        Math.min(maxRightX, (rowW + line.contentWidth) * 0.5)
       );
-      const baselineY = line.lineHeightPx * 0.67;
+      const baselineY = line.lineHeightPx * MUSHAF_BASELINE_RATIO;
+      const boxTop = Math.max(2, Math.round(baselineY - fontSizePx * 1.32));
+      const boxBottom = Math.min(
+        rowHeight - 2,
+        Math.round(baselineY + fontSizePx * 0.78)
+      );
+      const boxHeight = Math.max(12, boxBottom - boxTop);
 
       // Selected verse highlight
       if (selectedVerseKey) {
@@ -461,7 +484,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
             const lastTok = line.tokens[j];
             const spanLeft = lineRightX - lastTok.offsetFromLineRight - lastTok.widthPx - 6;
 
-            drawRoundedRect(ctx, spanLeft, 3, spanRight - spanLeft, rowHeight - 6, 12);
+            drawRoundedRect(ctx, spanLeft, boxTop, spanRight - spanLeft, boxHeight, 12);
             ctx.fillStyle = "rgba(16, 185, 129, 0.19)";
             ctx.fill();
             ctx.strokeStyle = "rgba(16, 185, 129, 0.75)";
@@ -490,21 +513,21 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
           if (mistakeClass) {
             const isSkip = mistakeClass === "omitted_word" || mistakeClass === "skipped_passage";
             const rgb = isSkip ? "250, 204, 21" : "239, 68, 68";
-            drawRoundedRect(ctx, tLeft - 5, 4, t.widthPx + 10, rowHeight - 8, 9);
+            drawRoundedRect(ctx, tLeft - 5, boxTop + 1, t.widthPx + 10, boxHeight - 2, 9);
             ctx.fillStyle = `rgba(${rgb}, ${fillAlpha})`;
             ctx.fill();
             ctx.strokeStyle = `rgba(${rgb}, ${strokeAlpha})`;
             ctx.lineWidth = 1.6;
             ctx.stroke();
           } else if (activeVoiceWordKey === t.wordKey) {
-            drawRoundedRect(ctx, tLeft - 6, 3, t.widthPx + 12, rowHeight - 6, 10);
+            drawRoundedRect(ctx, tLeft - 6, boxTop, t.widthPx + 12, boxHeight, 10);
             ctx.fillStyle = `rgba(16, 185, 129, ${fillAlpha})`;
             ctx.fill();
             ctx.strokeStyle = `rgba(16, 185, 129, ${strokeAlpha})`;
             ctx.lineWidth = 2;
             ctx.stroke();
           } else if (activeInspectedWordKey === t.wordKey) {
-            drawRoundedRect(ctx, tLeft - 6, 3, t.widthPx + 12, rowHeight - 6, 10);
+            drawRoundedRect(ctx, tLeft - 6, boxTop, t.widthPx + 12, boxHeight, 10);
             ctx.fillStyle = "rgba(217, 164, 65, 0.28)";
             ctx.fill();
             ctx.strokeStyle = "rgba(217, 164, 65, 0.92)";
@@ -521,7 +544,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
             : bookmarkedVerseNums.has(t.verse.verseNumber))
         ) {
           const cx = (tLeft + tRight) * 0.5;
-          const cy = rowHeight * 0.5;
+          const cy = baselineY - fontSizePx * 0.28;
           const r = Math.max(t.widthPx, fontSizePx * 0.85) * 0.56;
           ctx.beginPath();
           ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -580,9 +603,12 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
         };
       const x = clientX - rect.left;
       const rowW = rect.width;
+      const edgePad = Math.max(8, Math.ceil(fontSizePx * 0.35));
+      const minRightX = Math.min(rowW - 2, line.contentWidth + edgePad);
+      const maxRightX = Math.max(minRightX, rowW - edgePad);
       const lineRightX = Math.max(
-        line.contentWidth + 2,
-        Math.min(Math.max(line.contentWidth + 2, rowW - 2), (rowW + line.contentWidth) * 0.5)
+        minRightX,
+        Math.min(maxRightX, (rowW + line.contentWidth) * 0.5)
       );
 
       let ayahEnd: VerseData | null = null;
@@ -694,42 +720,103 @@ export const SurahOrnamentHeaderBanner: React.FC<SurahOrnamentHeaderBannerProps>
   isDarkTheme,
   onTap,
 }) => {
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const maxFrameWidthPx = Math.min(490, availableWidthPx * 0.96);
-  const targetWidthPx = Math.min(maxFrameWidthPx, Math.max(200, availableWidthPx - 8));
-  const targetTextSize = targetWidthPx / (8256 / 2500);
+  const [measuredHostW, setMeasuredHostW] = useState<number>(0);
+  const [fontReady, setFontReady] = useState<boolean>(
+    () => quranRepo.readerAssetsLoaded && quranRepo.isFontLoaded(606)
+  );
+
+  useEffect(() => {
+    if (fontReady) return;
+    let cancelled = false;
+    void Promise.all([
+      quranRepo.ensureReaderAssetsLoaded(),
+      quranRepo.ensureFontLoaded(606),
+    ]).then(() => {
+      if (!cancelled) setFontReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fontReady]);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const sync = () => {
+      const w = Math.floor(host.clientWidth);
+      if (w > 0) {
+        setMeasuredHostW((prev) => (Math.abs(prev - w) >= 1 ? w : prev));
+      }
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, []);
+
+  const renderW = Math.max(
+    180,
+    measuredHostW > 0 ? measuredHostW : availableWidthPx
+  );
+  const maxFrameWidthPx = Math.min(490, Math.max(172, renderW - 8));
+  const targetTextSize = maxFrameWidthPx / (8256 / 2500);
   const frameHeightPx = targetTextSize * (1026 / 2500);
-  const topPadPx = 16;
-  const bottomPadPx = 16;
+  const topPadPx = 14;
+  const bottomPadPx = 14;
   const totalHeight = Math.ceil(frameHeightPx + topPadPx + bottomPadPx);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || availableWidthPx <= 0 || !surah.headerChar) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    canvas.width = Math.round(availableWidthPx * dpr);
+    if (!canvas || renderW <= 0 || !surah.headerChar || !fontReady) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(renderW * dpr);
     canvas.height = Math.round(totalHeight * dpr);
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, availableWidthPx, totalHeight);
+    ctx.clearRect(0, 0, renderW, totalHeight);
 
     const family = quranRepo.getFontFamilyForId(606);
-    ctx.font = `${targetTextSize}px "${family}"`;
-    const actualW = ctx.measureText(surah.headerChar).width;
-    const rightX = (availableWidthPx + actualW) * 0.5;
-    const baselineY = topPadPx + frameHeightPx * 0.5;
+    let drawTextSize = targetTextSize;
+    ctx.font = `${drawTextSize}px "${family}"`;
+    let m = ctx.measureText(surah.headerChar);
+    if (m.width > maxFrameWidthPx && m.width > 0) {
+      drawTextSize = drawTextSize * (maxFrameWidthPx / m.width);
+      ctx.font = `${drawTextSize}px "${family}"`;
+      m = ctx.measureText(surah.headerChar);
+    }
 
-    drawColoredGlyphString(ctx, surah.headerChar, rightX, baselineY, 606, targetTextSize, isDarkTheme, true);
-  }, [surah.headerChar, availableWidthPx, totalHeight, targetTextSize, frameHeightPx, isDarkTheme]);
+    const actualW = m.width;
+    const rightX = (renderW + actualW) * 0.5;
+    const hasBox =
+      typeof m.actualBoundingBoxAscent === "number" &&
+      typeof m.actualBoundingBoxDescent === "number" &&
+      m.actualBoundingBoxAscent + m.actualBoundingBoxDescent > 2;
+    const baselineY = hasBox
+      ? (totalHeight + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent)) * 0.5
+      : topPadPx + frameHeightPx * 0.5;
+
+    drawColoredGlyphString(ctx, surah.headerChar, rightX, baselineY, 606, drawTextSize, isDarkTheme, true);
+  }, [surah.headerChar, renderW, maxFrameWidthPx, totalHeight, targetTextSize, frameHeightPx, isDarkTheme, fontReady]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      onClick={onTap}
-      style={{ width: "100%", height: `${totalHeight}px`, display: "block", cursor: "pointer" }}
-    />
+    <div ref={hostRef} style={{ width: "100%" }}>
+      <canvas
+        ref={canvasRef}
+        onClick={onTap}
+        style={{
+          width: `${renderW}px`,
+          height: `${totalHeight}px`,
+          display: "block",
+          margin: "0 auto",
+          cursor: "pointer",
+        }}
+      />
+    </div>
   );
 };
 
@@ -746,50 +833,109 @@ export const BismillahOrnamentBanner: React.FC<BismillahOrnamentBannerProps> = (
   isDarkTheme,
   onTap,
 }) => {
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [measuredHostW, setMeasuredHostW] = useState<number>(0);
+  const [fontReady, setFontReady] = useState<boolean>(
+    () => quranRepo.readerAssetsLoaded && quranRepo.isFontLoaded(605)
+  );
+
+  useEffect(() => {
+    if (fontReady) return;
+    let cancelled = false;
+    void Promise.all([
+      quranRepo.ensureReaderAssetsLoaded(),
+      quranRepo.ensureFontLoaded(605),
+    ]).then(() => {
+      if (!cancelled) setFontReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fontReady]);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const sync = () => {
+      const w = Math.floor(host.clientWidth);
+      if (w > 0) {
+        setMeasuredHostW((prev) => (Math.abs(prev - w) >= 1 ? w : prev));
+      }
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, []);
+
+  const renderW = Math.max(
+    180,
+    measuredHostW > 0 ? measuredHostW : availableWidthPx
+  );
   const maxBismillahWidth = Math.min(
-    Math.min(440, availableWidthPx * 0.88),
-    Math.max(180, availableWidthPx - 12)
+    440,
+    renderW * 0.88,
+    Math.max(160, renderW - 12)
   );
   const effectiveTextSize = maxBismillahWidth / 11.2056;
   const actualAscentPx = effectiveTextSize * (3174 / 2500);
-  const actualDescentPx = effectiveTextSize * (483 / 2500);
+  const actualDescentPx = effectiveTextSize * (1600 / 2500);
   const actualGlyphHeightPx = actualAscentPx + actualDescentPx;
-  const topPadPx = 18;
-  const bottomPadPx = 18;
+  const topPadPx = 16;
+  const bottomPadPx = 16;
   const totalHeight = Math.ceil(actualGlyphHeightPx + topPadPx + bottomPadPx);
   const bismillahText = quranRepo.getBismillahText(surahId);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || availableWidthPx <= 0) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    canvas.width = Math.round(availableWidthPx * dpr);
+    if (!canvas || renderW <= 0 || !fontReady) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(renderW * dpr);
     canvas.height = Math.round(totalHeight * dpr);
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, availableWidthPx, totalHeight);
+    ctx.clearRect(0, 0, renderW, totalHeight);
 
     const family = quranRepo.getFontFamilyForId(605);
-    ctx.font = `${effectiveTextSize}px "${family}"`;
+    let drawTextSize = effectiveTextSize;
+    ctx.font = `${drawTextSize}px "${family}"`;
     let finalW = 0;
     for (let i = 0; i < bismillahText.length; i++) {
       finalW += ctx.measureText(bismillahText[i]).width;
     }
-    const rightX = (availableWidthPx + finalW) * 0.5;
-    const baselineY = topPadPx + actualAscentPx;
+    if (finalW > maxBismillahWidth && finalW > 0) {
+      drawTextSize = drawTextSize * (maxBismillahWidth / finalW);
+      ctx.font = `${drawTextSize}px "${family}"`;
+      finalW = 0;
+      for (let i = 0; i < bismillahText.length; i++) {
+        finalW += ctx.measureText(bismillahText[i]).width;
+      }
+    }
 
-    drawColoredGlyphString(ctx, bismillahText, rightX, baselineY, 605, effectiveTextSize, isDarkTheme, true);
-  }, [bismillahText, availableWidthPx, totalHeight, effectiveTextSize, actualAscentPx, isDarkTheme]);
+    const rightX = (renderW + finalW) * 0.5;
+    const baselineY = topPadPx + drawTextSize * (3174 / 2500);
+
+    drawColoredGlyphString(ctx, bismillahText, rightX, baselineY, 605, drawTextSize, isDarkTheme, true);
+  }, [bismillahText, renderW, maxBismillahWidth, totalHeight, effectiveTextSize, isDarkTheme, fontReady]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      onClick={onTap}
-      style={{ width: "100%", height: `${totalHeight}px`, display: "block", cursor: "pointer" }}
-    />
+    <div ref={hostRef} style={{ width: "100%" }}>
+      <canvas
+        ref={canvasRef}
+        onClick={onTap}
+        style={{
+          width: `${renderW}px`,
+          height: `${totalHeight}px`,
+          display: "block",
+          margin: "0 auto",
+          cursor: "pointer",
+        }}
+      />
+    </div>
   );
 };
 
@@ -815,60 +961,11 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
     fontLoaded,
     fallbackColor,
   }) => {
-    const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const ready = Boolean(
-      glyphText && (fontLoaded ?? quranRepo.isFontLoaded(page))
+      glyphText &&
+        quranRepo.isFontLoaded(page) &&
+        (fontLoaded ?? true)
     );
-
-    const padX = 3;
-    const measuredWidth =
-      ready && glyphText
-        ? Math.max(
-            10,
-            Math.ceil(
-              getTokenWidthPx(getMeasureCtx(), page, glyphText, fontSizePx, {
-                page: -1,
-              })
-            )
-          )
-        : 0;
-    const totalW = measuredWidth + padX * 2;
-    const totalH = Math.ceil(fontSizePx * 1.84);
-    const baselineY = totalH * 0.67;
-
-    useEffect(() => {
-      if (!ready || !glyphText) return;
-      const canvas = canvasRef.current;
-      if (!canvas || totalW <= 0 || totalH <= 0) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
-      canvas.width = Math.round(totalW * dpr);
-      canvas.height = Math.round(totalH * dpr);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, totalW, totalH);
-      drawColoredGlyphString(
-        ctx,
-        glyphText,
-        totalW - padX,
-        baselineY,
-        page,
-        fontSizePx,
-        isDarkTheme,
-        isTajweedEnabled
-      );
-    }, [
-      ready,
-      glyphText,
-      page,
-      fontSizePx,
-      totalW,
-      totalH,
-      baselineY,
-      isDarkTheme,
-      isTajweedEnabled,
-    ]);
 
     if (!ready || !glyphText) {
       return (
@@ -877,7 +974,7 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
             fontFamily:
               '"QuranUthmani", "Amiri Quran", "Traditional Arabic", serif',
             fontSize: fontSizePx,
-            lineHeight: 1.65,
+            lineHeight: 1.9,
             color: fallbackColor ?? getNormalTextColor(isDarkTheme),
           }}
         >
@@ -886,17 +983,115 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
       );
     }
 
+    const family = quranRepo.getFontFamilyForId(page);
+    const normalColor = getNormalTextColor(isDarkTheme);
+    const bleedY = Math.round(fontSizePx * 0.24);
+
+    if (!isTajweedEnabled) {
+      return (
+        <span
+          aria-label={fallbackUthmani}
+          dir="rtl"
+          style={{
+            display: "inline-flex",
+            alignItems: "baseline",
+            fontFamily: `"${family}"`,
+            fontSize: `${fontSizePx}px`,
+            lineHeight: MUSHAF_LINE_HEIGHT_RATIO,
+            marginTop: `-${bleedY}px`,
+            marginBottom: `-${bleedY}px`,
+            color: normalColor,
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+            userSelect: "none",
+          }}
+        >
+          {glyphText}
+        </span>
+      );
+    }
+
+    const nodes: React.ReactNode[] = [];
+    for (let i = 0; i < glyphText.length; i++) {
+      const ch = glyphText[i];
+      const cp = ch.charCodeAt(0);
+      const layers = quranRepo.getColrLayers(page, cp);
+      if (!layers || layers.length === 0) {
+        nodes.push(
+          <span key={i} style={{ color: normalColor }}>
+            {ch}
+          </span>
+        );
+      } else if (layers.length === 1) {
+        const packed = layers[0];
+        const layerCp = (packed >>> 8) & 0xffff;
+        const colorId = packed & 0xff;
+        nodes.push(
+          <span key={i} style={{ color: getTajweedColor(colorId, isDarkTheme) }}>
+            {String.fromCharCode(layerCp)}
+          </span>
+        );
+      } else {
+        const basePacked = layers[0];
+        const baseLayerCp = (basePacked >>> 8) & 0xffff;
+        const baseColorId = basePacked & 0xff;
+        const overlays: React.ReactNode[] = [];
+        for (let l = 1; l < layers.length; l++) {
+          const packed = layers[l];
+          const layerCp = (packed >>> 8) & 0xffff;
+          const colorId = packed & 0xff;
+          overlays.push(
+            <span
+              key={l}
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                color: getTajweedColor(colorId, isDarkTheme),
+                pointerEvents: "none",
+              }}
+            >
+              {String.fromCharCode(layerCp)}
+            </span>
+          );
+        }
+        nodes.push(
+          <span
+            key={i}
+            dir="ltr"
+            style={{
+              position: "relative",
+              display: "inline-block",
+              color: getTajweedColor(baseColorId, isDarkTheme),
+            }}
+          >
+            {String.fromCharCode(baseLayerCp)}
+            {overlays}
+          </span>
+        );
+      }
+    }
+
     return (
-      <canvas
-        ref={canvasRef}
+      <span
         aria-label={fallbackUthmani}
+        dir="rtl"
         style={{
-          width: `${totalW}px`,
-          height: `${totalH}px`,
-          display: "block",
+          display: "inline-flex",
+          alignItems: "baseline",
+          fontFamily: `"${family}"`,
+          fontSize: `${fontSizePx}px`,
+          lineHeight: MUSHAF_LINE_HEIGHT_RATIO,
+          marginTop: `-${bleedY}px`,
+          marginBottom: `-${bleedY}px`,
+          whiteSpace: "nowrap",
           pointerEvents: "none",
+          userSelect: "none",
         }}
-      />
+      >
+        {nodes}
+      </span>
     );
   }
 );

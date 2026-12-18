@@ -20,6 +20,7 @@ export interface NiyyahSessionPillProps {
   strings: AppStrings;
   colors: ThemeColors;
   onOpen: () => void;
+  embedded?: boolean;
 }
 
 export const NiyyahSessionPill: React.FC<NiyyahSessionPillProps> = ({
@@ -30,6 +31,7 @@ export const NiyyahSessionPill: React.FC<NiyyahSessionPillProps> = ({
   strings,
   colors,
   onOpen,
+  embedded = false,
 }) => {
   const isAr = strings.isArabic;
   const { matchedRewards } = useMemo(
@@ -50,9 +52,9 @@ export const NiyyahSessionPill: React.FC<NiyyahSessionPillProps> = ({
       style={{
         display: "flex",
         justifyContent: "center",
-        margin: "6px auto 10px",
-        maxWidth: 620,
-        padding: "0 10px",
+        margin: embedded ? 0 : "6px auto 10px",
+        maxWidth: embedded ? "100%" : 620,
+        padding: embedded ? 0 : "0 10px",
       }}
     >
       <button

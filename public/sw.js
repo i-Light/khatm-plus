@@ -54,13 +54,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Immutable heavy binary assets (604 Mushaf fonts, ONNX model, ORT WASM, colr_layers.bin): Cache-first
+  // Immutable heavy binary assets & versioned study data chunks: Cache-first
   const isImmutableBinary =
     url.pathname.includes("/assets/fonts/") ||
     url.pathname.includes("/model/") ||
     url.pathname.includes("/ort/") ||
     url.pathname.includes("/assets/data/") ||
-    url.pathname.includes("/assets/tilawa/");
+    url.pathname.includes("/assets/tilawa/") ||
+    url.pathname.includes("/assets/study/");
 
   if (isImmutableBinary) {
     event.respondWith(

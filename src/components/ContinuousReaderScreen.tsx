@@ -17,6 +17,7 @@ import {
   buildCenteredSurahLines,
   type CenteredLineToken,
   type CenteredSurahLine,
+  getMushafLineHeightPx,
   SurahOrnamentHeaderBanner,
   TajweedCenteredLineRow,
 } from "./TajweedCanvasRenderer";
@@ -117,6 +118,7 @@ interface PageDividerStreamItem {
 type VirtualStreamItem = LineStreamItem | PageDividerStreamItem;
 
 const PAGE_DIVIDER_QUIET_H = 54;
+const EMPTY_WIRD_PAGES: number[] = [];
 
 interface WirdSurahRun {
   surahId: number;
@@ -132,8 +134,326 @@ interface WirdPageBlock {
   hizb: number;
   stepIndex: number; // 1-based index in effective wird pages
   isExtraPage: boolean;
+  fontLoaded: boolean;
   runs: WirdSurahRun[];
 }
+
+interface WirdPageBlockViewProps {
+  block: WirdPageBlock;
+  blockIdx: number;
+  totalWirdPages: number;
+  wirdLabel: string;
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  containerWidth: number;
+  fontSizeSp: number;
+  lineHeightPx: number;
+  selectedVerseKey: string | null;
+  bookmarkedSet: Set<number>;
+  bookmarkedKeySet: Set<string>;
+  isTajweedEnabled: boolean;
+  activeVoiceKey: string | null;
+  activeInspectedWordKey: string | null;
+  mistakeWordMap: Record<string, string>;
+  voiceHighlightOpacity: number;
+  strings: AppStrings;
+  colors: ThemeColors;
+  onSingleTap: () => void;
+  onWordTap: (token: CenteredLineToken) => void;
+  onAyahNumberTap: (verse: VerseData) => void;
+  onLongPressVerse: (verse: VerseData) => void;
+  onJumpToAyah: (surahId: number, ayah: number) => void;
+  onJumpWithReturn: (
+    targetSurahId: number,
+    targetAyah: number,
+    fromSurahId: number,
+    fromAyah: number
+  ) => void;
+}
+
+const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
+  ({
+    block,
+    blockIdx,
+    totalWirdPages,
+    wirdLabel,
+    scrollContainerRef,
+    containerWidth,
+    fontSizeSp,
+    lineHeightPx,
+    selectedVerseKey,
+    bookmarkedSet,
+    bookmarkedKeySet,
+    isTajweedEnabled,
+    activeVoiceKey,
+    activeInspectedWordKey,
+    mistakeWordMap,
+    voiceHighlightOpacity,
+    strings,
+    colors,
+    onSingleTap,
+    onWordTap,
+    onAyahNumberTap,
+    onLongPressVerse,
+    onJumpToAyah,
+    onJumpWithReturn,
+  }) => {
+    const isAr = strings.isArabic;
+    const isLastWirdPage = blockIdx === totalWirdPages - 1;
+    const wrapperRef = useRef<HTMLDivElement | null>(null);
+    const [isNearViewport, setIsNearViewport] = useState<boolean>(
+      () => typeof IntersectionObserver === "undefined" || blockIdx < 2
+    );
+
+    useEffect(() => {
+      if (typeof IntersectionObserver === "undefined") return;
+      const el = wrapperRef.current;
+      if (!el) return;
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (entry) {
+            setIsNearViewport(entry.isIntersecting);
+          }
+        },
+        {
+          root: scrollContainerRef.current,
+          rootMargin: "900px 0px",
+        }
+      );
+      observer.observe(el);
+      return () => observer.disconnect();
+    }, [scrollContainerRef, block.page]);
+
+    return (
+      <div
+        ref={wrapperRef}
+        data-wird-page={block.page}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        {!block.fontLoaded ? (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              minHeight: 280,
+              padding: "48px 0",
+            }}
+          >
+            <div className="qt-spinner" />
+          </div>
+        ) : (
+          block.runs.map((run, runIdx) => {
+            const showMidSurahLead =
+              blockIdx === 0 && runIdx === 0 && !run.startsAtVerse1;
+            return (
+              <div
+                key={`run_${block.page}_s${run.surahId}_${runIdx}`}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                }}
+              >
+                {run.startsAtVerse1 && (
+                  <div
+                    style={{
+                      marginTop: blockIdx === 0 && runIdx === 0 ? 4 : 16,
+                    }}
+                  >
+                    <SurahOrnamentHeaderBanner
+                      surah={run.surah}
+                      availableWidthPx={containerWidth}
+                      isDarkTheme={colors.isDark}
+                      onTap={onSingleTap}
+                    />
+                    <SurahIntroCard
+                      surahId={run.surahId}
+                      strings={strings}
+                      colors={colors}
+                      compactMode={true}
+                      onJumpToAyah={(ay) => onJumpToAyah(run.surahId, ay)}
+                      onNavigateToSurah={(targetSid) =>
+                        onJumpWithReturn(targetSid, 1, run.surahId, 1)
+                      }
+                      onJumpToVerse={(targetSid, targetAy) =>
+                        onJumpWithReturn(targetSid, targetAy, run.surahId, 1)
+                      }
+                    />
+                    {run.surahId !== 1 && run.surahId !== 9 ? (
+                      <div
+                        style={{
+                          paddingTop: 8,
+                          paddingBottom: 14,
+                        }}
+                      >
+                        <BismillahOrnamentBanner
+                          surahId={run.surahId}
+                          availableWidthPx={containerWidth}
+                          isDarkTheme={colors.isDark}
+                          onTap={onSingleTap}
+                        />
+                      </div>
+                    ) : (
+                      <div style={{ height: 10 }} />
+                    )}
+                  </div>
+                )}
+
+                {showMidSurahLead && (
+                  <div style={{ marginBottom: 6 }}>
+                    <SurahIntroCard
+                      surahId={run.surahId}
+                      strings={strings}
+                      colors={colors}
+                      compactMode={true}
+                      onJumpToAyah={(ay) => onJumpToAyah(run.surahId, ay)}
+                      onNavigateToSurah={(targetSid) =>
+                        onJumpWithReturn(
+                          targetSid,
+                          1,
+                          run.surahId,
+                          run.verses[0]?.verseNumber ?? 1
+                        )
+                      }
+                      onJumpToVerse={(targetSid, targetAy) =>
+                        onJumpWithReturn(
+                          targetSid,
+                          targetAy,
+                          run.surahId,
+                          run.verses[0]?.verseNumber ?? 1
+                        )
+                      }
+                    />
+                  </div>
+                )}
+
+                {!isNearViewport ? (
+                  <div
+                    data-surah-id={run.surahId}
+                    data-first-ayah={run.verses[0]?.verseNumber ?? 1}
+                    style={{
+                      width: "100%",
+                      height: run.lines.length * lineHeightPx,
+                    }}
+                  />
+                ) : (
+                  run.lines.map((ln) => {
+                    const verseTagList = `|${Array.from(
+                      new Set(
+                        ln.tokens.map(
+                          (t) => `${t.verse.surahId}:${t.verse.verseNumber}`
+                        )
+                      )
+                    ).join("|")}|`;
+                    return (
+                      <div
+                        key={`wline_${block.page}_s${run.surahId}_${ln.lineIndex}`}
+                        data-surah-id={run.surahId}
+                        data-first-ayah={ln.firstVerseNumber}
+                        data-line-verses={verseTagList}
+                        style={{
+                          width: "100%",
+                          height: lineHeightPx,
+                        }}
+                      >
+                        <TajweedCenteredLineRow
+                          line={ln}
+                          widthPx={containerWidth}
+                          fontSizePx={fontSizeSp}
+                          selectedVerseKey={selectedVerseKey}
+                          bookmarkedVerseNums={bookmarkedSet}
+                          bookmarkedVerseKeys={bookmarkedKeySet}
+                          isDarkTheme={colors.isDark}
+                          isTajweedEnabled={isTajweedEnabled}
+                          activeVoiceWordKey={activeVoiceKey}
+                          activeInspectedWordKey={activeInspectedWordKey}
+                          mistakeWordKeys={mistakeWordMap}
+                          voiceHighlightOpacity={voiceHighlightOpacity}
+                          onSingleTapEmptyOrWord={onSingleTap}
+                          onWordTap={onWordTap}
+                          onAyahNumberTap={onAyahNumberTap}
+                          onLongPressVerse={onLongPressVerse}
+                        />
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            );
+          })
+        )}
+
+        {/* Intermediate Wird Page Separator: Quiet 1-Line Marker (ZERO Buttons / ZERO Prompts!) */}
+        {!isLastWirdPage && (
+          <div
+            dir={isAr ? "rtl" : "ltr"}
+            style={{
+              margin: "12px auto",
+              width: "100%",
+              maxWidth: 560,
+              borderRadius: 999,
+              backgroundColor: colors.cardSurface,
+              border: `1px solid ${
+                block.isExtraPage ? `${colors.accentGold}66` : colors.cardBorder
+              }`,
+              padding: "7px 14px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              fontSize: 11.6,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                color: colors.textPrimary,
+                fontWeight: 750,
+              }}
+            >
+              <span
+                style={{
+                  color: colors.accentGold,
+                  display: "inline-flex",
+                }}
+              >
+                <RubElHizbIcon size={14} />
+              </span>
+              <span className="tnum">
+                {isAr
+                  ? `صفحة ${strings.formatNumber(block.page)} من 604`
+                  : `Page ${block.page} of 604`}
+              </span>
+            </div>
+
+            <span
+              className="tnum"
+              style={{
+                color: block.isExtraPage
+                  ? colors.accentGold
+                  : colors.accentEmerald,
+                fontWeight: 800,
+              }}
+            >
+              {block.isExtraPage
+                ? isAr
+                  ? `صفحة إضافية • ص ${strings.formatNumber(block.page)}`
+                  : `Extra Page • p. ${block.page}`
+                : isAr
+                  ? `${strings.formatNumber(block.stepIndex)} / ${strings.formatNumber(totalWirdPages)} من ${wirdLabel}`
+                  : `${block.stepIndex} / ${totalWirdPages} of ${wirdLabel}`}
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  }
+);
 
 function findFirstStreamItemIndex(
   items: VirtualStreamItem[],
@@ -223,7 +543,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const isWirdStream = Boolean(
     activeWirdSlot && activeWirdSlot.pages.length > 0
   );
-  const wirdPages = activeWirdSlot?.pages ?? [];
+  const wirdPages = activeWirdSlot?.pages ?? EMPTY_WIRD_PAGES;
+  const wirdPagesKey = wirdPages.join(",");
   const nextPeekPage =
     wirdPages.length > 0
       ? wrapMushafPage(wirdPages[wirdPages.length - 1] + 1)
@@ -233,7 +554,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const verses = useMemo(() => quranRepo.getVersesForSurah(surahId), [surahId]);
   const wirdVerses = useMemo(
     () => (isWirdStream ? quranRepo.getVersesForPages(wirdPages) : []),
-    [isWirdStream, wirdPages]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isWirdStream, wirdPagesKey]
   );
   const activeStreamVerses = isWirdStream ? wirdVerses : verses;
   const hasBismillah = surahId !== 1 && surahId !== 9;
@@ -289,6 +611,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   });
   const [isLoadingMoreChunk, setIsLoadingMoreChunk] = useState(false);
   const [wirdFontTick, setWirdFontTick] = useState(0);
+  const [readerAssetsReady, setReaderAssetsReady] = useState<boolean>(
+    () => quranRepo.readerAssetsLoaded
+  );
   const pendingJumpVerseRef = useRef<number | null>(null);
 
   const [containerWidth, setContainerWidth] = useState<number>(
@@ -431,21 +756,28 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     isFreeSurahLockedRef.current = false;
   }, [surahId]);
 
-  // Preload all fonts for Wird pages + nextPeekPage at once when in Wird Stream Mode
+  // Preload all fonts for Wird pages + next 2 peek pages at once when in Wird Stream Mode
   useEffect(() => {
     if (!isWirdStream || wirdPages.length === 0) return;
     let cancelled = false;
-    quranRepo
-      .ensureFontsForPages([...wirdPages, nextPeekPage])
-      .then(() => {
-        if (!cancelled) {
-          setWirdFontTick((t) => t + 1);
-        }
-      });
+    Promise.all([
+      quranRepo.ensureReaderAssetsLoaded(),
+      quranRepo.ensureFontsForPages([
+        ...wirdPages,
+        nextPeekPage,
+        wrapMushafPage(nextPeekPage + 1),
+      ]),
+    ]).then(() => {
+      if (!cancelled) {
+        setReaderAssetsReady(true);
+        setWirdFontTick((t) => t + 1);
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, [isWirdStream, wirdPages, nextPeekPage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWirdStream, wirdPagesKey, nextPeekPage]);
 
   // Load page fonts for progressive chunks in Free Surah Mode
   useEffect(() => {
@@ -461,8 +793,12 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       setIsLoadingMoreChunk(true);
     }
 
-    quranRepo.ensureFontsForVerses(slice).then(() => {
+    Promise.all([
+      quranRepo.ensureReaderAssetsLoaded(),
+      quranRepo.ensureFontsForVerses(slice),
+    ]).then(() => {
       if (!cancelled) {
+        setReaderAssetsReady(true);
         setReadyState({ surahId, chunks: requestedChunks });
         setIsLoadingMoreChunk(false);
       }
@@ -496,7 +832,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       if (contentWrapperRef.current) {
         setContainerWidth(Math.max(240, contentWrapperRef.current.clientWidth));
       } else {
-        setContainerWidth(Math.max(240, window.innerWidth - 24));
+        setContainerWidth(
+          Math.min(626, Math.max(240, window.innerWidth - 24))
+        );
       }
       if (mushafHeaderRef.current) {
         setMeasuredHeaderHeight(mushafHeaderRef.current.offsetHeight);
@@ -514,57 +852,90 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     };
   }, [readerMode, surahId, isWirdStream]);
 
+  const baseWirdCount = activeWirdSlot?.basePageCount ?? wirdPages.length;
+  const wirdBaseFontsReady = useMemo(() => {
+    void wirdFontTick;
+    if (!isWirdStream || !readerAssetsReady || wirdPages.length === 0) return false;
+    const baseSlice = wirdPages.slice(0, Math.max(1, baseWirdCount));
+    return baseSlice.every((pg) => quranRepo.isFontLoaded(pg));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWirdStream, readerAssetsReady, wirdPagesKey, baseWirdCount, wirdFontTick]);
+
   const wirdFontsReady = useMemo(() => {
     void wirdFontTick;
-    if (!isWirdStream || wirdPages.length === 0) return false;
+    if (!isWirdStream || !readerAssetsReady || wirdPages.length === 0) return false;
     return wirdPages.every((pg) => quranRepo.isFontLoaded(pg));
-  }, [isWirdStream, wirdPages, wirdFontTick]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWirdStream, readerAssetsReady, wirdPagesKey, wirdFontTick]);
+
+  const wirdPageRunsCacheRef = useRef<Map<string, WirdSurahRun[]>>(new Map());
 
   // Build continuous Multi-Surah Wird Page Blocks for Mushaf Mode
+  // Cache per-page runs so unlocking an extra page never recomputes prior pages!
   const wirdPageBlocks: WirdPageBlock[] = useMemo(() => {
-    if (!isWirdStream || !wirdFontsReady || containerWidth <= 0) return [];
+    void wirdFontTick;
+    if (!isWirdStream || !wirdBaseFontsReady || containerWidth <= 0) return [];
     const baseCount = activeWirdSlot?.basePageCount ?? wirdPages.length;
+    const cache = wirdPageRunsCacheRef.current;
+
     return wirdPages.map((pg, idx) => {
-      const pgVerses = quranRepo.getVersesForPage(pg);
-      const runs: WirdSurahRun[] = [];
-      let runStart = 0;
-      while (runStart < pgVerses.length) {
-        const sid = pgVerses[runStart].surahId;
-        let runEnd = runStart + 1;
-        while (runEnd < pgVerses.length && pgVerses[runEnd].surahId === sid) {
-          runEnd++;
+      const pgFontLoaded = quranRepo.isFontLoaded(pg);
+      let runs: WirdSurahRun[] = [];
+      if (pgFontLoaded) {
+        const cacheKey = `${pg}:${fontSizeSp}:${containerWidth}`;
+        const cachedRuns = cache.get(cacheKey);
+        if (cachedRuns) {
+          runs = cachedRuns;
+        } else {
+          const pgVerses = quranRepo.getVersesForPage(pg);
+          let runStart = 0;
+          while (runStart < pgVerses.length) {
+            const sid = pgVerses[runStart].surahId;
+            let runEnd = runStart + 1;
+            while (runEnd < pgVerses.length && pgVerses[runEnd].surahId === sid) {
+              runEnd++;
+            }
+            const slice = pgVerses.slice(runStart, runEnd);
+            runs.push({
+              surahId: sid,
+              surah: quranRepo.getSurah(sid),
+              verses: slice,
+              startsAtVerse1: slice[0]?.verseNumber === 1,
+              lines: buildCenteredSurahLines(slice, fontSizeSp, containerWidth),
+            });
+            runStart = runEnd;
+          }
+          if (cache.size >= 64) {
+            const oldest = cache.keys().next().value;
+            if (oldest !== undefined) cache.delete(oldest);
+          }
+          cache.set(cacheKey, runs);
         }
-        const slice = pgVerses.slice(runStart, runEnd);
-        runs.push({
-          surahId: sid,
-          surah: quranRepo.getSurah(sid),
-          verses: slice,
-          startsAtVerse1: slice[0]?.verseNumber === 1,
-          lines: buildCenteredSurahLines(slice, fontSizeSp, containerWidth),
-        });
-        runStart = runEnd;
       }
-      const firstV = pgVerses[0];
+      const firstV = quranRepo.getVersesForPage(pg)[0];
       return {
         page: pg,
         juz: firstV?.juz ?? 1,
         hizb: firstV?.hizb ?? 1,
         stepIndex: idx + 1,
         isExtraPage: idx >= baseCount,
+        fontLoaded: pgFontLoaded,
         runs,
       };
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isWirdStream,
-    wirdFontsReady,
-    wirdPages,
+    wirdBaseFontsReady,
+    wirdFontTick,
+    wirdPagesKey,
     activeWirdSlot?.basePageCount,
     fontSizeSp,
     containerWidth,
   ]);
 
   const readyChunks = readyState.surahId === surahId ? readyState.chunks : 0;
-  const fontsReady = isWirdStream ? wirdFontsReady : readyChunks > 0;
+  const fontsReady = isWirdStream ? wirdFontsReady : (readerAssetsReady && readyChunks > 0);
 
   const loadedVerses = useMemo(() => {
     if (isWirdStream || !fontsReady) return [];
@@ -585,7 +956,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     return buildCenteredSurahLines(loadedVerses, fontSizeSp, containerWidth);
   }, [isWirdStream, fontsReady, loadedVerses, fontSizeSp, containerWidth]);
 
-  const lineHeightPx = Math.ceil(fontSizeSp * 1.94);
+  const lineHeightPx = getMushafLineHeightPx(fontSizeSp);
 
   // Free Surah Mode virtualized stream with quiet non-interrupting page markers
   const streamData = useMemo(() => {
@@ -1043,73 +1414,118 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     onFontSizeChange,
   ]);
 
+  const scrollRafRef = useRef<number | null>(null);
+  const lastWirdProbeMsRef = useRef<number>(0);
+  const lastReportedPosRef = useRef<{ surahId: number; verseNumber: number }>({
+    surahId,
+    verseNumber: initialVerse,
+  });
+  lastReportedPosRef.current = {
+    surahId: currentReadingSurahId,
+    verseNumber: currentReadingVerseNumber,
+  };
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
+
   const handleScroll = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
     markUserActed();
-    const st = el.scrollTop;
 
-    if (isWirdStream) {
-      const probeY = el.getBoundingClientRect().top + el.clientHeight * 0.36;
-      const rows = el.querySelectorAll<HTMLElement>("[data-first-ayah]");
-      let matchedRow: HTMLElement | null = null;
-      for (let i = 0; i < rows.length; i++) {
-        const rect = rows[i].getBoundingClientRect();
-        if (rect.bottom >= probeY) {
-          matchedRow = rows[i];
-          break;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const targetEl = scrollContainerRef.current;
+      if (!targetEl) return;
+      const st = targetEl.scrollTop;
+
+      if (isWirdStream) {
+        const nowMs = performance.now();
+        if (nowMs - lastWirdProbeMsRef.current < 96) return;
+        lastWirdProbeMsRef.current = nowMs;
+
+        const probeY =
+          targetEl.getBoundingClientRect().top + targetEl.clientHeight * 0.36;
+        const rows = targetEl.querySelectorAll<HTMLElement>("[data-first-ayah]");
+        let matchedRow: HTMLElement | null = null;
+        for (let i = 0; i < rows.length; i++) {
+          const rect = rows[i].getBoundingClientRect();
+          if (rect.bottom >= probeY) {
+            matchedRow = rows[i];
+            break;
+          }
+        }
+        if (!matchedRow && rows.length > 0) {
+          matchedRow = rows[rows.length - 1];
+        }
+        if (matchedRow) {
+          const sid = Number(matchedRow.dataset.surahId);
+          const ay = Number(matchedRow.dataset.firstAyah);
+          if (
+            Number.isInteger(sid) &&
+            sid > 0 &&
+            sid !== lastReportedPosRef.current.surahId
+          ) {
+            setCurrentReadingSurahId(sid);
+          }
+          if (
+            Number.isInteger(ay) &&
+            ay > 0 &&
+            ay !== lastReportedPosRef.current.verseNumber
+          ) {
+            setCurrentReadingVerseNumber(ay);
+          }
+        }
+        return;
+      }
+
+      setScrollTop(st);
+
+      if (requestedChunks < totalChunks) {
+        const remainingPx = targetEl.scrollHeight - (st + targetEl.clientHeight);
+        const triggerMargin = Math.max(1200, targetEl.clientHeight * 1.5);
+        if (remainingPx < triggerMargin) {
+          setRequestedChunks((curr) => Math.min(totalChunks, curr + 1));
         }
       }
-      if (!matchedRow && rows.length > 0) {
-        matchedRow = rows[rows.length - 1];
+
+      if (isLayoutTransitioningRef.current || centeredLines.length === 0) return;
+
+      if (st < headerHeightPx) {
+        topVerseRef.current = 1;
+      } else {
+        const topIdx = findLineIndexAtY(
+          streamData.lineTopOffsets,
+          lineHeightPx,
+          st - headerHeightPx
+        );
+        topVerseRef.current =
+          centeredLines[topIdx]?.tokens[0]?.verse.verseNumber ?? null;
       }
-      if (matchedRow) {
-        const sid = Number(matchedRow.dataset.surahId);
-        const ay = Number(matchedRow.dataset.firstAyah);
-        if (Number.isInteger(sid) && sid > 0) setCurrentReadingSurahId(sid);
-        if (Number.isInteger(ay) && ay > 0) setCurrentReadingVerseNumber(ay);
+
+      const viewportCenterY = st + targetEl.clientHeight * 0.48;
+      if (viewportCenterY < headerHeightPx) {
+        if (lastReportedPosRef.current.verseNumber !== 1) {
+          setCurrentReadingVerseNumber(1);
+        }
+      } else {
+        const lineIdx = findLineIndexAtY(
+          streamData.lineTopOffsets,
+          lineHeightPx,
+          viewportCenterY - headerHeightPx
+        );
+        const vNum = centeredLines[lineIdx]?.tokens[0]?.verse.verseNumber ?? 1;
+        if (vNum > 0 && vNum !== lastReportedPosRef.current.verseNumber) {
+          setCurrentReadingVerseNumber(vNum);
+        }
       }
-      return;
-    }
-
-    setScrollTop(st);
-
-    if (requestedChunks < totalChunks) {
-      const remainingPx = el.scrollHeight - (st + el.clientHeight);
-      const triggerMargin = Math.max(1200, el.clientHeight * 1.5);
-      if (remainingPx < triggerMargin) {
-        setRequestedChunks((curr) => Math.min(totalChunks, curr + 1));
-      }
-    }
-
-    if (isLayoutTransitioningRef.current || centeredLines.length === 0) return;
-
-    if (st < headerHeightPx) {
-      topVerseRef.current = 1;
-    } else {
-      const topIdx = findLineIndexAtY(
-        streamData.lineTopOffsets,
-        lineHeightPx,
-        st - headerHeightPx
-      );
-      topVerseRef.current =
-        centeredLines[topIdx]?.tokens[0]?.verse.verseNumber ?? null;
-    }
-
-    const viewportCenterY = st + el.clientHeight * 0.48;
-    if (viewportCenterY < headerHeightPx) {
-      setCurrentReadingVerseNumber(1);
-    } else {
-      const lineIdx = findLineIndexAtY(
-        streamData.lineTopOffsets,
-        lineHeightPx,
-        viewportCenterY - headerHeightPx
-      );
-      const vNum = centeredLines[lineIdx]?.tokens[0]?.verse.verseNumber ?? 1;
-      if (vNum > 0) {
-        setCurrentReadingVerseNumber(vNum);
-      }
-    }
+    });
   }, [
     markUserActed,
     isWirdStream,
@@ -1209,69 +1625,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const freeSessionPageNumber =
     ((currentPage - initialAnchorPage + 604) % 604) + 1;
 
-  const [liveScrollProgress, setLiveScrollProgress] = useState<number>(0.03);
-
-  useEffect(() => {
-    const el =
-      readerMode === "tadabbur"
-        ? tadabburScrollRef.current
-        : scrollContainerRef.current;
-    if (!el) return;
-
-    let rafId: number | null = null;
-    const computeRatio = () => {
-      rafId = null;
-      const maxRaw = Math.max(1, el.scrollHeight - el.clientHeight);
-      const footerEl = el.querySelector<HTMLElement>(
-        '[data-testid="wird-end-unlock-footer"]'
-      );
-      let denom = maxRaw;
-      if (footerEl) {
-        const footerThreshold = Math.max(
-          1,
-          Math.min(maxRaw, footerEl.offsetTop - el.clientHeight * 0.62)
-        );
-        denom = footerThreshold;
-      }
-      const raw = el.scrollTop / denom;
-      const clamped = Math.max(0.02, Math.min(1, Number.isFinite(raw) ? raw : 0.02));
-      setLiveScrollProgress((prev) =>
-        Math.abs(prev - clamped) >= 0.002 ? clamped : prev
-      );
-    };
-
-    const scheduleCompute = () => {
-      if (rafId === null) {
-        rafId = window.requestAnimationFrame(computeRatio);
-      }
-    };
-
-    computeRatio();
-    el.addEventListener("scroll", scheduleCompute, { passive: true });
-    window.addEventListener("resize", scheduleCompute);
-
-    let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(scheduleCompute);
-      ro.observe(el);
-      if (el.firstElementChild) {
-        ro.observe(el.firstElementChild);
-      }
-    }
-
-    return () => {
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-      el.removeEventListener("scroll", scheduleCompute);
-      window.removeEventListener("resize", scheduleCompute);
-      ro?.disconnect();
-    };
-  }, [
-    readerMode,
-    surahId,
-    activeWirdSlot?.pages.length,
-    fontSizeSp,
-    wirdFontsReady,
-  ]);
+  const progressScrollTrackKey = `${readerMode}:${surahId}:${wirdPagesKey}:${fontSizeSp}:${wirdFontsReady}`;
 
   const freeBrowsePillPages = useMemo(() => {
     const start = activeDisplaySurah.startPage;
@@ -1689,6 +2043,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         }}
       >
         <div
+          className="qt-reader-header-inner"
           style={{
             width: "100%",
             maxWidth: 860,
@@ -1699,7 +2054,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 7,
           }}
         >
           {/* Compact Back Button */}
@@ -1757,9 +2111,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               }}
             >
               <span
+                className="qt-reader-surah-title"
                 style={{
                   color: colors.textPrimary,
-                  fontSize: 14.5,
                   fontWeight: 800,
                   whiteSpace: "nowrap",
                   overflow: "hidden",
@@ -1782,10 +2136,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               </span>
             </div>
             <div
-              className="tnum"
+              className="tnum qt-reader-surah-meta"
               style={{
                 color: colors.textSubtle,
-                fontSize: 11,
                 fontWeight: 650,
                 whiteSpace: "nowrap",
                 overflow: "hidden",
@@ -1822,10 +2175,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                     ? "التبديل إلى وضع المصحف"
                     : "Switch to Mushaf view"
               }
-              className="qt-tap-btn"
+              className="qt-tap-btn qt-mode-toggle-btn"
               style={{
                 height: 36,
-                padding: "0 10px",
                 borderRadius: 11,
                 backgroundColor:
                   readerMode === "tadabbur"
@@ -1850,7 +2202,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 cursor: "pointer",
               }}
             >
-              <span style={{ fontSize: 12.5 }}>
+              <span className="qt-mode-toggle-icon" style={{ fontSize: 12.5 }}>
                 {readerMode === "mushaf" ? "📖" : "📜"}
               </span>
               <span>
@@ -2154,6 +2506,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               height: "100%",
               overflowY: "auto",
               overflowX: "hidden",
+              overscrollBehaviorY: "contain",
               paddingTop: 12,
               paddingLeft: "calc(12px + env(safe-area-inset-left, 0px))",
               paddingRight: "calc(12px + env(safe-area-inset-right, 0px))",
@@ -2174,7 +2527,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               {isWirdStream ? (
                 /* CONTINUOUS MULTI-SURAH WIRD STREAM: Loads all Wird pages together across Surahs! */
                 <>
-                  {!wirdFontsReady ? (
+                  {!wirdBaseFontsReady ? (
                     <div
                       style={{
                         display: "flex",
@@ -2186,243 +2539,39 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                       <div className="qt-spinner" />
                     </div>
                   ) : (
-                    wirdPageBlocks.map((block, blockIdx) => {
-                      const isLastWirdPage =
-                        blockIdx === wirdPageBlocks.length - 1;
-                      return (
-                        <div
-                          key={`wird_pg_${block.page}`}
-                          data-wird-page={block.page}
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                          }}
-                        >
-                          {block.runs.map((run, runIdx) => {
-                            const showMidSurahLead =
-                              blockIdx === 0 &&
-                              runIdx === 0 &&
-                              !run.startsAtVerse1;
-                            return (
-                              <div
-                                key={`run_${block.page}_s${run.surahId}_${runIdx}`}
-                                style={{
-                                  display: "flex",
-                                  flexDirection: "column",
-                                }}
-                              >
-                                {run.startsAtVerse1 && (
-                                  <div
-                                    style={{
-                                      marginTop:
-                                        blockIdx === 0 && runIdx === 0 ? 4 : 16,
-                                    }}
-                                  >
-                                    <SurahOrnamentHeaderBanner
-                                      surah={run.surah}
-                                      availableWidthPx={containerWidth}
-                                      isDarkTheme={colors.isDark}
-                                      onTap={handleSingleTap}
-                                    />
-                                    <SurahIntroCard
-                                      surahId={run.surahId}
-                                      strings={strings}
-                                      colors={colors}
-                                      compactMode={true}
-                                      onJumpToAyah={(ay) =>
-                                        jumpToVerseDirect(run.surahId, ay)
-                                      }
-                                      onNavigateToSurah={(targetSid) =>
-                                        handleJumpWithReturn(
-                                          targetSid,
-                                          1,
-                                          run.surahId,
-                                          1
-                                        )
-                                      }
-                                      onJumpToVerse={(targetSid, targetAy) =>
-                                        handleJumpWithReturn(
-                                          targetSid,
-                                          targetAy,
-                                          run.surahId,
-                                          1
-                                        )
-                                      }
-                                    />
-                                    {run.surahId !== 1 && run.surahId !== 9 ? (
-                                      <div
-                                        style={{
-                                          paddingTop: 8,
-                                          paddingBottom: 14,
-                                        }}
-                                      >
-                                        <BismillahOrnamentBanner
-                                          surahId={run.surahId}
-                                          availableWidthPx={containerWidth}
-                                          isDarkTheme={colors.isDark}
-                                          onTap={handleSingleTap}
-                                        />
-                                      </div>
-                                    ) : (
-                                      <div style={{ height: 10 }} />
-                                    )}
-                                  </div>
-                                )}
-
-                                {showMidSurahLead && (
-                                  <div style={{ marginBottom: 6 }}>
-                                    <SurahIntroCard
-                                      surahId={run.surahId}
-                                      strings={strings}
-                                      colors={colors}
-                                      compactMode={true}
-                                      onJumpToAyah={(ay) =>
-                                        jumpToVerseDirect(run.surahId, ay)
-                                      }
-                                      onNavigateToSurah={(targetSid) =>
-                                        handleJumpWithReturn(
-                                          targetSid,
-                                          1,
-                                          run.surahId,
-                                          run.verses[0]?.verseNumber ?? 1
-                                        )
-                                      }
-                                      onJumpToVerse={(targetSid, targetAy) =>
-                                        handleJumpWithReturn(
-                                          targetSid,
-                                          targetAy,
-                                          run.surahId,
-                                          run.verses[0]?.verseNumber ?? 1
-                                        )
-                                      }
-                                    />
-                                  </div>
-                                )}
-
-                                {run.lines.map((ln) => {
-                                  const verseTagList = `|${Array.from(
-                                    new Set(
-                                      ln.tokens.map(
-                                        (t) =>
-                                          `${t.verse.surahId}:${t.verse.verseNumber}`
-                                      )
-                                    )
-                                  ).join("|")}|`;
-                                  return (
-                                    <div
-                                      key={`wline_${block.page}_s${run.surahId}_${ln.lineIndex}`}
-                                      data-surah-id={run.surahId}
-                                      data-first-ayah={ln.firstVerseNumber}
-                                      data-line-verses={verseTagList}
-                                      style={{
-                                        width: "100%",
-                                        height: lineHeightPx,
-                                      }}
-                                    >
-                                      <TajweedCenteredLineRow
-                                        line={ln}
-                                        widthPx={containerWidth}
-                                        fontSizePx={fontSizeSp}
-                                        selectedVerseKey={
-                                          selectedVerse?.verseKey ?? null
-                                        }
-                                        bookmarkedVerseNums={bookmarkedSet}
-                                        bookmarkedVerseKeys={bookmarkedKeySet}
-                                        isDarkTheme={colors.isDark}
-                                        isTajweedEnabled={isTajweedEnabled}
-                                        activeVoiceWordKey={activeVoiceKey}
-                                        activeInspectedWordKey={
-                                          activeInspectedWordKey
-                                        }
-                                        mistakeWordKeys={mistakeWordMap}
-                                        voiceHighlightOpacity={
-                                          voiceHighlightOpacity
-                                        }
-                                        onSingleTapEmptyOrWord={handleSingleTap}
-                                        onWordTap={handleCanvasWordTap}
-                                        onAyahNumberTap={handleAyahNumberTap}
-                                        onLongPressVerse={handleLongPressVerse}
-                                      />
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            );
-                          })}
-
-                          {/* Intermediate Wird Page Separator: Quiet 1-Line Marker (ZERO Buttons / ZERO Prompts!) */}
-                          {!isLastWirdPage && (
-                            <div
-                              dir={isAr ? "rtl" : "ltr"}
-                              style={{
-                                margin: "12px auto",
-                                width: "100%",
-                                maxWidth: 560,
-                                borderRadius: 999,
-                                backgroundColor: colors.cardSurface,
-                                border: `1px solid ${
-                                  block.isExtraPage
-                                    ? `${colors.accentGold}66`
-                                    : colors.cardBorder
-                                }`,
-                                padding: "7px 14px",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: 8,
-                                fontSize: 11.6,
-                              }}
-                            >
-                              <div
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 6,
-                                  color: colors.textPrimary,
-                                  fontWeight: 750,
-                                }}
-                              >
-                                <span
-                                  style={{
-                                    color: colors.accentGold,
-                                    display: "inline-flex",
-                                  }}
-                                >
-                                  <RubElHizbIcon size={14} />
-                                </span>
-                                <span className="tnum">
-                                  {isAr
-                                    ? `صفحة ${strings.formatNumber(block.page)} من 604`
-                                    : `Page ${block.page} of 604`}
-                                </span>
-                              </div>
-
-                              <span
-                                className="tnum"
-                                style={{
-                                  color: block.isExtraPage
-                                    ? colors.accentGold
-                                    : colors.accentEmerald,
-                                  fontWeight: 800,
-                                }}
-                              >
-                                {block.isExtraPage
-                                  ? isAr
-                                    ? `صفحة إضافية • ص ${strings.formatNumber(block.page)}`
-                                    : `Extra Page • p. ${block.page}`
-                                  : isAr
-                                    ? `${strings.formatNumber(block.stepIndex)} / ${strings.formatNumber(wirdPages.length)} من ${activeWirdSlot?.label ?? "الورد"}`
-                                    : `${block.stepIndex} / ${wirdPages.length} of ${activeWirdSlot?.label ?? "Wird"}`}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
+                    wirdPageBlocks.map((block, blockIdx) => (
+                      <WirdPageBlockView
+                        key={`wird_pg_${block.page}`}
+                        block={block}
+                        blockIdx={blockIdx}
+                        totalWirdPages={wirdPages.length}
+                        wirdLabel={activeWirdSlot?.label ?? (isAr ? "الورد" : "Wird")}
+                        scrollContainerRef={scrollContainerRef}
+                        containerWidth={containerWidth}
+                        fontSizeSp={fontSizeSp}
+                        lineHeightPx={lineHeightPx}
+                        selectedVerseKey={selectedVerse?.verseKey ?? null}
+                        bookmarkedSet={bookmarkedSet}
+                        bookmarkedKeySet={bookmarkedKeySet}
+                        isTajweedEnabled={isTajweedEnabled}
+                        activeVoiceKey={activeVoiceKey}
+                        activeInspectedWordKey={activeInspectedWordKey}
+                        mistakeWordMap={mistakeWordMap}
+                        voiceHighlightOpacity={voiceHighlightOpacity}
+                        strings={strings}
+                        colors={colors}
+                        onSingleTap={handleSingleTap}
+                        onWordTap={handleCanvasWordTap}
+                        onAyahNumberTap={handleAyahNumberTap}
+                        onLongPressVerse={handleLongPressVerse}
+                        onJumpToAyah={jumpToVerseDirect}
+                        onJumpWithReturn={handleJumpWithReturn}
+                      />
+                    ))
                   )}
 
                   {/* End-of-Wird Card + Gradient-Faded Next-Page Peek + 2-Stage Pull-Up Unlock */}
-                  {wirdFontsReady && activeWirdSlot && (
+                  {wirdBaseFontsReady && activeWirdSlot && (
                     <WirdEndUnlockFooter
                       scrollContainerRef={scrollContainerRef}
                       readerMode="mushaf"
@@ -2706,7 +2855,12 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           >
             <div style={{ flex: 1, minWidth: 0 }}>
               <MorphingWirdProgressBar
-                progress={liveScrollProgress}
+                scrollContainerRef={
+                  readerMode === "tadabbur"
+                    ? tadabburScrollRef
+                    : scrollContainerRef
+                }
+                scrollTrackKey={progressScrollTrackKey}
                 currentPage={currentPage}
                 pages={
                   activeWirdSlot
@@ -2755,10 +2909,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
           {/* Primary Thumb Action Row: 1) Read-Along Mic | 2) Wird Complete | 3) Bookmark | 4) Auto-Scroll */}
           <div
+            className="qt-dock-btn-row"
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 7,
             }}
           >
             {/* 1. Read-Along Voice Tracking */}

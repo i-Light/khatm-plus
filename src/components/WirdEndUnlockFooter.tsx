@@ -4,7 +4,6 @@ import type { AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
 import type { ReaderStudyMode } from "../data/studyRepository";
 import { CheckCircleIcon } from "./AppIcons";
-import { RubElHizbPullGauge } from "./SacredIllustrationsAndVfx";
 import {
   buildCenteredSurahLines,
   SurahOrnamentHeaderBanner,
@@ -32,11 +31,16 @@ export interface WirdEndUnlockFooterProps {
 
 const EMPTY_BOOKMARK_SET = new Set<number>();
 const EMPTY_MISTAKE_MAP: Record<string, string> = {};
-const TOUCH_DEADZONE_PX = 10;
-const TOUCH_UNLOCK_DISTANCE_PX = 105;
-const WHEEL_UNLOCK_ACC_PX = 260;
+const TOUCH_DEADZONE_PX = 8;
+const TOUCH_UNLOCK_DISTANCE_PX = 96;
+const WHEEL_UNLOCK_ACC_PX = 210;
+const WHEEL_STAGE1_COOLDOWN_MS = 220;
+const POST_UNLOCK_COOLDOWN_MS = 480;
+const MAX_RUBBER_LIFT_PX = 30;
 
-export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
+type PullPhase = "idle" | "armed" | "pulling" | "ready";
+
+export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.memo(({
   scrollContainerRef,
   readerMode,
   wirdLabel,
@@ -57,19 +61,32 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
   const [peekFontReady, setPeekFontReady] = useState<boolean>(() =>
     quranRepo.isFontLoaded(nextPeekPage)
   );
-  const [pullProgress, setPullProgress] = useState<number>(0); // 0..1
-  const [stoppedAtBottomOnce, setStoppedAtBottomOnce] =
-    useState<boolean>(false);
+  const [pullPhase, setPullPhase] = useState<PullPhase>("idle");
+
+  const peekCardRef = useRef<HTMLDivElement | null>(null);
+  const progressBarWrapRef = useRef<HTMLDivElement | null>(null);
+  const progressBarFillRef = useRef<HTMLDivElement | null>(null);
+  const gaugeRingRef = useRef<SVGCircleElement | null>(null);
+  const gaugeSealRef = useRef<SVGGElement | null>(null);
+  const pctSpanRef = useRef<HTMLSpanElement | null>(null);
 
   const onUnlockRef = useRef(onUnlockExtraPage);
   onUnlockRef.current = onUnlockExtraPage;
   const nextPeekPageRef = useRef(nextPeekPage);
   nextPeekPageRef.current = nextPeekPage;
+  const formatNumRef = useRef(strings.formatNumber);
+  formatNumRef.current = strings.formatNumber;
+  const lastUnlockTsRef = useRef<number>(0);
+
+  // Sync font readiness immediately during render AND load if missing
+  const isNextPeekFontReady =
+    peekFontReady && quranRepo.isFontLoaded(nextPeekPage);
 
   // Reset pull state whenever the unlocked page list advances
   useEffect(() => {
-    setPullProgress(0);
-    setStoppedAtBottomOnce(false);
+    setPullPhase("idle");
+    if (pctSpanRef.current) pctSpanRef.current.textContent = "0";
+    lastUnlockTsRef.current = performance.now();
   }, [effectivePages.length, nextPeekPage]);
 
   // Ensure the font for nextPeekPage is loaded so Mushaf calligraphy preview renders crisply
@@ -88,38 +105,124 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
     };
   }, [nextPeekPage]);
 
-  // Two-stage bottom overscroll pull-up gesture (Stage 1 = Stop cleanly; Stage 2 = Pull up again to unlock)
+  // Smooth GPU-driven two-stage bottom overscroll pull-up gesture (touch + wheel/trackpad)
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
 
     let touchStartY: number | null = null;
     let touchArmed = false;
-    let currentProgress = 0;
     let vibratedReady = false;
 
     let wheelArmed = false;
-    let wheelIdleTimer: number | null = null;
-    let wheelAcc = 0;
+    let reachedBottomAt = 0;
+    let lastWheelAt = 0;
 
-    const checkAtBottom = () =>
-      el.scrollHeight - (el.scrollTop + el.clientHeight) <= 12;
+    let targetProgress = 0;
+    let visualProgress = 0;
+    let rafId: number | null = null;
+    let activePhase: PullPhase = "idle";
+    let lastPctShown = 0;
 
-    const onScroll = () => {
-      const atBot = checkAtBottom();
-      if (!atBot) {
-        if (
-          el.scrollHeight - (el.scrollTop + el.clientHeight) > 36 &&
-          touchStartY === null
-        ) {
-          wheelArmed = false;
-          wheelAcc = 0;
-          setStoppedAtBottomOnce(false);
-          if (currentProgress > 0) {
-            currentProgress = 0;
-            setPullProgress(0);
+    const checkAtBottom = (tolerance = 16) =>
+      el.scrollHeight - (el.scrollTop + el.clientHeight) <= tolerance;
+
+    const syncPhase = (next: PullPhase, pctNum: number) => {
+      if (next !== activePhase) {
+        activePhase = next;
+        setPullPhase(next);
+      }
+      if (next === "pulling" || next === "ready") {
+        if (Math.abs(pctNum - lastPctShown) >= 3 || (pctNum === 100 && lastPctShown !== 100)) {
+          lastPctShown = pctNum;
+          if (pctSpanRef.current) {
+            pctSpanRef.current.textContent = formatNumRef.current(pctNum);
           }
         }
+      } else if (lastPctShown !== 0) {
+        lastPctShown = 0;
+        if (pctSpanRef.current) {
+          pctSpanRef.current.textContent = "0";
+        }
+      }
+    };
+
+    const applyVisuals = (prog: number) => {
+      const clamped = Math.max(0, Math.min(1.15, prog));
+      const norm = Math.min(1, clamped);
+      // Smooth rubber-band curve for card lift
+      const liftPx =
+        clamped > 0
+          ? MAX_RUBBER_LIFT_PX * (1 - Math.exp(-clamped * 1.45))
+          : 0;
+      if (peekCardRef.current) {
+        peekCardRef.current.style.transform =
+          liftPx > 0.05 ? `translate3d(0, ${-liftPx.toFixed(2)}px, 0)` : "translate3d(0, 0, 0)";
+      }
+      if (progressBarFillRef.current) {
+        progressBarFillRef.current.style.transform = `scaleX(${norm.toFixed(4)})`;
+      }
+      const circ = 2 * Math.PI * 17;
+      if (gaugeRingRef.current) {
+        gaugeRingRef.current.style.strokeDashoffset = `${(circ * (1 - norm)).toFixed(2)}`;
+      }
+      if (gaugeSealRef.current) {
+        gaugeSealRef.current.setAttribute(
+          "transform",
+          `translate(21,21) rotate(${(norm * 135).toFixed(1)})`
+        );
+      }
+    };
+
+    const tick = (now: number) => {
+      rafId = null;
+
+      // Gentle spring-back decay when wheel has been idle for >280ms
+      if (touchStartY === null && targetProgress > 0 && now - lastWheelAt > 280) {
+        targetProgress = Math.max(0, targetProgress - 0.055);
+      }
+
+      const diff = targetProgress - visualProgress;
+      if (Math.abs(diff) < 0.004) {
+        visualProgress = targetProgress;
+      } else {
+        visualProgress += diff * (touchStartY !== null ? 0.42 : 0.28);
+      }
+
+      applyVisuals(visualProgress);
+
+      if (targetProgress > 0 || visualProgress > 0.005) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        visualProgress = 0;
+        applyVisuals(0);
+        if (activePhase === "pulling" || activePhase === "ready") {
+          syncPhase(wheelArmed || checkAtBottom(16) ? "armed" : "idle", 0);
+        }
+      }
+    };
+
+    const ensureLoop = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const onScroll = () => {
+      const atBot = checkAtBottom(16);
+      if (atBot) {
+        if (reachedBottomAt === 0) {
+          reachedBottomAt = performance.now();
+        }
+      } else if (
+        el.scrollHeight - (el.scrollTop + el.clientHeight) > 48 &&
+        touchStartY === null
+      ) {
+        wheelArmed = false;
+        reachedBottomAt = 0;
+        targetProgress = 0;
+        syncPhase("idle", 0);
+        ensureLoop();
       }
     };
 
@@ -128,10 +231,10 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
       if (y === undefined) return;
       touchStartY = y;
       vibratedReady = false;
-      // Armed ONLY if the user was already resting at the bottom before starting this pull
-      touchArmed = checkAtBottom();
+      // Armed if already at bottom before starting this pull
+      touchArmed = checkAtBottom(20);
       if (touchArmed) {
-        setStoppedAtBottomOnce(true);
+        syncPhase("armed", 0);
       }
     };
 
@@ -141,34 +244,38 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
       if (y === undefined) return;
 
       if (!touchArmed) {
-        // Stage 1: User scrolled into the bottom during this touch — stop naturally, arm on release!
-        if (checkAtBottom()) {
-          setStoppedAtBottomOnce(true);
+        if (checkAtBottom(16)) {
+          syncPhase("armed", 0);
         }
         return;
       }
 
-      const deltaUp = touchStartY - y; // > 0 when pulling finger upward at bottom
+      const deltaUp = touchStartY - y;
       if (deltaUp <= TOUCH_DEADZONE_PX) {
-        if (currentProgress !== 0) {
-          currentProgress = 0;
-          setPullProgress(0);
+        if (targetProgress !== 0) {
+          targetProgress = 0;
+          syncPhase("armed", 0);
+          ensureLoop();
         }
         return;
       }
 
-      if (!checkAtBottom()) {
-        currentProgress = 0;
-        setPullProgress(0);
+      // Allow generous tolerance while armed so mobile overscroll bounce doesn't flicker
+      if (!checkAtBottom(32)) {
+        targetProgress = 0;
+        syncPhase("idle", 0);
+        ensureLoop();
         return;
       }
 
       const nextProg = Math.min(
-        1,
+        1.15,
         (deltaUp - TOUCH_DEADZONE_PX) / TOUCH_UNLOCK_DISTANCE_PX
       );
-      currentProgress = nextProg;
-      setPullProgress(nextProg);
+      targetProgress = nextProg;
+      const pct = Math.min(100, Math.round(nextProg * 100));
+      syncPhase(nextProg >= 1 ? "ready" : "pulling", pct);
+      ensureLoop();
 
       if (nextProg >= 1 && !vibratedReady) {
         vibratedReady = true;
@@ -187,61 +294,79 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
     };
 
     const onTouchEnd = () => {
-      const shouldUnlock = touchArmed && currentProgress >= 1;
-      const endedAtBottom = checkAtBottom();
+      const shouldUnlock = touchArmed && targetProgress >= 1;
+      const endedAtBottom = checkAtBottom(20);
       touchStartY = null;
       touchArmed = false;
-      currentProgress = 0;
-      setPullProgress(0);
+      targetProgress = 0;
+      ensureLoop();
 
       if (shouldUnlock) {
-        setStoppedAtBottomOnce(false);
+        lastUnlockTsRef.current = performance.now();
+        syncPhase("idle", 0);
         onUnlockRef.current(nextPeekPageRef.current);
       } else if (endedAtBottom) {
-        // Completed Stage 1 stop -> next pull-up at bottom will engage Stage 2
-        setStoppedAtBottomOnce(true);
+        syncPhase("armed", 0);
+      } else {
+        syncPhase("idle", 0);
       }
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (!checkAtBottom()) {
-        wheelArmed = false;
-        wheelAcc = 0;
+      const now = performance.now();
+      if (now - lastUnlockTsRef.current < POST_UNLOCK_COOLDOWN_MS) {
         return;
       }
-      if (e.deltaY <= 0) {
-        wheelAcc = 0;
-        setPullProgress(0);
+
+      if (!checkAtBottom(18)) {
+        wheelArmed = false;
+        reachedBottomAt = 0;
+        if (targetProgress > 0) {
+          targetProgress = 0;
+          syncPhase("idle", 0);
+          ensureLoop();
+        }
         return;
+      }
+
+      if (e.deltaY <= 0) {
+        if (targetProgress > 0) {
+          targetProgress = Math.max(0, targetProgress + e.deltaY / WHEEL_UNLOCK_ACC_PX);
+          syncPhase(targetProgress > 0.02 ? "pulling" : "armed", Math.round(targetProgress * 100));
+          ensureLoop();
+        }
+        return;
+      }
+
+      if (reachedBottomAt === 0) {
+        reachedBottomAt = now;
       }
 
       if (!wheelArmed) {
-        // Stage 1 stop on wheel: require a brief pause at the bottom before Stage 2 arms
-        setStoppedAtBottomOnce(true);
-        if (wheelIdleTimer !== null) window.clearTimeout(wheelIdleTimer);
-        wheelIdleTimer = window.setTimeout(() => {
-          if (checkAtBottom()) {
-            wheelArmed = true;
-          }
-        }, 340);
-        return;
+        syncPhase("armed", 0);
+        // Non-resetting cooldown absorbs arrival inertia, then smoothly arms without deadlocking!
+        if (now - reachedBottomAt >= WHEEL_STAGE1_COOLDOWN_MS) {
+          wheelArmed = true;
+        } else {
+          return;
+        }
       }
 
-      wheelAcc = Math.min(WHEEL_UNLOCK_ACC_PX, wheelAcc + e.deltaY);
-      const prog = Math.min(1, wheelAcc / WHEEL_UNLOCK_ACC_PX);
-      setPullProgress(prog);
+      lastWheelAt = now;
+      const stepDelta = Math.min(90, e.deltaY);
+      targetProgress = Math.min(1, targetProgress + stepDelta / WHEEL_UNLOCK_ACC_PX);
+      const pct = Math.min(100, Math.round(targetProgress * 100));
+      syncPhase(targetProgress >= 1 ? "ready" : "pulling", pct);
+      ensureLoop();
 
-      if (wheelIdleTimer !== null) window.clearTimeout(wheelIdleTimer);
-      wheelIdleTimer = window.setTimeout(() => {
-        wheelAcc = 0;
-        setPullProgress(0);
-      }, 450);
-
-      if (prog >= 1) {
+      if (targetProgress >= 1) {
+        lastUnlockTsRef.current = now;
         wheelArmed = false;
-        wheelAcc = 0;
-        setPullProgress(0);
-        setStoppedAtBottomOnce(false);
+        reachedBottomAt = 0;
+        targetProgress = 0;
+        visualProgress = 0;
+        applyVisuals(0);
+        syncPhase("idle", 0);
         onUnlockRef.current(nextPeekPageRef.current);
       }
     };
@@ -254,7 +379,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
     el.addEventListener("wheel", onWheel, { passive: true });
 
     return () => {
-      if (wheelIdleTimer !== null) window.clearTimeout(wheelIdleTimer);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("touchstart", onTouchStart);
       el.removeEventListener("touchmove", onTouchMove);
@@ -278,7 +403,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
   const peekMushafLines = useMemo(() => {
     if (
       readerMode !== "mushaf" ||
-      !peekFontReady ||
+      !isNextPeekFontReady ||
       peekVerses.length === 0 ||
       containerWidth <= 0
     ) {
@@ -291,12 +416,20 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
       Math.min(620, containerWidth)
     );
     return lines.slice(0, 3);
-  }, [readerMode, peekFontReady, peekVerses, fontSizeSp, containerWidth]);
+  }, [readerMode, isNextPeekFontReady, peekVerses, fontSizeSp, containerWidth]);
 
   const firstPg = effectivePages[0] ?? 1;
   const lastPg = effectivePages[effectivePages.length - 1] ?? firstPg;
   const totalCount = effectivePages.length;
-  const isReadyToRelease = pullProgress >= 1;
+  const isReadyToRelease = pullPhase === "ready";
+  const isPulling = pullPhase === "pulling" || pullPhase === "ready";
+  const stoppedAtBottomOnce = pullPhase !== "idle";
+  const gaugeAccent = isReadyToRelease
+    ? colors.accentEmerald
+    : isPulling || stoppedAtBottomOnce
+      ? colors.accentGold
+      : colors.textSubtle;
+  const gaugeCirc = 2 * Math.PI * 17;
 
   return (
     <div
@@ -433,21 +566,18 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
 
       {/* 2. Partial Next-Page Preview Faded Out in a Gradient + Unlock Extra Button + Pull-Up Indicator */}
       <div
+        ref={peekCardRef}
         style={{
           position: "relative",
           borderRadius: 20,
           border: `1px dashed ${
-            pullProgress > 0 ? colors.accentGold : colors.cardBorder
+            isPulling ? colors.accentGold : colors.cardBorder
           }`,
           backgroundColor: colors.cardSurface,
           overflow: "hidden",
           padding: "12px 10px 14px",
-          transform:
-            pullProgress > 0
-              ? `translateY(${-Math.round(pullProgress * 10)}px)`
-              : "none",
-          transition:
-            pullProgress > 0 ? "border-color 0.12s ease" : "transform 0.2s ease",
+          willChange: "transform",
+          transition: "border-color 0.16s ease",
         }}
       >
         {/* Header Label inside Peek */}
@@ -495,10 +625,10 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
               }}
             >
               {peekFirstVerse?.verseNumber === 1 && peekSurah && (
-                <div style={{ width: "100%", transform: "scale(0.92)" }}>
+                <div style={{ width: "100%", padding: "0 12px" }}>
                   <SurahOrnamentHeaderBanner
                     surah={peekSurah}
-                    availableWidthPx={Math.min(580, containerWidth - 20)}
+                    availableWidthPx={Math.min(580, containerWidth - 44)}
                     isDarkTheme={colors.isDark}
                     onTap={() => {}}
                   />
@@ -548,8 +678,8 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
               style={{
                 padding: "10px 12px 34px",
                 borderRadius: 14,
-                backgroundColor: colors.background,
-                border: `1px solid ${colors.cardBorder}`,
+                backgroundColor: "transparent",
+                border: "none",
               }}
             >
               {peekFirstVerse && (
@@ -574,7 +704,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
                             fontSizePx={23}
                             isDarkTheme={colors.isDark}
                             isTajweedEnabled={isTajweedEnabled}
-                            fontLoaded={peekFontReady}
+                            fontLoaded={isNextPeekFontReady}
                             fallbackColor={colors.textPrimary}
                           />
                         ))}
@@ -604,7 +734,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
             style={{
               position: "absolute",
               inset: 0,
-              background: `linear-gradient(180deg, rgba(0,0,0,0) 0%, ${colors.cardSurface}94 42%, ${colors.cardSurface}eb 75%, ${colors.cardSurface} 97%)`,
+              background: `linear-gradient(180deg, ${colors.cardSurface}00 0%, ${colors.cardSurface}94 46%, ${colors.cardSurface}ee 78%, ${colors.cardSurface} 100%)`,
             }}
           />
         </div>
@@ -614,7 +744,8 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
           style={{
             position: "relative",
             zIndex: 2,
-            marginTop: -22,
+            marginTop: 0,
+            paddingTop: 8,
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -665,11 +796,71 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
               padding: "4px 8px 2px",
             }}
           >
-            <RubElHizbPullGauge
-              progress={pullProgress}
-              armed={stoppedAtBottomOnce}
-              colors={colors}
-            />
+            <div
+              aria-hidden="true"
+              style={{
+                width: 42,
+                height: 42,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+                transform: isReadyToRelease ? "scale(1.12)" : "scale(1)",
+                transition: "transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+            >
+              <svg width="42" height="42" viewBox="0 0 42 42">
+                <circle
+                  cx="21"
+                  cy="21"
+                  r={17}
+                  fill="none"
+                  stroke={colors.cardBorder}
+                  strokeWidth="2.4"
+                />
+                <circle
+                  ref={gaugeRingRef}
+                  cx="21"
+                  cy="21"
+                  r={17}
+                  fill="none"
+                  stroke={gaugeAccent}
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeDasharray={gaugeCirc}
+                  strokeDashoffset={gaugeCirc}
+                  transform="rotate(-90 21 21)"
+                  style={{
+                    filter: isPulling
+                      ? `drop-shadow(0 0 5px ${gaugeAccent}88)`
+                      : "none",
+                  }}
+                />
+                <g ref={gaugeSealRef} transform="translate(21,21) rotate(0)">
+                  <rect
+                    x="-7"
+                    y="-7"
+                    width="14"
+                    height="14"
+                    rx="1.5"
+                    fill={isReadyToRelease ? `${colors.accentEmerald}30` : "none"}
+                    stroke={gaugeAccent}
+                    strokeWidth="1.3"
+                  />
+                  <rect
+                    x="-7"
+                    y="-7"
+                    width="14"
+                    height="14"
+                    rx="1.5"
+                    transform="rotate(45)"
+                    fill={isReadyToRelease ? `${colors.accentEmerald}30` : "none"}
+                    stroke={gaugeAccent}
+                    strokeWidth="1.3"
+                  />
+                </g>
+              </svg>
+            </div>
 
             <div
               style={{
@@ -680,38 +871,42 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
                 gap: 4,
               }}
             >
-              {pullProgress > 0 && (
+              <div
+                ref={progressBarWrapRef}
+                style={{
+                  width: "100%",
+                  height: isPulling ? 6 : 0,
+                  opacity: isPulling ? 1 : 0,
+                  borderRadius: 999,
+                  backgroundColor: colors.pillBackground,
+                  border: isPulling ? `1px solid ${colors.pillBorder}` : "none",
+                  overflow: "hidden",
+                  transition: "height 0.14s ease, opacity 0.14s ease",
+                }}
+              >
                 <div
+                  ref={progressBarFillRef}
                   style={{
                     width: "100%",
-                    height: 6,
+                    height: "100%",
                     borderRadius: 999,
-                    backgroundColor: colors.pillBackground,
-                    border: `1px solid ${colors.pillBorder}`,
-                    overflow: "hidden",
+                    transform: "scaleX(0)",
+                    transformOrigin: isAr ? "right center" : "left center",
+                    willChange: "transform",
+                    backgroundColor: isReadyToRelease
+                      ? colors.accentEmerald
+                      : colors.accentGold,
                   }}
-                >
-                  <div
-                    style={{
-                      width: `${Math.round(pullProgress * 100)}%`,
-                      height: "100%",
-                      borderRadius: 999,
-                      backgroundColor: isReadyToRelease
-                        ? colors.accentEmerald
-                        : colors.accentGold,
-                      transition: "width 40ms linear",
-                    }}
-                  />
-                </div>
-              )}
+                />
+              </div>
 
               <span
                 style={{
                   fontSize: 11.4,
-                  fontWeight: pullProgress > 0 ? 800 : 650,
+                  fontWeight: isPulling ? 800 : 650,
                   color: isReadyToRelease
                     ? colors.accentEmerald
-                    : pullProgress > 0 || stoppedAtBottomOnce
+                    : isPulling || stoppedAtBottomOnce
                       ? colors.accentGold
                       : colors.textSubtle,
                   lineHeight: 1.4,
@@ -721,10 +916,22 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
                   ? isAr
                     ? `✓ أفلت الآن لفتح صفحة ${strings.formatNumber(nextPeekPage)} الإضافية`
                     : `✓ Release now to unlock extra Page ${nextPeekPage}`
-                  : pullProgress > 0
+                  : isPulling
                     ? isAr
-                      ? `↑ اسحب للأعلى أكثر لفتح صفحة ${strings.formatNumber(nextPeekPage)} (${strings.formatNumber(Math.round(pullProgress * 100))}%)...`
-                      : `↑ Keep pulling up to unlock Page ${nextPeekPage} (${Math.round(pullProgress * 100)}%)...`
+                      ? (
+                          <>
+                            {`↑ اسحب للأعلى أكثر لفتح صفحة ${strings.formatNumber(nextPeekPage)} (`}
+                            <span ref={pctSpanRef}>0</span>
+                            {"%)..."}
+                          </>
+                        )
+                      : (
+                          <>
+                            {`↑ Keep pulling up to unlock Page ${nextPeekPage} (`}
+                            <span ref={pctSpanRef}>0</span>
+                            {"%)..."}
+                          </>
+                        )
                     : stoppedAtBottomOnce
                       ? isAr
                         ? `۞ البوابة جاهزة • اسحب للأعلى مجدداً لفتح صفحة ${strings.formatNumber(nextPeekPage)}`
@@ -739,4 +946,4 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = ({
       </div>
     </div>
   );
-};
+});

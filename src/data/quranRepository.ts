@@ -105,32 +105,44 @@ class QuranRepository {
   private loadedFonts = new Set<number>();
 
   isLoaded = false;
+  readerAssetsLoaded = false;
+  private searchNormalizedReady = false;
   private loadPromise: Promise<void> | null = null;
+  private readerAssetsPromise: Promise<void> | null = null;
 
   async ensureLoaded(): Promise<void> {
     if (this.isLoaded) return;
     if (this.loadPromise) return this.loadPromise;
     this.loadPromise = (async () => {
-      const [surahsText, versesText, colrBuf] = await Promise.all([
+      const [surahsText, versesText] = await Promise.all([
         fetch(`${BASE_URL}assets/data/surahs.tsv`).then((r) => r.text()),
         fetch(`${BASE_URL}assets/data/verses.tsv`).then((r) => r.text()),
-        fetch(`${BASE_URL}assets/data/colr_layers.bin`).then((r) => r.arrayBuffer()),
       ]);
       this.parseSurahs(surahsText);
       this.parseVerses(versesText);
-      this.parseColrLayers(colrBuf);
 
-      // Load UI fonts (surah_icons, uthmani, bismillah, chapter_headers) in parallel
-      await Promise.all([
+      this.isLoaded = true;
+      // Warm up COLR binary & reader fonts in the background without blocking Home screen
+      void this.ensureReaderAssetsLoaded();
+    })();
+    return this.loadPromise;
+  }
+
+  async ensureReaderAssetsLoaded(): Promise<void> {
+    if (this.readerAssetsLoaded) return;
+    if (this.readerAssetsPromise) return this.readerAssetsPromise;
+    this.readerAssetsPromise = (async () => {
+      const [colrBuf] = await Promise.all([
+        fetch(`${BASE_URL}assets/data/colr_layers.bin`).then((r) => r.arrayBuffer()),
         this.loadNamedFont("QuranUthmani", `${BASE_URL}assets/fonts/uthmani.ttf`),
         this.loadNamedFont("QuranSurahIcons", `${BASE_URL}assets/fonts/surah_icons.ttf`),
         this.ensureFontLoaded(605),
         this.ensureFontLoaded(606),
       ]);
-
-      this.isLoaded = true;
+      this.parseColrLayers(colrBuf);
+      this.readerAssetsLoaded = true;
     })();
-    return this.loadPromise;
+    return this.readerAssetsPromise;
   }
 
   private async loadNamedFont(family: string, url: string): Promise<void> {
@@ -246,6 +258,7 @@ class QuranRepository {
     this.versesBySurah.clear();
     this.versesByPage.clear();
     this.allVerses = [];
+    this.searchNormalizedReady = false;
     for (let i = 1; i <= 114; i++) {
       this.versesBySurah.set(i, []);
     }
@@ -274,7 +287,7 @@ class QuranRepository {
         words,
         endGlyph,
         uthmaniText,
-        normalizedText: normalizeArabic(uthmaniText),
+        normalizedText: "",
         verseKey: `${surahId}:${verseNumber}`,
       };
       this.versesBySurah.get(surahId)?.push(verse);
@@ -352,7 +365,7 @@ class QuranRepository {
 
   getFirstVerseForPage(page: number): { surahId: number; verseNumber: number } {
     const p = ((((page - 1) % 604) + 604) % 604) + 1;
-    const found = this.allVerses.find((v) => v.page === p);
+    const found = this.versesByPage.get(p)?.[0];
     if (found) {
       return { surahId: found.surahId, verseNumber: found.verseNumber };
     }
@@ -370,14 +383,12 @@ class QuranRepository {
     }
     const pStart = ((((pages[0] - 1) % 604) + 604) % 604) + 1;
     const pEnd = ((((pages[pages.length - 1] - 1) % 604) + 604) % 604) + 1;
-    const firstVerse = this.allVerses.find((v) => v.page === pStart) ?? this.allVerses[0];
-    let lastVerse = firstVerse;
-    for (let i = this.allVerses.length - 1; i >= 0; i--) {
-      if (this.allVerses[i].page === pEnd) {
-        lastVerse = this.allVerses[i];
-        break;
-      }
-    }
+    const firstVerse = this.versesByPage.get(pStart)?.[0] ?? this.allVerses[0];
+    const endVerses = this.versesByPage.get(pEnd);
+    const lastVerse =
+      endVerses && endVerses.length > 0
+        ? endVerses[endVerses.length - 1]
+        : firstVerse;
     return {
       firstSurah: this.surahMap.get(firstVerse.surahId) ?? null,
       lastSurah: this.surahMap.get(lastVerse.surahId) ?? null,
@@ -421,6 +432,16 @@ class QuranRepository {
 
     const norm = normalizeArabic(trimmed);
     if (!norm) return [];
+
+    if (!this.searchNormalizedReady) {
+      for (let i = 0; i < this.allVerses.length; i++) {
+        const v = this.allVerses[i];
+        if (!v.normalizedText) {
+          v.normalizedText = normalizeArabic(v.uthmaniText);
+        }
+      }
+      this.searchNormalizedReady = true;
+    }
 
     const results: VerseData[] = [];
     for (const v of this.allVerses) {

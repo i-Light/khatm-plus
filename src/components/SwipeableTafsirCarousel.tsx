@@ -36,7 +36,7 @@ function normalizeTafsirText(raw: string): string[] {
     .filter((paragraph) => paragraph.length > 0);
 }
 
-export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = ({
+export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = React.memo(({
   surahId,
   verseNumber,
   isExpanded,
@@ -670,4 +670,4 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = (
       )}
     </div>
   );
-};
+});

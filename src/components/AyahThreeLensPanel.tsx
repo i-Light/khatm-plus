@@ -26,10 +26,11 @@ export interface AyahThreeLensPanelProps {
   requestedLens?: LensFilter;
   onActiveLensChange?: (lens: LensFilter) => void;
   hideCollapsedHeader?: boolean;
+  isLoading?: boolean;
 }
 type ConnSubFilter = "all" | "citation" | "topic" | "root";
 
-export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
+export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(({
   surahId,
   verseNumber,
   insight,
@@ -41,6 +42,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
   requestedLens,
   onActiveLensChange,
   hideCollapsedHeader = false,
+  isLoading = false,
 }) => {
   const isAr = strings.isArabic;
   const [activeLens, setActiveLens] = useState<LensFilter>(
@@ -385,9 +387,13 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
                 color: colors.textSubtle,
               }}
             >
-              {isAr
-                ? "جارٍ تحميل بصائر التدبر وروابط الآيات..."
-                : "Loading verse connections and Tadabbur insights..."}
+              {isLoading
+                ? isAr
+                  ? "جارٍ تحميل التدبر والروابط..."
+                  : "Loading verse insights..."
+                : isAr
+                  ? "جارٍ تحميل بصائر التدبر وروابط الآيات..."
+                  : "Loading verse connections and Tadabbur insights..."}
             </div>
           ) : (
             <div
@@ -1133,4 +1139,4 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = ({
       )}
     </div>
   );
-};
+});

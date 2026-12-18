@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { quranRepo } from "./data/quranRepository";
 import type { BookmarkEntry, LastReadPosition } from "./data/quranRepository";
 import {
@@ -9,17 +9,28 @@ import {
 } from "./data/strings";
 import { getThemeColors, type AppThemeId } from "./data/themes";
 import { tilawaEngine } from "./engine/tilawaWebEngine";
-import {
-  ContinuousReaderScreen,
-  type ActiveWirdReaderSlot,
-} from "./components/ContinuousReaderScreen";
-import { ReadingHistoryPage } from "./components/ReadingHistoryPage";
+import type { ActiveWirdReaderSlot } from "./components/ContinuousReaderScreen";
 import { UnifiedHomeScreen } from "./components/UnifiedHomeScreen";
-import { UnifiedSettingsModal } from "./components/UnifiedSettingsModal";
 import {
   SacredCelebrationOverlay,
   type CelebrationBurstPayload,
 } from "./components/SacredIllustrationsAndVfx";
+
+const ContinuousReaderScreen = React.lazy(() =>
+  import("./components/ContinuousReaderScreen").then((m) => ({
+    default: m.ContinuousReaderScreen,
+  }))
+);
+const ReadingHistoryPage = React.lazy(() =>
+  import("./components/ReadingHistoryPage").then((m) => ({
+    default: m.ReadingHistoryPage,
+  }))
+);
+const UnifiedSettingsModal = React.lazy(() =>
+  import("./components/UnifiedSettingsModal").then((m) => ({
+    default: m.UnifiedSettingsModal,
+  }))
+);
 import type { AppState, PrayerId, QueuedAlarmItem } from "./types";
 import {
   loadPersistedState,
@@ -43,7 +54,20 @@ const THEME_CYCLE: AppThemeId[] = ["dark", "oled", "sepia", "light"];
 export const App: React.FC = () => {
   const [isReady, setIsReady] = useState(quranRepo.isLoaded);
   const [state, setState] = useState<AppState>(() => loadSyncFallbackState());
-  const [now, setNow] = useState<Date>(() => new Date());
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
+  const [scheduleClock, setScheduleClock] = useState<{
+    dateKey: string;
+    anchor: Date;
+    slotTick: number;
+  }>(() => {
+    const d = new Date();
+    return {
+      dateKey: getCairoDateParts(d).dateKey,
+      anchor: d,
+      slotTick: 0,
+    };
+  });
 
   // Reader navigation (0 = Home, 1..114 = King Fahd ContinuousReaderScreen)
   const [activeSurahId, setActiveSurahId] = useState(0);
@@ -237,23 +261,55 @@ export const App: React.FC = () => {
     root.dir = isArabic ? "rtl" : "ltr";
   }, [colors, isArabic]);
 
-  // Live 1-second clock + 00:01 Africa/Cairo midnight prayer & alarm rollover
+  const sevenDays = useMemo(
+    () => buildSevenDayPreview(state, scheduleClock.anchor),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state, scheduleClock.dateKey]
+  );
+  const todaySchedule = sevenDays[0];
+  const tomorrowSchedule = sevenDays[1];
+  const countdown = useMemo(
+    () => getNextSlotCountdown(todaySchedule, tomorrowSchedule, new Date()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [todaySchedule, tomorrowSchedule, scheduleClock.slotTick]
+  );
+  const stats = useMemo(
+    () => computeStreakAndTodayStats(state, scheduleClock.anchor),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state, scheduleClock.dateKey]
+  );
+
+  // Midnight Africa/Cairo rollover + next-slot window expiry watcher (zero 1-second root re-renders!)
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    const windowEndMs = countdown.targetTime.getTime() + 15 * 60_000 + 250;
+    const checkRollover = () => {
       const tick = new Date();
-      setNow(tick);
       const cairo = getCairoDateParts(tick);
       if (cairo.dateKey !== lastCairoDateRef.current) {
         lastCairoDateRef.current = cairo.dateKey;
+        setScheduleClock((c) => ({
+          dateKey: cairo.dateKey,
+          anchor: tick,
+          slotTick: c.slotTick + 1,
+        }));
         void reschedule48HourNotifications(
-          state,
+          stateRef.current,
           (title) => showToast(title),
           tick
         ).then(setQueuedAlarms);
+      } else if (tick.getTime() >= windowEndMs) {
+        setScheduleClock((c) => ({ ...c, slotTick: c.slotTick + 1 }));
       }
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [state, showToast]);
+    };
+
+    const intervalId = window.setInterval(checkRollover, 30_000);
+    const delayMs = Math.max(1000, Math.min(2_147_483_647, windowEndMs - Date.now()));
+    const timeoutId = window.setTimeout(checkRollover, delayMs);
+    return () => {
+      window.clearInterval(intervalId);
+      window.clearTimeout(timeoutId);
+    };
+  }, [countdown.targetTime, showToast]);
 
   // Reschedule 48-hour alarm queue whenever spacing, extraSlot, location, or completions change
   useEffect(() => {
@@ -323,21 +379,6 @@ export const App: React.FC = () => {
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
-
-  const sevenDays = useMemo(
-    () => buildSevenDayPreview(state, now),
-    [state, now]
-  );
-  const todaySchedule = sevenDays[0];
-  const tomorrowSchedule = sevenDays[1];
-  const countdown = useMemo(
-    () => getNextSlotCountdown(todaySchedule, tomorrowSchedule, now),
-    [todaySchedule, tomorrowSchedule, now]
-  );
-  const stats = useMemo(
-    () => computeStreakAndTodayStats(state, now),
-    [state, now]
-  );
 
   const triggerMistakeVibration = useCallback((strength: number) => {
     try {
@@ -691,8 +732,21 @@ export const App: React.FC = () => {
     );
   }, [todaySchedule, handleToggleSlotDone, isArabic, showToast]);
 
+  const stableWirdPagesRef = useRef<number[]>([]);
+
   const activeWirdReaderSlot: ActiveWirdReaderSlot | null = useMemo(() => {
     if (!activeWirdSlotId) return null;
+    const stabilizePages = (candidate: number[]): number[] => {
+      const prev = stableWirdPagesRef.current;
+      if (
+        prev.length === candidate.length &&
+        prev.every((p, idx) => p === candidate[idx])
+      ) {
+        return prev;
+      }
+      stableWirdPagesRef.current = candidate;
+      return candidate;
+    };
     if (activeWirdSlotId === "extra") {
       const basePages =
         todaySchedule.slots.find((s) => s.assignedPages.length > 0)
@@ -707,7 +761,7 @@ export const App: React.FC = () => {
         : (pendingExtraBySlot.extra ?? []).filter(
             (p) => !savedExtraPages.includes(p)
           );
-      const effectivePages = [...savedExtraPages, ...pendingExtras];
+      const effectivePages = stabilizePages([...savedExtraPages, ...pendingExtras]);
       const extraCount = Math.max(0, effectivePages.length - basePages.length);
 
       return {
@@ -733,7 +787,7 @@ export const App: React.FC = () => {
       : (pendingExtraBySlot[found.id] ?? []).filter(
           (p) => !basePages.includes(p)
         );
-    const effectivePages = [...basePages, ...pendingExtras];
+    const effectivePages = stabilizePages([...basePages, ...pendingExtras]);
     const standardBase = found.done
       ? (found.basePageCount ?? 4)
       : basePages.length;
@@ -853,173 +907,226 @@ export const App: React.FC = () => {
           onShowToast={showToast}
         />
       ) : (
-        <ContinuousReaderScreen
-          surahId={activeSurahId}
-          initialVerse={activeInitialVerse}
-          fontSizeSp={effectiveFontSize}
-          maxFontSize={maxFontSize}
-          onFontSizeChange={(sz) => {
-            setFontSizeSp(sz);
-            quranRepo.saveFontSizeSp(sz);
-          }}
-          autoScrollSpeed={autoScrollSpeed}
-          onAutoScrollSpeedChange={(sp) => {
-            setAutoScrollSpeed(sp);
-            quranRepo.saveAutoScrollSpeed(sp);
-          }}
-          strings={strings}
-          colors={colors}
-          currentTheme={currentTheme}
-          onThemeSelect={handleThemeSelect}
-          isTajweedEnabled={isTajweedEnabled}
-          onTajweedEnabledChange={(on) => {
-            setIsTajweedEnabled(on);
-            quranRepo.saveTajweedEnabled(on);
-          }}
-          bookmarks={bookmarks}
-          onToggleBookmark={(sid, vid) => {
-            const added = quranRepo.toggleBookmark(sid, vid);
-            setBookmarks(quranRepo.getBookmarks());
-            return added;
-          }}
-          onNavigateToSurah={(sid, vid) =>
-            handleOpenSurah(sid, vid, Boolean(activeWirdSlotId))
+        <Suspense
+          fallback={
+            <div
+              style={{
+                height: "100dvh",
+                width: "100%",
+                backgroundColor: colors.background,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <div className="qt-spinner" />
+            </div>
           }
-          onOpenPage={(pg) =>
-            handleOpenPage(pg, Boolean(activeWirdSlotId))
-          }
-          onSaveReadingPosition={(sid, vid) => {
-            quranRepo.saveLastReadPosition(sid, vid);
-            setLastRead({ surahId: sid, verseNumber: vid });
-          }}
-          onBackToHome={() => {
-            void tilawaEngine.stopListening();
-            setActiveSurahId(0);
-            setHistoryRefreshKey((k) => k + 1);
-          }}
-          onOpenSettings={() => setShowSettingsDialog(true)}
-          voiceFollowEnabled={voiceFollowEnabled}
-          onVoiceFollowChange={(on) => {
-            setVoiceFollowEnabled(on);
-            quranRepo.saveVoiceFollowEnabled(on);
-          }}
-          voiceMistakesEnabled={voiceMistakesEnabled}
-          voiceHighlightOpacity={voiceHighlightOpacity}
-          voiceVibrateEnabled={voiceVibrateEnabled}
-          voiceVibrateStrength={voiceVibrateStrength}
-          onVibrateAlert={triggerMistakeVibration}
-          onShowToast={showToast}
-          activeWirdSlot={activeWirdReaderSlot}
-          pagesReadToday={stats.pagesReadToday}
-          dailyPagesGoal={state.dailyPagesGoal || 20}
-          onLogFreeWirdPages={handleLogFreeWirdPages}
-        />
+        >
+          <ContinuousReaderScreen
+            surahId={activeSurahId}
+            initialVerse={activeInitialVerse}
+            fontSizeSp={effectiveFontSize}
+            maxFontSize={maxFontSize}
+            onFontSizeChange={(sz) => {
+              setFontSizeSp(sz);
+              quranRepo.saveFontSizeSp(sz);
+            }}
+            autoScrollSpeed={autoScrollSpeed}
+            onAutoScrollSpeedChange={(sp) => {
+              setAutoScrollSpeed(sp);
+              quranRepo.saveAutoScrollSpeed(sp);
+            }}
+            strings={strings}
+            colors={colors}
+            currentTheme={currentTheme}
+            onThemeSelect={handleThemeSelect}
+            isTajweedEnabled={isTajweedEnabled}
+            onTajweedEnabledChange={(on) => {
+              setIsTajweedEnabled(on);
+              quranRepo.saveTajweedEnabled(on);
+            }}
+            bookmarks={bookmarks}
+            onToggleBookmark={(sid, vid) => {
+              const added = quranRepo.toggleBookmark(sid, vid);
+              setBookmarks(quranRepo.getBookmarks());
+              return added;
+            }}
+            onNavigateToSurah={(sid, vid) =>
+              handleOpenSurah(sid, vid, Boolean(activeWirdSlotId))
+            }
+            onOpenPage={(pg) =>
+              handleOpenPage(pg, Boolean(activeWirdSlotId))
+            }
+            onSaveReadingPosition={(sid, vid) => {
+              quranRepo.saveLastReadPosition(sid, vid);
+              setLastRead({ surahId: sid, verseNumber: vid });
+            }}
+            onBackToHome={() => {
+              void tilawaEngine.stopListening();
+              setActiveSurahId(0);
+              setHistoryRefreshKey((k) => k + 1);
+            }}
+            onOpenSettings={() => setShowSettingsDialog(true)}
+            voiceFollowEnabled={voiceFollowEnabled}
+            onVoiceFollowChange={(on) => {
+              setVoiceFollowEnabled(on);
+              quranRepo.saveVoiceFollowEnabled(on);
+            }}
+            voiceMistakesEnabled={voiceMistakesEnabled}
+            voiceHighlightOpacity={voiceHighlightOpacity}
+            voiceVibrateEnabled={voiceVibrateEnabled}
+            voiceVibrateStrength={voiceVibrateStrength}
+            onVibrateAlert={triggerMistakeVibration}
+            onShowToast={showToast}
+            activeWirdSlot={activeWirdReaderSlot}
+            pagesReadToday={stats.pagesReadToday}
+            dailyPagesGoal={state.dailyPagesGoal || 20}
+            onLogFreeWirdPages={handleLogFreeWirdPages}
+          />
+        </Suspense>
       )}
 
       {/* Full-Page Reading History Overlay */}
       {showHistory && (
-        <ReadingHistoryPage
-          refreshKey={historyRefreshKey}
-          strings={strings}
-          colors={colors}
-          onOpen={(sid, vid) => {
-            setShowHistory(false);
-            handleOpenSurah(sid, vid, false);
-          }}
-          onDismiss={() => setShowHistory(false)}
-        />
+        <Suspense
+          fallback={
+            <div
+              style={{
+                position: "fixed",
+                inset: 0,
+                zIndex: 90,
+                backgroundColor: colors.background,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <div className="qt-spinner" />
+            </div>
+          }
+        >
+          <ReadingHistoryPage
+            refreshKey={historyRefreshKey}
+            strings={strings}
+            colors={colors}
+            onOpen={(sid, vid) => {
+              setShowHistory(false);
+              handleOpenSurah(sid, vid, false);
+            }}
+            onDismiss={() => setShowHistory(false)}
+          />
+        </Suspense>
       )}
 
       {/* Full-Page Icon-Rich Settings Overlay */}
       {showSettingsDialog && (
-        <UnifiedSettingsModal
-          state={state}
-          todaySchedule={todaySchedule}
-          queuedAlarms={queuedAlarms}
-          notifPermission={notifPermission}
-          currentTheme={currentTheme}
-          currentLanguage={currentLanguage}
-          isTajweedEnabled={isTajweedEnabled}
-          fontSizeSp={effectiveFontSize}
-          maxFontSize={maxFontSize}
-          autoScrollSpeed={autoScrollSpeed}
-          voiceFollowEnabled={voiceFollowEnabled}
-          voiceMistakesEnabled={voiceMistakesEnabled}
-          voiceHighlightOpacity={voiceHighlightOpacity}
-          voiceVibrateEnabled={voiceVibrateEnabled}
-          voiceVibrateStrength={voiceVibrateStrength}
-          strings={strings}
-          colors={colors}
-          onThemeSelect={handleThemeSelect}
-          onLanguageSelect={(lang) => {
-            setCurrentLanguage(lang);
-            quranRepo.saveAppLanguage(lang);
-          }}
-          onTajweedEnabledChange={(on) => {
-            setIsTajweedEnabled(on);
-            quranRepo.saveTajweedEnabled(on);
-          }}
-          onFontSizeChange={(sz) => {
-            setFontSizeSp(sz);
-            quranRepo.saveFontSizeSp(sz);
-          }}
-          onAutoScrollSpeedChange={(sp) => {
-            setAutoScrollSpeed(sp);
-            quranRepo.saveAutoScrollSpeed(sp);
-          }}
-          onVoiceFollowChange={(on) => {
-            setVoiceFollowEnabled(on);
-            quranRepo.saveVoiceFollowEnabled(on);
-          }}
-          onVoiceMistakesChange={(on) => {
-            setVoiceMistakesEnabled(on);
-            quranRepo.saveVoiceMistakesEnabled(on);
-          }}
-          onVoiceHighlightOpacityChange={(op) => {
-            setVoiceHighlightOpacity(op);
-            quranRepo.saveVoiceHighlightOpacity(op);
-          }}
-          onVoiceVibrateChange={(on) => {
-            setVoiceVibrateEnabled(on);
-            quranRepo.saveVoiceVibrateEnabled(on);
-          }}
-          onVoiceVibrateStrengthChange={(st) => {
-            setVoiceVibrateStrength(st);
-            quranRepo.saveVoiceVibrateStrength(st);
-          }}
-          onPreviewVibration={triggerMistakeVibration}
-          onUpdateSpacing={(prayer, minutes) =>
-            setState((prev) => ({
-              ...prev,
-              spacingMin: { ...prev.spacingMin, [prayer]: minutes },
-            }))
+        <Suspense
+          fallback={
+            <div
+              style={{
+                position: "fixed",
+                inset: 0,
+                zIndex: 90,
+                backgroundColor: colors.background,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <div className="qt-spinner" />
+            </div>
           }
-          onApplySpacingToAll={(minutes) =>
-            setState((prev) => ({
-              ...prev,
-              spacingMin: {
-                fajr: minutes,
-                dhuhr: minutes,
-                asr: minutes,
-                maghrib: minutes,
-                isha: minutes,
-              },
-            }))
-          }
-          onUpdateExtraSlot={(patch) =>
-            setState((prev) => ({
-              ...prev,
-              extraSlot: { ...prev.extraSlot, ...patch },
-            }))
-          }
-          onUpdateLocation={(location) =>
-            setState((prev) => ({ ...prev, location }))
-          }
-          onRefreshNotifPermission={setNotifPermission}
-          onExportBackupXml={handleExportXml}
-          onImportBackupXml={() => fileInputRef.current?.click()}
-          onDismiss={() => setShowSettingsDialog(false)}
-        />
+        >
+          <UnifiedSettingsModal
+            state={state}
+            todaySchedule={todaySchedule}
+            queuedAlarms={queuedAlarms}
+            notifPermission={notifPermission}
+            currentTheme={currentTheme}
+            currentLanguage={currentLanguage}
+            isTajweedEnabled={isTajweedEnabled}
+            fontSizeSp={effectiveFontSize}
+            maxFontSize={maxFontSize}
+            autoScrollSpeed={autoScrollSpeed}
+            voiceFollowEnabled={voiceFollowEnabled}
+            voiceMistakesEnabled={voiceMistakesEnabled}
+            voiceHighlightOpacity={voiceHighlightOpacity}
+            voiceVibrateEnabled={voiceVibrateEnabled}
+            voiceVibrateStrength={voiceVibrateStrength}
+            strings={strings}
+            colors={colors}
+            onThemeSelect={handleThemeSelect}
+            onLanguageSelect={(lang) => {
+              setCurrentLanguage(lang);
+              quranRepo.saveAppLanguage(lang);
+            }}
+            onTajweedEnabledChange={(on) => {
+              setIsTajweedEnabled(on);
+              quranRepo.saveTajweedEnabled(on);
+            }}
+            onFontSizeChange={(sz) => {
+              setFontSizeSp(sz);
+              quranRepo.saveFontSizeSp(sz);
+            }}
+            onAutoScrollSpeedChange={(sp) => {
+              setAutoScrollSpeed(sp);
+              quranRepo.saveAutoScrollSpeed(sp);
+            }}
+            onVoiceFollowChange={(on) => {
+              setVoiceFollowEnabled(on);
+              quranRepo.saveVoiceFollowEnabled(on);
+            }}
+            onVoiceMistakesChange={(on) => {
+              setVoiceMistakesEnabled(on);
+              quranRepo.saveVoiceMistakesEnabled(on);
+            }}
+            onVoiceHighlightOpacityChange={(op) => {
+              setVoiceHighlightOpacity(op);
+              quranRepo.saveVoiceHighlightOpacity(op);
+            }}
+            onVoiceVibrateChange={(on) => {
+              setVoiceVibrateEnabled(on);
+              quranRepo.saveVoiceVibrateEnabled(on);
+            }}
+            onVoiceVibrateStrengthChange={(st) => {
+              setVoiceVibrateStrength(st);
+              quranRepo.saveVoiceVibrateStrength(st);
+            }}
+            onPreviewVibration={triggerMistakeVibration}
+            onUpdateSpacing={(prayer, minutes) =>
+              setState((prev) => ({
+                ...prev,
+                spacingMin: { ...prev.spacingMin, [prayer]: minutes },
+              }))
+            }
+            onApplySpacingToAll={(minutes) =>
+              setState((prev) => ({
+                ...prev,
+                spacingMin: {
+                  fajr: minutes,
+                  dhuhr: minutes,
+                  asr: minutes,
+                  maghrib: minutes,
+                  isha: minutes,
+                },
+              }))
+            }
+            onUpdateExtraSlot={(patch) =>
+              setState((prev) => ({
+                ...prev,
+                extraSlot: { ...prev.extraSlot, ...patch },
+              }))
+            }
+            onUpdateLocation={(location) =>
+              setState((prev) => ({ ...prev, location }))
+            }
+            onRefreshNotifPermission={setNotifPermission}
+            onExportBackupXml={handleExportXml}
+            onImportBackupXml={() => fileInputRef.current?.click()}
+            onDismiss={() => setShowSettingsDialog(false)}
+          />
+        </Suspense>
       )}
 
       {/* Hidden File Input for XML Backup Restore */}
