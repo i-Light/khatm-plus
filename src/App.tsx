@@ -261,26 +261,84 @@ export const App: React.FC = () => {
     root.dir = isArabic ? "rtl" : "ltr";
   }, [colors, isArabic]);
 
-  const sevenDays = useMemo(
-    () => buildSevenDayPreview(state, scheduleClock.anchor),
+  // Interactive Time-of-Day Simulator state (null = Live wall-clock time)
+  const [simNowMs, setSimNowMs] = useState<number | null>(null);
+  const [simPlaying, setSimPlaying] = useState<boolean>(false);
+  const [simSpeed, setSimSpeed] = useState<number>(300);
+  const [showTimeSim, setShowTimeSim] = useState<boolean>(false);
+  const [liveSimPreviewTick, setLiveSimPreviewTick] = useState<number>(0);
+
+  // Keep live clock readout ticking at 1Hz only while Time Simulator is open in LIVE mode
+  useEffect(() => {
+    if (!showTimeSim || simNowMs !== null) return;
+    const id = window.setInterval(
+      () => setLiveSimPreviewTick((t) => t + 1),
+      1000
+    );
+    return () => window.clearInterval(id);
+  }, [showTimeSim, simNowMs]);
+
+  // Smooth fast-forward playback loop (~25fps state commits for silky SVG & countdown updates)
+  useEffect(() => {
+    if (!simPlaying) return;
+    let rafId = 0;
+    let lastFrame = performance.now();
+    let accumSimDeltaMs = 0;
+    let lastCommit = performance.now();
+
+    const step = (nowPerf: number) => {
+      const dtReal = Math.min(100, Math.max(0, nowPerf - lastFrame));
+      lastFrame = nowPerf;
+      accumSimDeltaMs += dtReal * simSpeed;
+
+      if (nowPerf - lastCommit >= 36) {
+        const deltaToApply = accumSimDeltaMs;
+        accumSimDeltaMs = 0;
+        lastCommit = nowPerf;
+        setSimNowMs((prev) => (prev ?? Date.now()) + deltaToApply);
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [simPlaying, simSpeed]);
+
+  const effectiveNow = useMemo(
+    () => (simNowMs !== null ? new Date(simNowMs) : new Date()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, scheduleClock.dateKey]
+    [simNowMs, scheduleClock.slotTick, scheduleClock.dateKey, liveSimPreviewTick]
+  );
+  const effectiveDateKey = getCairoDateParts(effectiveNow).dateKey;
+
+  const sevenDays = useMemo(
+    () =>
+      buildSevenDayPreview(
+        state,
+        simNowMs !== null ? effectiveNow : scheduleClock.anchor
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state, effectiveDateKey]
   );
   const todaySchedule = sevenDays[0];
   const tomorrowSchedule = sevenDays[1];
   const countdown = useMemo(
-    () => getNextSlotCountdown(todaySchedule, tomorrowSchedule, new Date()),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [todaySchedule, tomorrowSchedule, scheduleClock.slotTick]
+    () => getNextSlotCountdown(todaySchedule, tomorrowSchedule, effectiveNow),
+    [todaySchedule, tomorrowSchedule, effectiveNow]
   );
   const stats = useMemo(
-    () => computeStreakAndTodayStats(state, scheduleClock.anchor),
+    () =>
+      computeStreakAndTodayStats(
+        state,
+        simNowMs !== null ? effectiveNow : scheduleClock.anchor
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, scheduleClock.dateKey]
+    [state, effectiveDateKey]
   );
 
   // Midnight Africa/Cairo rollover + next-slot window expiry watcher (zero 1-second root re-renders!)
   useEffect(() => {
+    if (simNowMs !== null) return;
     const windowEndMs = countdown.targetTime.getTime() + 15 * 60_000 + 250;
     const checkRollover = () => {
       const tick = new Date();
@@ -309,7 +367,7 @@ export const App: React.FC = () => {
       window.clearInterval(intervalId);
       window.clearTimeout(timeoutId);
     };
-  }, [countdown.targetTime, showToast]);
+  }, [countdown.targetTime, showToast, simNowMs]);
 
   // Reschedule 48-hour alarm queue whenever spacing, extraSlot, location, or completions change
   useEffect(() => {
@@ -879,6 +937,27 @@ export const App: React.FC = () => {
           daysRemainingForKhatma={stats.daysRemainingForKhatma}
           lastRead={lastRead}
           bookmarks={bookmarks}
+          effectiveNow={effectiveNow}
+          simulatedNowMs={simNowMs}
+          simPlaying={simPlaying}
+          simSpeed={simSpeed}
+          showTimeSim={showTimeSim}
+          onToggleTimeSim={() => setShowTimeSim((v) => !v)}
+          onSetSimulatedTime={(nextInstant) => setSimNowMs(nextInstant.getTime())}
+          onToggleSimPlay={() => {
+            setSimPlaying((playing) => {
+              const next = !playing;
+              if (next) {
+                setSimNowMs((curr) => curr ?? Date.now());
+              }
+              return next;
+            });
+          }}
+          onSetSimSpeed={(sp) => setSimSpeed(sp)}
+          onResetSimLive={() => {
+            setSimPlaying(false);
+            setSimNowMs(null);
+          }}
           onOpenWirdSlot={handleOpenWirdSlot}
           onToggleSlotDone={handleToggleSlotDone}
           onToggleExtraDone={handleToggleExtraDone}

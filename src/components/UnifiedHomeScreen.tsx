@@ -28,8 +28,9 @@ import {
   FivePrayerSegmentedRing,
   getPrayerAtmosphereCaption,
   LiveVoiceEqualizer,
-  resolvePrayerSkyPhase,
+  resolveAstronomicalSkyPhase,
 } from "./SacredIllustrationsAndVfx";
+import { TimeSimulatorSidebar } from "./TimeSimulatorSidebar";
 import {
   BellAlarmIcon,
   CalendarPlanIcon,
@@ -64,6 +65,16 @@ interface UnifiedHomeScreenProps {
   daysRemainingForKhatma: number;
   lastRead: LastReadPosition | null;
   bookmarks: BookmarkEntry[];
+  effectiveNow: Date;
+  simulatedNowMs: number | null;
+  simPlaying: boolean;
+  simSpeed: number;
+  showTimeSim: boolean;
+  onToggleTimeSim: () => void;
+  onSetSimulatedTime: (nextInstant: Date) => void;
+  onToggleSimPlay: () => void;
+  onSetSimSpeed: (speed: number) => void;
+  onResetSimLive: () => void;
   onOpenWirdSlot: (pages: number[], slotId: PrayerId | "extra") => void;
   onToggleSlotDone: (slotId: PrayerId) => void;
   onToggleExtraDone: () => void;
@@ -95,26 +106,34 @@ function formatCountdown(totalSec: number, isAr: boolean): string {
     : `in ${m}m ${String(s).padStart(2, "0")}s`;
 }
 
-const LiveCountdownText: React.FC<{ targetTime: Date; isAr: boolean }> = React.memo(
-  ({ targetTime, isAr }) => {
-    const [remainingSec, setRemainingSec] = useState<number>(() =>
-      Math.max(0, Math.floor((targetTime.getTime() - Date.now()) / 1000))
-    );
+const LiveCountdownText: React.FC<{
+  targetTime: Date;
+  isAr: boolean;
+  simulatedNowMs?: number | null;
+}> = React.memo(({ targetTime, isAr, simulatedNowMs = null }) => {
+  const [liveSec, setLiveSec] = useState<number>(() =>
+    Math.max(0, Math.floor((targetTime.getTime() - Date.now()) / 1000))
+  );
 
-    useEffect(() => {
-      const update = () => {
-        setRemainingSec(
-          Math.max(0, Math.floor((targetTime.getTime() - Date.now()) / 1000))
-        );
-      };
-      update();
-      const id = window.setInterval(update, 1000);
-      return () => window.clearInterval(id);
-    }, [targetTime]);
+  useEffect(() => {
+    if (simulatedNowMs !== null) return;
+    const update = () => {
+      setLiveSec(
+        Math.max(0, Math.floor((targetTime.getTime() - Date.now()) / 1000))
+      );
+    };
+    update();
+    const id = window.setInterval(update, 1000);
+    return () => window.clearInterval(id);
+  }, [targetTime, simulatedNowMs]);
 
-    return <>{formatCountdown(remainingSec, isAr)}</>;
-  }
-);
+  const remainingSec =
+    simulatedNowMs !== null
+      ? Math.max(0, Math.floor((targetTime.getTime() - simulatedNowMs) / 1000))
+      : liveSec;
+
+  return <>{formatCountdown(remainingSec, isAr)}</>;
+});
 
 export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   state,
@@ -130,6 +149,16 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   daysRemainingForKhatma,
   lastRead,
   bookmarks,
+  effectiveNow,
+  simulatedNowMs,
+  simPlaying,
+  simSpeed,
+  showTimeSim,
+  onToggleTimeSim,
+  onSetSimulatedTime,
+  onToggleSimPlay,
+  onSetSimSpeed,
+  onResetSimLive,
   onOpenWirdSlot,
   onToggleSlotDone,
   onToggleExtraDone,
@@ -266,14 +295,18 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   }, [todaySchedule.slots]);
 
   const skyPhase = useMemo(
-    () => resolvePrayerSkyPhase(countdown.slotId),
-    [countdown.slotId]
+    () =>
+      resolveAstronomicalSkyPhase(
+        effectiveNow,
+        todaySchedule,
+        countdown.slotId
+      ),
+    [effectiveNow, todaySchedule, countdown.slotId]
   );
 
   const last7Heatmap = useMemo(() => {
-    const now = new Date();
     return Array.from({ length: 7 }, (_, i) => {
-      const d = addCairoDays(now, i - 6);
+      const d = addCairoDays(effectiveNow, i - 6);
       const parts = getCairoDateParts(d);
       const weekday = new Intl.DateTimeFormat(
         isAr ? "ar-EG-u-nu-latn" : "en-US",
@@ -291,7 +324,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
         isToday: i === 6,
       };
     });
-  }, [state.completedSlots, isAr]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.completedSlots, isAr, todaySchedule.dateKey]);
 
   const nextVisual = PRAYER_VISUALS[countdown.slotId] ?? PRAYER_VISUALS.fajr;
 
@@ -301,14 +335,13 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
         todaySchedule.hijriLabel ? ` • ${todaySchedule.hijriLabel}` : ""
       }`;
     }
-    const nowDate = new Date();
     const greg = toWesternNumerals(
       new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
         timeZone: "Africa/Cairo",
         weekday: "short",
         day: "numeric",
         month: "short",
-      }).format(nowDate)
+      }).format(effectiveNow)
     );
     let hijri = "";
     try {
@@ -318,12 +351,13 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
           day: "numeric",
           month: "long",
           year: "numeric",
-        }).format(nowDate)
+        }).format(effectiveNow)
       );
     } catch {
       hijri = todaySchedule.hijriLabel;
     }
     return hijri ? `${greg} • ${hijri}` : greg;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAr, todaySchedule]);
 
   const localizedCountdownLabel = useMemo(() => {
@@ -334,7 +368,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
       asr: "ورد العصر",
       maghrib: "ورد المغرب",
       isha: "ورد العشاء",
-      extra: "ورد السحر والقيام",
+      extra: "ورد السَّحَر",
     };
     const base = slotNamesAr[countdown.slotId] ?? countdown.label;
     return countdown.label.includes("Tomorrow") ? `${base} (غداً)` : base;
@@ -346,7 +380,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
       countdown.sublabel
         .replace(/Tomorrow\s*•\s*/i, "غداً • ")
         .replace(/Adhan\s*\+\s*(\d+)m/i, "الأذان + $1 د")
-        .replace(/Fajr\s*-\s*(\d+)m/i, "الفجر -$1 د")
+        .replace(/(?:Locked at\s*)?Fajr\s*-\s*(\d+)\s*m(?:in)?/i, "قبل الفجر بـ $1 د")
     );
   }, [isAr, countdown.sublabel]);
 
@@ -492,6 +526,74 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
           >
             <button
               type="button"
+              onClick={onToggleTimeSim}
+              className="qt-tap-btn"
+              title={
+                simulatedNowMs !== null
+                  ? `${isAr ? "محاكاة: " : "SIM: "}${toWesternNumerals(
+                      formatCairoTime(effectiveNow)
+                    )}`
+                  : isAr
+                    ? "محاكي الوقت والخط الزمني"
+                    : "Time-of-Day Timeline Simulator"
+              }
+              aria-label={isAr ? "محاكي الوقت" : "Time Simulator"}
+              style={{
+                position: "relative",
+                width: 38,
+                height: 38,
+                borderRadius: 12,
+                backgroundColor:
+                  showTimeSim || simulatedNowMs !== null
+                    ? `${colors.accentGold}26`
+                    : colors.pillBackground,
+                border: `1px solid ${
+                  showTimeSim || simulatedNowMs !== null
+                    ? colors.accentGold
+                    : colors.pillBorder
+                }`,
+                color:
+                  showTimeSim || simulatedNowMs !== null
+                    ? colors.accentGold
+                    : colors.textPrimary,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15.5 14" />
+              </svg>
+              {simulatedNowMs !== null && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    top: -2,
+                    insetInlineEnd: -2,
+                    width: 9,
+                    height: 9,
+                    borderRadius: "50%",
+                    backgroundColor: colors.accentGold,
+                    border: `2px solid ${colors.background}`,
+                    boxShadow: `0 0 8px ${colors.accentGold}`,
+                  }}
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={onCycleTheme}
               className="qt-tap-btn"
               title={isAr ? "تغيير المظهر" : "Switch theme"}
@@ -597,6 +699,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   phase={skyPhase}
                   isDark={colors.isDark}
                   isArabic={isAr}
+                  currentTime={effectiveNow}
+                  schedule={todaySchedule}
                 />
 
                 {/* 1. Top Floating Metadata Chips (Date + Streak) */}
@@ -682,7 +786,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     zIndex: 1,
                     marginTop: 26,
                     marginBottom: 20,
-                    maxWidth: "63%",
+                    maxWidth: "min(100%, clamp(224px, 64%, 340px))",
                     display: "flex",
                     flexDirection: "column",
                     gap: 8,
@@ -724,7 +828,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     <div style={{ minWidth: 0 }}>
                       <div
                         style={{
-                          fontSize: 19,
+                          fontSize: "clamp(16.5px, 4.6vw, 19px)",
                           fontWeight: 850,
                           color: colors.textPrimary,
                           lineHeight: 1.18,
@@ -739,7 +843,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       <div
                         className="tnum"
                         style={{
-                          fontSize: 20.5,
+                          fontSize: "clamp(18px, 5vw, 20.5px)",
                           fontWeight: 900,
                           color: colors.accentEmerald,
                           lineHeight: 1.22,
@@ -749,6 +853,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                         <LiveCountdownText
                           targetTime={countdown.targetTime}
                           isAr={isAr}
+                          simulatedNowMs={simulatedNowMs}
                         />
                       </div>
                     </div>
@@ -2987,6 +3092,23 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
           </div>
         </nav>
       </div>
+
+      <TimeSimulatorSidebar
+        isOpen={showTimeSim}
+        onClose={onToggleTimeSim}
+        effectiveNow={effectiveNow}
+        isSimulating={simulatedNowMs !== null}
+        isPlaying={simPlaying}
+        speed={simSpeed}
+        skyPhase={skyPhase}
+        todaySchedule={todaySchedule}
+        strings={strings}
+        colors={colors}
+        onSetSimulatedTime={onSetSimulatedTime}
+        onTogglePlay={onToggleSimPlay}
+        onSetSpeed={onSetSimSpeed}
+        onResetLive={onResetSimLive}
+      />
 
       <NiyyahRewardsModal
         isOpen={showHomeNiyyahModal}

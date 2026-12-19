@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import type { ThemeColors } from "../data/themes";
-import type { PrayerId } from "../types";
+import { getCairoDateParts } from "../lib/prayers";
+import type { ComputedDaySchedule, PrayerId } from "../types";
 
 export type PrayerSkyPhase =
   | "sahar"
@@ -28,6 +29,44 @@ export function resolvePrayerSkyPhase(
     default:
       return "isha";
   }
+}
+
+function dateToCairoMinutes(d: Date): number {
+  const p = getCairoDateParts(d);
+  return p.hour * 60 + p.minute + d.getUTCSeconds() / 60;
+}
+
+/**
+ * Computes the true astronomical Cairo sky phase for `now` against today's
+ * prayer & sunrise timestamps (including the Islamic Last Third of the Night / Sahar),
+ * preventing post-Isha night hours from prematurely showing tomorrow's Fajr dawn sky.
+ */
+export function resolveAstronomicalSkyPhase(
+  now: Date,
+  schedule?: ComputedDaySchedule | null,
+  fallbackSlotId?: PrayerId | "extra" | null
+): PrayerSkyPhase {
+  if (!schedule || schedule.slots.length < 5) {
+    return resolvePrayerSkyPhase(fallbackSlotId);
+  }
+  const minNow = dateToCairoMinutes(now);
+  const byId = new Map(schedule.slots.map((s) => [s.id, dateToCairoMinutes(s.prayerTime)]));
+  const fajrM = byId.get("fajr") ?? 313;
+  const sunriseM = dateToCairoMinutes(schedule.sunrise);
+  const asrM = byId.get("asr") ?? 880;
+  const maghribM = byId.get("maghrib") ?? 1019;
+  const ishaM = byId.get("isha") ?? 1102;
+
+  // Night spans from Maghrib to Fajr; Last Third of Night (Sahar) begins 1/3 before Fajr
+  const nightLen = 1440 - maghribM + fajrM;
+  const saharStartM = Math.max(0, fajrM - nightLen / 3);
+
+  if (minNow >= ishaM || minNow < saharStartM) return "isha";
+  if (minNow < fajrM - 12) return "sahar";
+  if (minNow < sunriseM + 42) return "fajr";
+  if (minNow < asrM - 18) return "dhuhr";
+  if (minNow < maghribM - 18) return "asr";
+  return "maghrib";
 }
 
 interface SkyPalette {
@@ -313,6 +352,78 @@ function getSkyPalette(phase: PrayerSkyPhase, isDark: boolean): SkyPalette {
   };
   const meta = labelMap[phase];
 
+  const lightPhaseOverrides: Record<
+    PrayerSkyPhase,
+    Partial<SkyPalette>
+  > = {
+    sahar: {
+      skyDeep: "#E6ECF5",
+      skyMid: "#BACCE4",
+      skyVista: "#5175A8",
+      horizonCore: "#FFF3C4",
+      horizonAmber: "#E5B454",
+      wallCobaltDark: "#142F59",
+      wallCobaltMid: "#1E457E",
+      wallCobaltLight: "#2E60A1",
+      tileMid: "#1D437A",
+    },
+    fajr: {
+      skyDeep: "#EEF2F7",
+      skyMid: "#D4E1F0",
+      skyVista: "#8FB2D8",
+      horizonCore: "#FFF0CE",
+      horizonAmber: "#F2A566",
+      wallCobaltDark: "#1A3E70",
+      wallCobaltMid: "#265591",
+      wallCobaltLight: "#3972B2",
+      tileMid: "#26548F",
+    },
+    dhuhr: {
+      skyDeep: "#EFF5FA",
+      skyMid: "#D6E8F7",
+      skyVista: "#89BBE6",
+      horizonCore: "#FFFBE2",
+      horizonAmber: "#F6CE6B",
+      wallCobaltDark: "#1B467B",
+      wallCobaltMid: "#2861A1",
+      wallCobaltLight: "#3D7EC0",
+      tileMid: "#2A5F9E",
+    },
+    asr: {
+      skyDeep: "#F2EFE8",
+      skyMid: "#DCE3EE",
+      skyVista: "#94B3D6",
+      horizonCore: "#FFF1C2",
+      horizonAmber: "#F0AE49",
+      wallCobaltDark: "#1D3F6E",
+      wallCobaltMid: "#29568F",
+      wallCobaltLight: "#3B70AD",
+      tileMid: "#28538B",
+    },
+    maghrib: {
+      skyDeep: "#EFECE9",
+      skyMid: "#D5D9EA",
+      skyVista: "#7C93C4",
+      horizonCore: "#FFECC2",
+      horizonAmber: "#F0924D",
+      wallCobaltDark: "#193463",
+      wallCobaltMid: "#254984",
+      wallCobaltLight: "#3763A3",
+      tileMid: "#224680",
+    },
+    isha: {
+      skyDeep: "#E7EDF5",
+      skyMid: "#BCCDE3",
+      skyVista: "#4C6FA3",
+      horizonCore: "#FFF3C6",
+      horizonAmber: "#E6B552",
+      wallCobaltDark: "#132D57",
+      wallCobaltMid: "#1D437B",
+      wallCobaltLight: "#2C5C9E",
+      tileMid: "#1C4177",
+    },
+  };
+
   return {
     skyDeep: "#EEF3F8",
     skyMid: "#D8E6F3",
@@ -337,12 +448,93 @@ function getSkyPalette(phase: PrayerSkyPhase, isDark: boolean): SkyPalette {
     beamEnd: "rgba(248, 204, 102, 0.06)",
     celestialGold: "#D9921E",
     showStars: meta.stars,
-    starOpacity: 0.75,
+    starOpacity: meta.stars ? 0.78 : 0,
     showCrescent: meta.crescent,
     showSunOrb: !meta.crescent,
     sunCy: meta.sunCy,
     labelAr: meta.ar,
     labelEn: meta.en,
+    ...lightPhaseOverrides[phase],
+  };
+}
+
+function parseCssColor(input: string): [number, number, number, number] {
+  const s = input.trim();
+  if (s.startsWith("#")) {
+    const hex = s.slice(1);
+    if (hex.length === 6) {
+      return [
+        parseInt(hex.slice(0, 2), 16),
+        parseInt(hex.slice(2, 4), 16),
+        parseInt(hex.slice(4, 6), 16),
+        1,
+      ];
+    }
+  }
+  const m = s.match(
+    /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/
+  );
+  if (m) {
+    return [
+      Number(m[1]),
+      Number(m[2]),
+      Number(m[3]),
+      m[4] !== undefined ? Number(m[4]) : 1,
+    ];
+  }
+  return [8, 24, 64, 1];
+}
+
+function lerpCssColor(a: string, b: string, t: number): string {
+  if (t <= 0.001) return a;
+  if (t >= 0.999) return b;
+  const [r1, g1, b1, a1] = parseCssColor(a);
+  const [r2, g2, b2, a2] = parseCssColor(b);
+  const r = Math.round(r1 + (r2 - r1) * t);
+  const g = Math.round(g1 + (g2 - g1) * t);
+  const bl = Math.round(b1 + (b2 - b1) * t);
+  const al = a1 + (a2 - a1) * t;
+  if (al >= 0.998) {
+    return `#${r.toString(16).padStart(2, "0")}${g
+      .toString(16)
+      .padStart(2, "0")}${bl.toString(16).padStart(2, "0")}`;
+  }
+  return `rgba(${r}, ${g}, ${bl}, ${al.toFixed(3)})`;
+}
+
+function lerpSkyPalettes(p1: SkyPalette, p2: SkyPalette, rawT: number): SkyPalette {
+  const c = Math.max(0, Math.min(1, rawT));
+  const t = c * c * (3 - 2 * c); // smoothstep easing
+  return {
+    skyDeep: lerpCssColor(p1.skyDeep, p2.skyDeep, t),
+    skyMid: lerpCssColor(p1.skyMid, p2.skyMid, t),
+    skyVista: lerpCssColor(p1.skyVista, p2.skyVista, t),
+    quietScrim: lerpCssColor(p1.quietScrim, p2.quietScrim, t),
+    quietScrimMid: lerpCssColor(p1.quietScrimMid, p2.quietScrimMid, t),
+    horizonCore: lerpCssColor(p1.horizonCore, p2.horizonCore, t),
+    horizonAmber: lerpCssColor(p1.horizonAmber, p2.horizonAmber, t),
+    wallCobaltDark: lerpCssColor(p1.wallCobaltDark, p2.wallCobaltDark, t),
+    wallCobaltMid: lerpCssColor(p1.wallCobaltMid, p2.wallCobaltMid, t),
+    wallCobaltLight: lerpCssColor(p1.wallCobaltLight, p2.wallCobaltLight, t),
+    litGoldBright: lerpCssColor(p1.litGoldBright, p2.litGoldBright, t),
+    litGoldMid: lerpCssColor(p1.litGoldMid, p2.litGoldMid, t),
+    litGoldShadow: lerpCssColor(p1.litGoldShadow, p2.litGoldShadow, t),
+    duneFar: lerpCssColor(p1.duneFar, p2.duneFar, t),
+    duneNear: lerpCssColor(p1.duneNear, p2.duneNear, t),
+    tileDark: lerpCssColor(p1.tileDark, p2.tileDark, t),
+    tileMid: lerpCssColor(p1.tileMid, p2.tileMid, t),
+    tileLineCool: lerpCssColor(p1.tileLineCool, p2.tileLineCool, t),
+    tileLineWarm: lerpCssColor(p1.tileLineWarm, p2.tileLineWarm, t),
+    beamStart: lerpCssColor(p1.beamStart, p2.beamStart, t),
+    beamEnd: lerpCssColor(p1.beamEnd, p2.beamEnd, t),
+    celestialGold: lerpCssColor(p1.celestialGold, p2.celestialGold, t),
+    showStars: p1.starOpacity * (1 - t) + p2.starOpacity * t > 0.04,
+    starOpacity: p1.starOpacity + (p2.starOpacity - p1.starOpacity) * t,
+    showCrescent: t < 0.5 ? p1.showCrescent : p2.showCrescent,
+    showSunOrb: t < 0.5 ? p1.showSunOrb : p2.showSunOrb,
+    sunCy: p1.sunCy + (p2.sunCy - p1.sunCy) * t,
+    labelAr: t < 0.5 ? p1.labelAr : p2.labelAr,
+    labelEn: t < 0.5 ? p1.labelEn : p2.labelEn,
   };
 }
 
@@ -375,15 +567,134 @@ const SCENIC_STARS: ReadonlyArray<{
  * - `inline-end` (~42%, anchored via `xMaxYMid slice` so arches never clip on narrow screens):
  *   Receding perspective Mamluk courtyard arcade (riwaq) crowned with stepped crenellations in deep royal
  *   cobalt & luminous saffron-gold gouache, 3D sunlit inner arch soffits, stippled halftone light transitions,
- *   rolling twilight horizon ridges, and long diagonal shafts of warm light across cobalt courtyard tiles.
+ *   continuous 24-hour solar/lunar arc motion, and sweeping diagonal shafts of warm light across cobalt tiles.
  */
 export const CelestialMihrabBackdrop: React.FC<{
   phase: PrayerSkyPhase;
   isDark: boolean;
   isArabic?: boolean;
-}> = ({ phase, isDark, isArabic = true }) => {
-  const sky = getSkyPalette(phase, isDark);
-  const uid = `sacred-${phase}-${isDark ? "d" : "l"}`;
+  currentTime?: Date;
+  schedule?: ComputedDaySchedule | null;
+}> = ({ phase, isDark, isArabic = true, currentTime, schedule }) => {
+  const reactId = useId().replace(/:/g, "");
+  const uid = `sacred-${reactId}`;
+
+  // Continuous 24-hour astronomical state (smoothly interpolates palette, sun arc, moon arc & courtyard beams)
+  const celestial = useMemo(() => {
+    const baseSky = getSkyPalette(phase, isDark);
+    if (!currentTime) {
+      return {
+        sky: baseSky,
+        sunCx: 480,
+        sunCy: Math.min(Math.max(baseSky.sunCy - 6, 146), 212),
+        sunAlpha: baseSky.showSunOrb ? 1 : 0,
+        moonX: 344,
+        moonY: 54,
+        moonAlpha: baseSky.showCrescent ? (isDark ? 0.94 : 0.8) : 0,
+        starAlpha: baseSky.showStars ? baseSky.starOpacity : 0,
+        beamShiftX: -96,
+      };
+    }
+
+    const minNow = dateToCairoMinutes(currentTime);
+    const byId = new Map(
+      (schedule?.slots ?? []).map((s) => [s.id, dateToCairoMinutes(s.prayerTime)])
+    );
+    const fajrM = byId.get("fajr") ?? 313;
+    const sunriseM = schedule ? dateToCairoMinutes(schedule.sunrise) : 406;
+    const dhuhrM = byId.get("dhuhr") ?? 713;
+    const asrM = byId.get("asr") ?? 880;
+    const maghribM = byId.get("maghrib") ?? 1019;
+    const ishaM = byId.get("isha") ?? 1102;
+    const nightLen = 1440 - maghribM + fajrM;
+    const saharM = Math.max(25, fajrM - nightLen / 3);
+
+    // Ordered 24-hour palette keyframes for seamless gouache crossfading
+    const stops: Array<{ m: number; p: SkyPalette }> = [
+      { m: 0, p: getSkyPalette("isha", isDark) },
+      { m: saharM + 20, p: getSkyPalette("sahar", isDark) },
+      { m: fajrM + 10, p: getSkyPalette("fajr", isDark) },
+      { m: sunriseM + 55, p: getSkyPalette("dhuhr", isDark) },
+      { m: dhuhrM + 25, p: getSkyPalette("dhuhr", isDark) },
+      { m: asrM + 15, p: getSkyPalette("asr", isDark) },
+      { m: maghribM, p: getSkyPalette("maghrib", isDark) },
+      { m: ishaM + 15, p: getSkyPalette("isha", isDark) },
+      { m: 1440, p: getSkyPalette("isha", isDark) },
+    ];
+
+    let interpSky = baseSky;
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stops[i];
+      const b = stops[i + 1];
+      if (minNow >= a.m && minNow <= b.m) {
+        const span = Math.max(1, b.m - a.m);
+        interpSky = lerpSkyPalettes(a.p, b.p, (minNow - a.m) / span);
+        break;
+      }
+    }
+
+    // 1. Continuous Solar Arc from Dawn (fajr - 12m) -> Zenith (dhuhr) -> Dusk (maghrib + 26m)
+    const sunStart = fajrM - 12;
+    const sunEnd = maghribM + 26;
+    let sunAlpha = 0;
+    let sunCx = 480;
+    let sunCy = 216;
+    if (minNow >= sunStart && minNow <= sunEnd) {
+      const u = (minNow - sunStart) / Math.max(1, sunEnd - sunStart);
+      sunCx = 412 + u * 148;
+      sunCy = 222 - Math.sin(u * Math.PI) * 86;
+      const fadeIn = Math.min(1, (minNow - sunStart) / 28);
+      const fadeOut = Math.min(1, (sunEnd - minNow) / 28);
+      sunAlpha = Math.max(0, Math.min(1, Math.min(fadeIn, fadeOut)));
+    }
+
+    // 2. Continuous Nocturnal Crescent Arc from Dusk (maghrib + 18m) -> Midnight -> Dawn (fajr + 14m)
+    const moonStart = maghribM + 18;
+    const moonTotal = 1440 - moonStart + (fajrM + 14);
+    let moonElapsed = -1;
+    if (minNow >= moonStart) {
+      moonElapsed = minNow - moonStart;
+    } else if (minNow <= fajrM + 14) {
+      moonElapsed = 1440 - moonStart + minNow;
+    }
+    let moonAlpha = 0;
+    let moonX = 344;
+    let moonY = 54;
+    if (moonElapsed >= 0 && moonElapsed <= moonTotal) {
+      const v = moonElapsed / Math.max(1, moonTotal);
+      moonX = 486 - v * 172;
+      moonY = 74 - Math.sin(v * Math.PI) * 38;
+      const mIn = Math.min(1, moonElapsed / 35);
+      const mOut = Math.min(1, (moonTotal - moonElapsed) / 35);
+      moonAlpha =
+        Math.max(0, Math.min(1, Math.min(mIn, mOut))) * (isDark ? 0.94 : 0.8);
+    }
+
+    // 3. Courtyard diagonal light-beam sweep angle
+    let beamShiftX = -96;
+    if (sunAlpha > 0.05) {
+      const u = (minNow - sunStart) / Math.max(1, sunEnd - sunStart);
+      // Dawn: long -124px slant -> Midday zenith: compact -52px slant -> Sunset: warm -118px slant
+      beamShiftX = -124 + Math.sin(u * Math.PI) * 72;
+    } else if (moonElapsed >= 0) {
+      const v = moonElapsed / Math.max(1, moonTotal);
+      beamShiftX = -78 - v * 34;
+    }
+
+    return {
+      sky: interpSky,
+      sunCx,
+      sunCy,
+      sunAlpha,
+      moonX,
+      moonY,
+      moonAlpha,
+      starAlpha: interpSky.starOpacity,
+      beamShiftX,
+    };
+  }, [phase, isDark, currentTime, schedule]);
+
+  const sky = celestial.sky;
 
   // Sculpted cusped Mamluk / Andalusian pointed ogee arch cutout
   const buildCuspedOgeeArchHole = (
@@ -635,9 +946,9 @@ export const CelestialMihrabBackdrop: React.FC<{
         {/* LAYER 1: Deep Atmospheric Gouache Sky Vault */}
         <rect x="0" y="0" width="600" height={yFloor + 2} fill={`url(#${uid}-sky)`} />
 
-        {/* Ambient Golden Horizon Bloom */}
+        {/* Ambient Golden Horizon Bloom Tracking Celestial Position */}
         <ellipse
-          cx="492"
+          cx={celestial.sunAlpha > 0.05 ? celestial.sunCx.toFixed(1) : "492"}
           cy="222"
           rx="178"
           ry="124"
@@ -663,19 +974,19 @@ export const CelestialMihrabBackdrop: React.FC<{
             opacity="0.28"
             filter={`url(#${uid}-stipple-rim)`}
           />
-          {/* Celestial Sun / Dawn / Dusk Luminous Orb Framed Cleanly Inside Principal Arch */}
-          {sky.showSunOrb && (
-            <g>
+          {/* Celestial Sun / Dawn / Dusk Luminous Orb Gliding Smoothly Along Solar Arc */}
+          {celestial.sunAlpha > 0.01 && (
+            <g opacity={celestial.sunAlpha.toFixed(3)}>
               <circle
-                cx="480"
-                cy={Math.min(Math.max(sky.sunCy - 6, 152), 208)}
+                cx={celestial.sunCx.toFixed(1)}
+                cy={celestial.sunCy.toFixed(1)}
                 r="26"
                 fill={sky.horizonCore}
                 opacity="0.45"
               />
               <circle
-                cx="480"
-                cy={Math.min(Math.max(sky.sunCy - 6, 152), 208)}
+                cx={celestial.sunCx.toFixed(1)}
+                cy={celestial.sunCy.toFixed(1)}
                 r="12.5"
                 fill="#FFFDF2"
                 opacity="0.94"
@@ -691,8 +1002,8 @@ export const CelestialMihrabBackdrop: React.FC<{
         </g>
 
         {/* LAYER 2: Sparse, Crisp Starlight Pinpoints in the Open Upper Sky */}
-        {sky.showStars && (
-          <g fill={sky.celestialGold} opacity={sky.starOpacity}>
+        {celestial.starAlpha > 0.02 && (
+          <g fill={sky.celestialGold} opacity={celestial.starAlpha.toFixed(3)}>
             {SCENIC_STARS.map((st, idx) => (
               <circle
                 key={idx}
@@ -706,9 +1017,12 @@ export const CelestialMihrabBackdrop: React.FC<{
           </g>
         )}
 
-        {/* Crisp Celestial Crescent Moon in the Open Upper Scenic Sky (Clear of Pills & Merlons) */}
-        {sky.showCrescent && (
-          <g transform="translate(344, 54)" opacity={isDark ? 0.94 : 0.80}>
+        {/* Crisp Celestial Crescent Moon Gliding Across the Open Upper Nocturnal Sky */}
+        {celestial.moonAlpha > 0.02 && (
+          <g
+            transform={`translate(${celestial.moonX.toFixed(1)}, ${celestial.moonY.toFixed(1)})`}
+            opacity={celestial.moonAlpha.toFixed(3)}
+          >
             <path
               d="M 7.5 -8.5 A 10 10 0 1 0 16.5 7.2 A 8 8 0 1 1 7.5 -8.5 Z"
               fill={sky.litGoldBright}
@@ -880,21 +1194,18 @@ export const CelestialMihrabBackdrop: React.FC<{
             fill={`url(#${uid}-courtyard)`}
           />
 
-          {/* Three Dramatic Diagonal Shafts of Warm Golden Light Streaming Through the Arches */}
+          {/* Three Dramatic Diagonal Shafts of Warm Golden Light Sweeping Across the Tiles */}
           <polygon
-            points={`398,${yFloor} 438,${yFloor} 330,342 244,342`}
+            points={`398,${yFloor} 438,${yFloor} ${(438 + celestial.beamShiftX).toFixed(1)},342 ${(398 + celestial.beamShiftX * 1.18).toFixed(1)},342`}
             fill={`url(#${uid}-light-beam)`}
-            filter={`url(#${uid}-gouache-grain)`}
           />
           <polygon
-            points={`452,${yFloor} 508,${yFloor} 434,342 340,342`}
+            points={`452,${yFloor} 508,${yFloor} ${(508 + celestial.beamShiftX * 0.85).toFixed(1)},342 ${(452 + celestial.beamShiftX * 1.05).toFixed(1)},342`}
             fill={`url(#${uid}-light-beam)`}
-            filter={`url(#${uid}-gouache-grain)`}
           />
           <polygon
-            points={`526,${yFloor} 592,${yFloor} 562,342 458,342`}
+            points={`526,${yFloor} 592,${yFloor} ${(592 + celestial.beamShiftX * 0.45).toFixed(1)},342 ${(526 + celestial.beamShiftX * 0.72).toFixed(1)},342`}
             fill={`url(#${uid}-light-beam)`}
-            filter={`url(#${uid}-gouache-grain)`}
           />
 
           {/* Perspective Courtyard Tile Grid (Fades Smoothly Before the Copy Zone) */}
