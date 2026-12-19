@@ -42,8 +42,8 @@ export const POPULAR_SHEIKH_RECITERS: ReadonlyArray<SheikhReciterProfile> = [
     qdcId: 6,
     nameAr: "محمود خليل الحصري",
     nameEn: "Mahmoud Khalil Al-Husary",
-    styleAr: "مرتل • إتقان الأحكام",
-    styleEn: "Murattal • Tajweed Master",
+    styleAr: "مرتل",
+    styleEn: "Murattal",
     badgeAr: "مزامنة كلمة بكلمة",
     badgeEn: "Word-by-Word Sync",
     accent: "#D97706",
@@ -54,7 +54,7 @@ export const POPULAR_SHEIKH_RECITERS: ReadonlyArray<SheikhReciterProfile> = [
     qdcId: 12,
     nameAr: "محمود خليل الحصري (المعلم)",
     nameEn: "Al-Husary (Mu'allim)",
-    styleAr: "المصحف المعلم للحفظ",
+    styleAr: "المصحف المعلم",
     styleEn: "Teacher Mode",
     badgeAr: "مزامنة كلمة بكلمة",
     badgeEn: "Word-by-Word Sync",
@@ -66,7 +66,7 @@ export const POPULAR_SHEIKH_RECITERS: ReadonlyArray<SheikhReciterProfile> = [
     qdcId: 9,
     nameAr: "محمد صديق المنشاوي",
     nameEn: "Mohamed Siddiq Al-Minshawi",
-    styleAr: "مرتل خاشع",
+    styleAr: "مرتل",
     styleEn: "Murattal",
     badgeAr: "مزامنة كلمة بكلمة",
     badgeEn: "Word-by-Word Sync",
@@ -78,7 +78,7 @@ export const POPULAR_SHEIKH_RECITERS: ReadonlyArray<SheikhReciterProfile> = [
     qdcId: 8,
     nameAr: "محمد صديق المنشاوي (مجوّد)",
     nameEn: "Al-Minshawi (Mujawwad)",
-    styleAr: "تلاوة مجوّدة",
+    styleAr: "مجوّد",
     styleEn: "Mujawwad",
     badgeAr: "مزامنة كلمة بكلمة",
     badgeEn: "Word-by-Word Sync",
@@ -102,7 +102,7 @@ export const POPULAR_SHEIKH_RECITERS: ReadonlyArray<SheikhReciterProfile> = [
     qdcId: 1,
     nameAr: "عبد الباسط عبد الصمد (مجوّد)",
     nameEn: "AbdulBaset (Mujawwad)",
-    styleAr: "تلاوة مجوّدة",
+    styleAr: "مجوّد",
     styleEn: "Mujawwad",
     badgeAr: "مزامنة كلمة بكلمة",
     badgeEn: "Word-by-Word Sync",
@@ -114,8 +114,8 @@ export const POPULAR_SHEIKH_RECITERS: ReadonlyArray<SheikhReciterProfile> = [
     qdcId: 159,
     nameAr: "ماهر المعيقلي",
     nameEn: "Maher Al-Muaiqly",
-    styleAr: "إمام الحرم المكي",
-    styleEn: "Masjid Al-Haram",
+    styleAr: "الحرم المكي",
+    styleEn: "Al-Haram",
     badgeAr: "تتبع بالذكاء الاصطناعي",
     badgeEn: "Tilawa AI Sync",
     accent: "#EC4899",
@@ -126,8 +126,8 @@ export const POPULAR_SHEIKH_RECITERS: ReadonlyArray<SheikhReciterProfile> = [
     qdcId: 174,
     nameAr: "ياسر الدوسري",
     nameEn: "Yasser Al-Dosari",
-    styleAr: "إمام الحرم المكي",
-    styleEn: "Masjid Al-Haram",
+    styleAr: "الحرم المكي",
+    styleEn: "Al-Haram",
     badgeAr: "مزامنة كلمة بكلمة",
     badgeEn: "Word-by-Word Sync",
     accent: "#3B82F6",
@@ -138,8 +138,8 @@ export const POPULAR_SHEIKH_RECITERS: ReadonlyArray<SheikhReciterProfile> = [
     qdcId: 3,
     nameAr: "عبد الرحمن السديس",
     nameEn: "Abdul Rahman Al-Sudais",
-    styleAr: "إمام الحرم المكي",
-    styleEn: "Masjid Al-Haram",
+    styleAr: "الحرم المكي",
+    styleEn: "Al-Haram",
     badgeAr: "مزامنة كلمة بكلمة",
     badgeEn: "Word-by-Word Sync",
     accent: "#06B6D4",
@@ -151,7 +151,7 @@ export const POPULAR_SHEIKH_RECITERS: ReadonlyArray<SheikhReciterProfile> = [
     nameAr: "سعود الشريم",
     nameEn: "Saud Ash-Shuraym",
     styleAr: "الحرم المكي",
-    styleEn: "Masjid Al-Haram",
+    styleEn: "Al-Haram",
     badgeAr: "مزامنة كلمة بكلمة",
     badgeEn: "Word-by-Word Sync",
     accent: "#6366F1",
@@ -186,7 +186,7 @@ export const POPULAR_SHEIKH_RECITERS: ReadonlyArray<SheikhReciterProfile> = [
     qdcId: 104,
     nameAr: "ناصر القطامي",
     nameEn: "Nasser Al-Qatami",
-    styleAr: "مرتل خاشع",
+    styleAr: "مرتل",
     styleEn: "Murattal",
     badgeAr: "تتبع بالذكاء الاصطناعي",
     badgeEn: "Tilawa AI Sync",
@@ -349,6 +349,43 @@ export function normalizeChapterTimings(
 
   out.sort((a, b) => a.fromMs - b.fromMs || a.ayah - b.ayah);
   return out;
+}
+
+export interface MonotonicWordCursor {
+  surah: number;
+  ayah: number;
+  word: number;
+  timeMs: number;
+}
+
+export function clampMonotonicSheikhWord(
+  prevMono: MonotonicWordCursor | null,
+  surahId: number,
+  ayah: number,
+  word: number,
+  timeMs: number
+): MonotonicWordCursor {
+  let stableAyah = ayah;
+  let stableWord = word;
+  if (
+    prevMono &&
+    prevMono.surah === surahId &&
+    timeMs >= prevMono.timeMs - 60 &&
+    timeMs - prevMono.timeMs < 3500
+  ) {
+    if (stableAyah < prevMono.ayah) {
+      stableAyah = prevMono.ayah;
+      stableWord = prevMono.word;
+    } else if (stableAyah === prevMono.ayah && stableWord < prevMono.word) {
+      stableWord = prevMono.word;
+    }
+  }
+  return {
+    surah: surahId,
+    ayah: stableAyah,
+    word: stableWord,
+    timeMs,
+  };
 }
 
 export function lookupActiveWordAtMs(
@@ -711,6 +748,12 @@ class SheikhRecitationService {
   private playlistSurahs: number[] = [];
   private currentAyahRepeatCount = 0;
   private lastTrackedAyahForRepeat: number | null = null;
+  private monotonicCursor: {
+    surah: number;
+    ayah: number;
+    word: number;
+    timeMs: number;
+  } | null = null;
 
   // Live Tilawa ONNX AI audio tap handle & latest AI word
   private aiTrackerHandle: ExternalAudioTrackerHandle | null = null;
@@ -1044,8 +1087,10 @@ class SheikhRecitationService {
     anchorAyah: number
   ): Promise<void> {
     const reciter = getReciterById(this._state.selectedReciterId);
+    const modelAlreadyCached = tilawaEngine.getState().isModelDownloaded;
     const needsAiTap =
-      this._state.followMode === "ai-model" || !reciter.hasWordSegments;
+      this._state.followMode === "ai-model" ||
+      (!reciter.hasWordSegments && modelAlreadyCached);
 
     if (!needsAiTap || !this.audio) {
       await this.disposeAiTracker();
@@ -1114,6 +1159,7 @@ class SheikhRecitationService {
         if (lockedVerse && timeMs >= lockedVerse.toMs - 35) {
           if (rep === "ayah-inf" || this.currentAyahRepeatCount < 2) {
             this.currentAyahRepeatCount++;
+            this.monotonicCursor = null;
             el.currentTime = Math.max(0, lockedVerse.fromMs / 1000);
             this.rafId = window.requestAnimationFrame(tick);
             return;
@@ -1125,6 +1171,18 @@ class SheikhRecitationService {
       }
 
       if (match) {
+        // Enforce smooth monotonic forward word progression during continuous playback (never jitter backward!)
+        const clamped = clampMonotonicSheikhWord(
+          this.monotonicCursor,
+          surahId,
+          match.ayah,
+          match.word,
+          timeMs
+        );
+        const stableAyah = clamped.ayah;
+        const stableWord = clamped.word;
+        this.monotonicCursor = clamped;
+
         if (this.lastTrackedAyahForRepeat === null) {
           this.lastTrackedAyahForRepeat = match.ayah;
         } else if (
@@ -1136,7 +1194,7 @@ class SheikhRecitationService {
           this.currentAyahRepeatCount = 0;
         }
 
-        const nextWordKey = `${surahId}:${match.ayah}:${match.word}`;
+        const nextWordKey = `${surahId}:${stableAyah}:${stableWord}`;
         const prevKey = this._state.activeWord?.wordKey;
         const timeChangedEnough =
           Math.abs(timeSec - this._state.currentTimeSec) >= 0.18;
@@ -1152,12 +1210,12 @@ class SheikhRecitationService {
             durationSec: Number.isFinite(el.duration)
               ? el.duration
               : s.durationSec,
-            currentAyah: match.ayah,
+            currentAyah: stableAyah,
             syncSource: match.source,
             activeWord: {
               surah: surahId,
-              ayah: match.ayah,
-              word: match.word,
+              ayah: stableAyah,
+              word: stableWord,
               wordKey: nextWordKey,
             },
           }));
@@ -1276,6 +1334,7 @@ class SheikhRecitationService {
     this.stopSyncLoop();
     this.currentAyahRepeatCount = 0;
     this.lastTrackedAyahForRepeat = startAyah;
+    this.monotonicCursor = null;
 
     // Fast path: already loaded same reciter + same Surah! Just seek to startAyah & resume!
     if (
@@ -1440,6 +1499,7 @@ class SheikhRecitationService {
     const clampedAyah = Math.max(1, Math.round(ayahNumber));
     this.currentAyahRepeatCount = 0;
     this.lastTrackedAyahForRepeat = clampedAyah;
+    this.monotonicCursor = null;
 
     const found = this.activeTimings.find((t) => t.ayah === clampedAyah);
     if (found) {
@@ -1486,6 +1546,7 @@ class SheikhRecitationService {
       return;
     }
     const clamped = Math.max(0, Math.min(1, fraction));
+    this.monotonicCursor = null;
     this.audio.currentTime = clamped * this.audio.duration;
   }
 
@@ -1501,6 +1562,7 @@ class SheikhRecitationService {
     await this.disposeAiTracker();
     this.activeTimings = [];
     this.playlistSurahs = [];
+    this.monotonicCursor = null;
     this.updateState((s) => ({
       ...s,
       isPlaying: false,

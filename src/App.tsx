@@ -864,9 +864,17 @@ export const App: React.FC = () => {
       anchorAyah = pos.verseNumber;
     }
 
-    // Acquire mic synchronously inside user tap gesture while jumping straight into the Quran reader!
+    // Acquire mic inside user tap gesture with constrained passage tracking (not 114-Surah free jump!) while opening the reader
+    const maxSurahAyah = quranRepo.getSurah(anchorSurah)?.versesCount ?? 286;
     void tilawaEngine
-      .startFreeListening({ surahId: anchorSurah, anchorAyah })
+      .startListeningWithContext({
+        surahId: anchorSurah,
+        anchorAyah,
+        fromAyah: Math.max(1, anchorAyah - 1),
+        toAyah: maxSurahAyah,
+        allowedSurahs: [anchorSurah],
+        allowFreeJump: false,
+      })
       .catch((err) => {
         showToast(
           err instanceof Error && err.message

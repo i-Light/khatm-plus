@@ -9,20 +9,17 @@ import {
   POPULAR_SHEIKH_RECITERS,
   sheikhRecitationService,
   useSheikhRecitationState,
-  type SheikhFollowMode,
   type SheikhRepeatMode,
 } from "../engine/sheikhRecitationService";
 
 const SPEED_STEPS = [0.75, 1, 1.25, 1.5] as const;
+const REPEAT_CYCLE: ReadonlyArray<SheikhRepeatMode> = [
+  "off",
+  "ayah-3",
+  "ayah-inf",
+  "surah",
+];
 const JUZ_30_SURAHS = Array.from({ length: 37 }, (_, i) => 78 + i);
-
-function formatClock(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return "0:00";
-  const total = Math.floor(sec);
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
 
 export const HeadphoneReciterIcon: React.FC<{ size?: number }> = ({
   size = 18,
@@ -33,12 +30,86 @@ export const HeadphoneReciterIcon: React.FC<{ size?: number }> = ({
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    strokeWidth="2.1"
+    strokeWidth="2"
     strokeLinecap="round"
     strokeLinejoin="round"
   >
     <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
     <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+  </svg>
+);
+
+const PlaySvg: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M7 5.5v13l11-6.5-11-6.5z" />
+  </svg>
+);
+
+const PauseSvg: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+    <rect x="6" y="5" width="4" height="14" rx="1.2" />
+    <rect x="14" y="5" width="4" height="14" rx="1.2" />
+  </svg>
+);
+
+const SkipPrevSvg: React.FC<{ size?: number }> = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M6 6h2v12H6V6zm3.5 6 8.5 6V6l-8.5 6z" />
+  </svg>
+);
+
+const SkipNextSvg: React.FC<{ size?: number }> = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M16 6h2v12h-2V6zM6 18l8.5-6L6 6v12z" />
+  </svg>
+);
+
+const DownloadArrowSvg: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M12 4v11" />
+    <path d="m7.5 11.5 4.5 4.5 4.5-4.5" />
+    <path d="M5 19h14" />
+  </svg>
+);
+
+const CheckSavedSvg: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.3"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M20 6 9 17l-5-5" />
+  </svg>
+);
+
+const TrashSvg: React.FC<{ size?: number }> = ({ size = 15 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M3 6h18" />
+    <path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6" />
+    <path d="M19 6v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
   </svg>
 );
 
@@ -61,7 +132,6 @@ export const SheikhRecitationMiniPlayer: React.FC<SheikhMiniPlayerProps> =
       strings,
       colors,
       onOpenSheet,
-      onShowToast,
     }) => {
       const snap = useSheikhRecitationState();
       const isAr = strings.isArabic;
@@ -78,82 +148,32 @@ export const SheikhRecitationMiniPlayer: React.FC<SheikhMiniPlayerProps> =
       const activeSurahId = snap.currentSurahId ?? currentReaderSurahId;
       const activeAyah = snap.currentAyah ?? currentReaderAyah;
       const surahInfo = quranRepo.getSurah(activeSurahId);
-      const isSavedOffline = sheikhRecitationService.isChapterDownloaded(
-        reciter.id,
-        activeSurahId
-      );
-      const isDownloadingThis =
-        snap.activeDownload?.reciterId === reciter.id &&
-        snap.activeDownload?.currentSurahId === activeSurahId;
 
       const progressPct =
         snap.durationSec > 0
-          ? Math.min(100, Math.max(0, (snap.currentTimeSec / snap.durationSec) * 100))
+          ? Math.min(
+              100,
+              Math.max(0, (snap.currentTimeSec / snap.durationSec) * 100)
+            )
           : 0;
-
-      const syncLabel =
-        snap.syncSource === "tilawa-ai" || snap.followMode === "ai-model"
-          ? isAr
-            ? "🧠 الذكاء الاصطناعي يستمع للشيخ"
-            : "🧠 AI Model Hearing"
-          : snap.syncSource === "segments"
-            ? isAr
-              ? "✦ متابعة كلمة بكلمة"
-              : "✦ Word-by-Word Sync"
-            : isAr
-              ? "◈ متابعة الآية"
-              : "◈ Verse Sync";
-
-      const handleCycleSpeed = () => {
-        const idx = SPEED_STEPS.indexOf(
-          snap.playbackRate as (typeof SPEED_STEPS)[number]
-        );
-        const next = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
-        sheikhRecitationService.setPlaybackRate(next);
-      };
-
-      const handleQuickDownloadOrOpen = async () => {
-        if (isDownloadingThis) {
-          sheikhRecitationService.cancelDownload();
-          return;
-        }
-        if (isSavedOffline) {
-          onOpenSheet();
-          return;
-        }
-        const ok = await sheikhRecitationService.downloadChapters(reciter.id, [
-          activeSurahId,
-        ]);
-        if (ok && onShowToast) {
-          onShowToast(
-            isAr
-              ? `تم حفظ ${strings.surahName(surahInfo)} بصوت ${reciter.nameAr} بدون إنترنت`
-              : `Saved ${strings.surahName(surahInfo)} (${reciter.nameEn}) offline`
-          );
-        }
-      };
 
       return (
         <div
           dir={isAr ? "rtl" : "ltr"}
           data-sheikh-mini-player="1"
           style={{
-            borderRadius: 18,
+            borderRadius: 15,
             backgroundColor: colors.isDark
-              ? "rgba(11, 18, 32, 0.94)"
-              : "rgba(255, 253, 248, 0.96)",
-            backdropFilter: "blur(16px)",
-            WebkitBackdropFilter: "blur(16px)",
-            border: `1.3px solid ${reciter.accent}77`,
+              ? "rgba(13, 20, 34, 0.96)"
+              : "rgba(255, 253, 249, 0.97)",
+            border: `1px solid ${colors.cardBorder}`,
             boxShadow: colors.isDark
-              ? "0 14px 34px rgba(0, 0, 0, 0.58)"
-              : "0 10px 28px rgba(15, 23, 42, 0.14)",
+              ? "0 8px 24px rgba(0, 0, 0, 0.45)"
+              : "0 6px 20px rgba(15, 23, 42, 0.10)",
             overflow: "hidden",
-            display: "flex",
-            flexDirection: "column",
           }}
         >
-          {/* Interactive Audio Scrubber Track */}
+          {/* Thin 3px Scrubber Line */}
           <div
             role="progressbar"
             aria-valuemin={0}
@@ -168,118 +188,97 @@ export const SheikhRecitationMiniPlayer: React.FC<SheikhMiniPlayerProps> =
             }}
             style={{
               width: "100%",
-              height: 5,
+              height: 3,
               backgroundColor: colors.pillBackground,
               cursor: "pointer",
-              position: "relative",
             }}
           >
             <div
               style={{
                 width: `${progressPct}%`,
                 height: "100%",
-                background: `linear-gradient(90deg, ${reciter.accent}, ${colors.accentGold})`,
+                backgroundColor: colors.accentEmerald,
                 transition: "width 140ms linear",
               }}
             />
           </div>
 
+          {/* Single Non-Wrapping 46px Phone Bar */}
           <div
             style={{
-              padding: "8px 11px",
+              height: 46,
+              padding: "0 8px 0 10px",
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
               gap: 8,
-              flexWrap: "wrap",
+              flexWrap: "nowrap",
             }}
           >
-            {/* Reciter Name & Live Ayah / Sync Badge (Tappable to open Sheet) */}
             <button
               type="button"
               onClick={onOpenSheet}
               className="qt-tap-btn"
               style={{
+                flex: 1,
+                minWidth: 0,
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
-                minWidth: 0,
-                flex: 1,
                 textAlign: "start",
               }}
             >
               <span
                 style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 11,
-                  backgroundColor: `${reciter.accent}22`,
-                  border: `1px solid ${reciter.accent}66`,
-                  color: reciter.accent,
+                  width: 30,
+                  height: 30,
+                  borderRadius: 9,
+                  backgroundColor: `${colors.accentEmerald}1e`,
+                  color: colors.accentEmerald,
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
                   flexShrink: 0,
                 }}
               >
-                <HeadphoneReciterIcon size={17} />
+                <HeadphoneReciterIcon size={15} />
               </span>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
                     fontSize: 12.6,
-                    fontWeight: 850,
+                    fontWeight: 800,
                     color: colors.textPrimary,
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
+                    lineHeight: 1.2,
                   }}
                 >
-                  <span>{isAr ? reciter.nameAr : reciter.nameEn}</span>
-                  <span style={{ color: reciter.accent, fontSize: 10.5 }}>▴</span>
+                  {isAr ? reciter.nameAr : reciter.nameEn}
                 </div>
                 <div
                   className="tnum"
                   style={{
-                    fontSize: 10.8,
+                    fontSize: 11,
                     color: colors.textSubtle,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 5,
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
+                    lineHeight: 1.2,
                   }}
                 >
-                  <strong style={{ color: reciter.accent }}>
-                    {surahInfo ? strings.surahName(surahInfo) : activeSurahId}:
-                    {activeAyah}
-                  </strong>
-                  <span>•</span>
-                  <span>{syncLabel}</span>
-                  {snap.durationSec > 0 && (
-                    <>
-                      <span>•</span>
-                      <span>
-                        {formatClock(snap.currentTimeSec)}/
-                        {formatClock(snap.durationSec)}
-                      </span>
-                    </>
-                  )}
+                  {surahInfo ? strings.surahName(surahInfo) : activeSurahId} •{" "}
+                  {isAr ? `آية ${activeAyah}` : `Ayah ${activeAyah}`}
                 </div>
               </div>
             </button>
 
-            {/* Transport & Offline Controls */}
             <div
-              className="tnum"
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 5,
+                gap: 4,
                 flexShrink: 0,
               }}
             >
@@ -287,20 +286,18 @@ export const SheikhRecitationMiniPlayer: React.FC<SheikhMiniPlayerProps> =
                 type="button"
                 onClick={() => sheikhRecitationService.stepAyah(-1)}
                 className="qt-tap-btn"
-                title={isAr ? "الآية السابقة" : "Previous Ayah"}
                 aria-label={isAr ? "الآية السابقة" : "Previous Ayah"}
                 style={{
-                  width: 31,
-                  height: 31,
+                  width: 32,
+                  height: 32,
                   borderRadius: 9,
-                  backgroundColor: colors.pillBackground,
-                  border: `1px solid ${colors.pillBorder}`,
                   color: colors.textPrimary,
-                  fontSize: 12,
-                  fontWeight: 800,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
               >
-                {isAr ? "⏭" : "⏮"}
+                {isAr ? <SkipNextSvg size={15} /> : <SkipPrevSvg size={15} />}
               </button>
 
               <button
@@ -323,132 +320,64 @@ export const SheikhRecitationMiniPlayer: React.FC<SheikhMiniPlayerProps> =
                       : "Play"
                 }
                 style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 11,
-                  backgroundColor: reciter.accent,
+                  width: 34,
+                  height: 34,
+                  borderRadius: "50%",
+                  backgroundColor: colors.accentEmerald,
                   color: "#FFFFFF",
-                  fontSize: 14,
-                  fontWeight: 900,
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  boxShadow: `0 4px 14px ${reciter.accent}55`,
                 }}
               >
-                {snap.isLoadingAudio ? "…" : snap.isPlaying ? "⏸" : "▶"}
+                {snap.isLoadingAudio ? (
+                  <span style={{ fontSize: 11, fontWeight: 800 }}>…</span>
+                ) : snap.isPlaying ? (
+                  <PauseSvg size={14} />
+                ) : (
+                  <PlaySvg size={14} />
+                )}
               </button>
 
               <button
                 type="button"
                 onClick={() => sheikhRecitationService.stepAyah(1)}
                 className="qt-tap-btn"
-                title={isAr ? "الآية التالية" : "Next Ayah"}
                 aria-label={isAr ? "الآية التالية" : "Next Ayah"}
                 style={{
-                  width: 31,
-                  height: 31,
+                  width: 32,
+                  height: 32,
                   borderRadius: 9,
-                  backgroundColor: colors.pillBackground,
-                  border: `1px solid ${colors.pillBorder}`,
                   color: colors.textPrimary,
-                  fontSize: 12,
-                  fontWeight: 800,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
               >
-                {isAr ? "⏮" : "⏭"}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCycleSpeed}
-                className="qt-tap-btn"
-                title={isAr ? "سرعة التلاوة" : "Playback Speed"}
-                style={{
-                  height: 31,
-                  padding: "0 7px",
-                  borderRadius: 9,
-                  backgroundColor: colors.pillBackground,
-                  border: `1px solid ${colors.pillBorder}`,
-                  color: colors.accentGold,
-                  fontSize: 11.2,
-                  fontWeight: 850,
-                }}
-              >
-                {snap.playbackRate}x
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleQuickDownloadOrOpen()}
-                className="qt-tap-btn"
-                title={
-                  isSavedOffline
-                    ? isAr
-                      ? "محفوظة بدون إنترنت (إدارة)"
-                      : "Saved offline (Manage)"
-                    : isAr
-                      ? "تحميل السورة للاستماع بدون إنترنت"
-                      : "Download Surah for offline listening"
-                }
-                style={{
-                  height: 31,
-                  padding: "0 8px",
-                  borderRadius: 9,
-                  backgroundColor: isSavedOffline
-                    ? `${colors.accentEmerald}22`
-                    : colors.pillBackground,
-                  border: `1px solid ${
-                    isSavedOffline ? colors.accentEmerald : colors.pillBorder
-                  }`,
-                  color: isSavedOffline
-                    ? colors.accentEmerald
-                    : colors.textPrimary,
-                  fontSize: 11.5,
-                  fontWeight: 850,
-                }}
-              >
-                {isDownloadingThis
-                  ? `${Math.round(
-                      (snap.activeDownload?.currentFileFraction ?? 0) * 100
-                    )}%`
-                  : isSavedOffline
-                    ? "✓"
-                    : "⬇"}
+                {isAr ? <SkipPrevSvg size={15} /> : <SkipNextSvg size={15} />}
               </button>
 
               <button
                 type="button"
                 onClick={() => void sheikhRecitationService.stop()}
                 className="qt-tap-btn"
-                title={isAr ? "إغلاق المشغل" : "Stop player"}
-                aria-label={isAr ? "إغلاق المشغل" : "Stop player"}
+                aria-label={isAr ? "إغلاق المشغل" : "Close player"}
                 style={{
-                  width: 29,
-                  height: 31,
-                  borderRadius: 9,
+                  width: 28,
+                  height: 32,
+                  borderRadius: 8,
                   color: colors.textSubtle,
                   fontSize: 13,
-                  fontWeight: 800,
+                  fontWeight: 700,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
               >
                 ✕
               </button>
             </div>
           </div>
-
-          {snap.error && (
-            <div
-              style={{
-                padding: "4px 11px 7px",
-                fontSize: 11.2,
-                color: "#F87171",
-                fontWeight: 700,
-              }}
-            >
-              {snap.error}
-            </div>
-          )}
         </div>
       );
     }
@@ -478,14 +407,13 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
   const snap = useSheikhRecitationState();
   const isAr = strings.isArabic;
 
-  const [tab, setTab] = useState<"reciters" | "downloads">("reciters");
+  const [view, setView] = useState<"reciters" | "downloads">("reciters");
   const [manageReciterId, setManageReciterId] = useState<string>(
     snap.selectedReciterId
   );
   const [surahQuery, setSurahQuery] = useState("");
   const [onlyDownloadedFilter, setOnlyDownloadedFilter] = useState(false);
 
-  const selectedReciter = getReciterById(snap.selectedReciterId);
   const managedReciter = getReciterById(manageReciterId);
   const currentSurah = quranRepo.getSurah(currentSurahId);
 
@@ -508,7 +436,12 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
     return base.filter((s) =>
       sheikhRecitationService.isChapterDownloaded(managedReciter.id, s.id)
     );
-  }, [surahQuery, onlyDownloadedFilter, managedReciter.id, snap.downloadedChapters]);
+  }, [
+    surahQuery,
+    onlyDownloadedFilter,
+    managedReciter.id,
+    snap.downloadedChapters,
+  ]);
 
   if (!isOpen) return null;
 
@@ -517,13 +450,21 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
       ? activeWirdSurahIds
       : [currentSurahId];
 
-  const handlePlayWithReciter = (reciterId: string, surahToPlay = currentSurahId, ayahToPlay = currentAyah) => {
+  const handleRowTapReciter = (reciterId: string) => {
+    const isThisPlaying =
+      snap.selectedReciterId === reciterId &&
+      snap.isPlaying &&
+      snap.currentSurahId === currentSurahId;
     setManageReciterId(reciterId);
+    if (isThisPlaying) {
+      sheikhRecitationService.togglePlayPause();
+      return;
+    }
     void sheikhRecitationService.play({
       reciterId,
-      surahId: surahToPlay,
-      startAyah: ayahToPlay,
-      playlistSurahs: surahToPlay === currentSurahId ? playlist : [surahToPlay],
+      surahId: currentSurahId,
+      startAyah: currentAyah,
+      playlistSurahs: playlist,
     });
   };
 
@@ -536,8 +477,8 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
     if (ok && onShowToast) {
       onShowToast(
         isAr
-          ? `تم تحميل ${strings.surahName(sInfo)} (${rec.nameAr}) للاستماع بدون إنترنت`
-          : `Downloaded ${strings.surahName(sInfo)} (${rec.nameEn}) offline`
+          ? `تم حفظ ${strings.surahName(sInfo)} (${rec.nameAr})`
+          : `Saved ${strings.surahName(sInfo)} (${rec.nameEn})`
       );
     }
   };
@@ -549,64 +490,53 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
     if (onShowToast) {
       onShowToast(
         isAr
-          ? `تم حذف ${strings.surahName(sInfo)} (${rec.nameAr}) وتحرير المساحة`
+          ? `تم حذف ${strings.surahName(sInfo)} (${rec.nameAr})`
           : `Removed ${strings.surahName(sInfo)} (${rec.nameEn})`
       );
     }
   };
 
-  const repeatOptions: Array<{
-    id: SheikhRepeatMode;
-    ar: string;
-    en: string;
-  }> = [
-    { id: "off", ar: "متواصل", en: "Continuous" },
-    { id: "ayah-3", ar: "الآية 3x", en: "Ayah 3x" },
-    { id: "ayah-inf", ar: "تكرار الآية ∞", en: "Loop Ayah" },
-    { id: "surah", ar: "تكرار السورة", en: "Loop Surah" },
-  ];
+  const handleCycleSpeed = () => {
+    const idx = SPEED_STEPS.indexOf(
+      snap.playbackRate as (typeof SPEED_STEPS)[number]
+    );
+    const next = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
+    sheikhRecitationService.setPlaybackRate(next);
+  };
 
-  const followOptions: Array<{
-    id: SheikhFollowMode;
-    ar: string;
-    en: string;
-    descAr: string;
-    descEn: string;
-  }> = [
-    {
-      id: "auto",
-      ar: "✦ تلقائي ذكي (مزامنة دقيقة + ذكاء اصطناعي)",
-      en: "✦ Smart Auto (Studio Word Timings + Tilawa AI)",
-      descAr: "يستخدم توقيت الكلمات الدقيق إن وُجد، ويشغّل نموذج تلاوة تلقائياً لبقية القراء",
-      descEn: "Uses studio millisecond word segments when available & Tilawa AI for other reciters",
-    },
-    {
-      id: "ai-model",
-      ar: "🧠 اجعل نموذج تلاوة يستمع لصوت الشيخ مباشرة",
-      en: "🧠 Let On-Device Tilawa AI Hear the Sheikh Live",
-      descAr: "يمرر صوت الشيخ رقمياً لنموذج ONNX المحلي ليتتبع الكلمات كما يتتبع صوتك تماماً",
-      descEn: "Pipes the Sheikh's audio stream into your local ONNX model to track words live",
-    },
-  ];
+  const handleCycleRepeat = () => {
+    const idx = REPEAT_CYCLE.indexOf(snap.repeatMode);
+    const next = REPEAT_CYCLE[(idx + 1) % REPEAT_CYCLE.length];
+    sheikhRecitationService.setRepeatMode(next);
+  };
+
+  const repeatLabel = (() => {
+    switch (snap.repeatMode) {
+      case "ayah-3":
+        return isAr ? "تكرار: الآية 3x" : "Repeat: Ayah 3x";
+      case "ayah-inf":
+        return isAr ? "تكرار: الآية ∞" : "Repeat: Ayah ∞";
+      case "surah":
+        return isAr ? "تكرار: السورة" : "Repeat: Surah";
+      default:
+        return isAr ? "تكرار: إيقاف" : "Repeat: Off";
+    }
+  })();
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={
-        isAr
-          ? "تلاوات أشهر القراء والتحميل بدون إنترنت"
-          : "Popular Sheikh Recitations & Offline Downloads"
-      }
+      aria-label={isAr ? "اختيار القارئ" : "Choose Reciter"}
       dir={isAr ? "rtl" : "ltr"}
       onClick={onClose}
       style={{
         position: "fixed",
         inset: 0,
         zIndex: 110,
-        backgroundColor: "rgba(3, 8, 20, 0.72)",
-        backdropFilter: "blur(8px)",
-        WebkitBackdropFilter: "blur(8px)",
+        backgroundColor: "rgba(3, 8, 20, 0.62)",
+        backdropFilter: "blur(6px)",
+        WebkitBackdropFilter: "blur(6px)",
         display: "flex",
         alignItems: "flex-end",
         justifyContent: "center",
@@ -616,401 +546,311 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
         onClick={(e) => e.stopPropagation()}
         style={{
           width: "100%",
-          maxWidth: 640,
-          maxHeight: "88dvh",
-          borderTopLeftRadius: 26,
-          borderTopRightRadius: 26,
+          maxWidth: 480,
+          maxHeight: "82dvh",
+          borderTopLeftRadius: 22,
+          borderTopRightRadius: 22,
           backgroundColor: colors.cardSurface,
-          borderTop: `1.5px solid ${selectedReciter.accent}77`,
-          boxShadow: "0 -16px 48px rgba(0, 0, 0, 0.52)",
+          borderTop: `1px solid ${colors.cardBorder}`,
+          boxShadow: "0 -12px 36px rgba(0, 0, 0, 0.45)",
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
         }}
       >
-        {/* Sheet Header */}
+        {/* Drag Handle Pill */}
         <div
           style={{
-            padding: "14px 16px 11px",
+            paddingTop: 8,
+            paddingBottom: 2,
+            display: "flex",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              width: 36,
+              height: 4,
+              borderRadius: 999,
+              backgroundColor: colors.pillBorder,
+            }}
+          />
+        </div>
+
+        {/* Clean Minimal Single-Row Header */}
+        <div
+          style={{
+            padding: "8px 16px 10px",
             borderBottom: `1px solid ${colors.cardBorder}`,
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 10,
-            flexShrink: 0,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-            <span
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 13,
-                backgroundColor: `${selectedReciter.accent}22`,
-                border: `1px solid ${selectedReciter.accent}66`,
-                color: selectedReciter.accent,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              <HeadphoneReciterIcon size={20} />
-            </span>
-            <div style={{ minWidth: 0 }}>
-              <div
-                style={{
-                  fontSize: 16,
-                  fontWeight: 850,
-                  color: colors.textPrimary,
-                }}
-              >
-                {isAr
-                  ? "تلاوات أشهر القراء مع متابعة الكلمات"
-                  : "Sheikh Recitations & Word Follow"}
-              </div>
-              <div
-                className="tnum"
-                style={{
-                  fontSize: 11.6,
-                  color: colors.textSubtle,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  flexWrap: "wrap",
-                }}
-              >
-                <span>
-                  {currentSurah
-                    ? strings.surahName(currentSurah)
-                    : `Surah ${currentSurahId}`}{" "}
-                  • {strings.verseNumberLabel(currentAyah)}
-                </span>
-                <span>•</span>
-                <span style={{ color: colors.accentEmerald, fontWeight: 750 }}>
-                  {isAr
-                    ? `${totalSavedChaptersCount} سورة محفوظة (${formatMegabytes(
-                        snap.totalDownloadedBytes,
-                        true
-                      )})`
-                    : `${totalSavedChaptersCount} saved (${formatMegabytes(
-                        snap.totalDownloadedBytes,
-                        false
-                      )})`}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="qt-tap-btn"
-            aria-label={isAr ? "إغلاق" : "Close"}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 12,
-              backgroundColor: colors.pillBackground,
-              border: `1px solid ${colors.pillBorder}`,
-              color: colors.textPrimary,
-              fontSize: 15,
-              fontWeight: 800,
-              flexShrink: 0,
-            }}
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Active Download Progress Bar */}
-        {snap.activeDownload && (
-          <div
-            className="tnum"
-            style={{
-              padding: "9px 16px",
-              backgroundColor: `${colors.accentEmerald}18`,
-              borderBottom: `1px solid ${colors.accentEmerald}55`,
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-              flexShrink: 0,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                fontSize: 12,
-                fontWeight: 800,
-              }}
-            >
-              <span style={{ color: colors.accentEmerald }}>
-                {(() => {
-                  const dlRec = getReciterById(snap.activeDownload.reciterId);
-                  const dlSurah = quranRepo.getSurah(
-                    snap.activeDownload.currentSurahId
-                  );
-                  const pct = Math.round(
-                    snap.activeDownload.overallFraction * 100
-                  );
-                  return isAr
-                    ? `جارٍ تحميل ${strings.surahName(dlSurah)} (${dlRec.nameAr}) • ${snap.activeDownload.completedCount + 1}/${snap.activeDownload.totalCount} (${pct}%)`
-                    : `Downloading ${strings.surahName(dlSurah)} (${dlRec.nameEn}) • ${snap.activeDownload.completedCount + 1}/${snap.activeDownload.totalCount} (${pct}%)`;
-                })()}
-              </span>
-              <button
-                type="button"
-                onClick={() => sheikhRecitationService.cancelDownload()}
-                style={{
-                  color: "#EF4444",
-                  fontSize: 11.8,
-                  fontWeight: 850,
-                }}
-              >
-                {isAr ? "إلغاء" : "Cancel"}
-              </button>
-            </div>
-            <div
-              style={{
-                height: 6,
-                borderRadius: 999,
-                backgroundColor: colors.pillBackground,
-                overflow: "hidden",
-              }}
-            >
-              <div
-                style={{
-                  width: `${Math.max(
-                    4,
-                    Math.round(snap.activeDownload.overallFraction * 100)
-                  )}%`,
-                  height: "100%",
-                  borderRadius: 999,
-                  backgroundColor: colors.accentEmerald,
-                  transition: "width 120ms linear",
-                }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* 2-Tab Navigation: Popular Sheikhs vs Offline Downloads Manager */}
-        <div
-          style={{
-            padding: "10px 16px 6px",
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
             gap: 8,
             flexShrink: 0,
           }}
         >
-          {(
-            [
-              {
-                id: "reciters",
-                ar: "🎙️ أشهر القرّاء (14)",
-                en: "🎙️ Popular Sheikhs (14)",
-              },
-              {
-                id: "downloads",
-                ar: `📥 التحميلات بدون إنترنت (${totalSavedChaptersCount})`,
-                en: `📥 Offline Downloads (${totalSavedChaptersCount})`,
-              },
-            ] as const
-          ).map((t) => {
-            const active = tab === t.id;
-            return (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              minWidth: 0,
+            }}
+          >
+            {view === "downloads" && (
               <button
-                key={t.id}
                 type="button"
-                onClick={() => setTab(t.id)}
-                className="qt-tap-btn tnum"
+                onClick={() => setView("reciters")}
+                className="qt-tap-btn"
+                aria-label={isAr ? "رجوع" : "Back"}
                 style={{
-                  minHeight: 38,
-                  borderRadius: 12,
-                  backgroundColor: active
-                    ? `${colors.accentEmerald}22`
-                    : colors.pillBackground,
-                  border: `1.2px solid ${
-                    active ? colors.accentEmerald : colors.pillBorder
-                  }`,
-                  color: active ? colors.accentEmerald : colors.textSubtle,
-                  fontSize: 12.4,
-                  fontWeight: active ? 850 : 700,
+                  width: 32,
+                  height: 32,
+                  borderRadius: 10,
+                  backgroundColor: colors.pillBackground,
+                  color: colors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: 800,
+                  flexShrink: 0,
                 }}
               >
-                {isAr ? t.ar : t.en}
+                {isAr ? "→" : "←"}
               </button>
-            );
-          })}
-        </div>
-
-        {/* Scrollable Sheet Body */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: "auto",
-            padding: "8px 16px calc(20px + env(safe-area-inset-bottom, 0px))",
-            display: "flex",
-            flexDirection: "column",
-            gap: 11,
-          }}
-        >
-          {tab === "reciters" ? (
-            <>
-              {/* Word-Following Sync Engine Selector + Speed & Repeat Controls */}
+            )}
+            <div style={{ minWidth: 0 }}>
               <div
                 style={{
-                  borderRadius: 16,
-                  backgroundColor: colors.pillBackground,
-                  border: `1px solid ${colors.pillBorder}`,
-                  padding: "11px 12px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 9,
+                  fontSize: 15.5,
+                  fontWeight: 800,
+                  color: colors.textPrimary,
+                  lineHeight: 1.2,
                 }}
               >
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <span
-                    style={{
-                      fontSize: 11.8,
-                      fontWeight: 800,
-                      color: colors.textSubtle,
-                    }}
-                  >
-                    {isAr
-                      ? "طريقة متابعة النص وتظليل الكلمات:"
-                      : "Word-by-Word Text Following Engine:"}
-                  </span>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    {followOptions.map((fo) => {
-                      const sel = snap.followMode === fo.id;
-                      return (
-                        <button
-                          key={fo.id}
-                          type="button"
-                          onClick={() =>
-                            sheikhRecitationService.setFollowMode(fo.id)
-                          }
-                          className="qt-tap-btn"
-                          style={{
-                            borderRadius: 12,
-                            padding: "8px 10px",
-                            textAlign: "start",
-                            backgroundColor: sel
-                              ? `${colors.accentEmerald}1e`
-                              : colors.cardSurface,
-                            border: `1.2px solid ${
-                              sel ? colors.accentEmerald : colors.cardBorder
-                            }`,
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 2,
-                          }}
-                        >
-                          <span
-                            style={{
-                              fontSize: 12.4,
-                              fontWeight: 850,
-                              color: sel
-                                ? colors.accentEmerald
-                                : colors.textPrimary,
-                            }}
-                          >
-                            {isAr ? fo.ar : fo.en}
-                          </span>
-                          <span
-                            style={{
-                              fontSize: 10.9,
-                              color: colors.textSubtle,
-                            }}
-                          >
-                            {isAr ? fo.descAr : fo.descEn}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Repeat & Speed Pills */}
-                <div
-                  className="tnum"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                    {repeatOptions.map((ro) => {
-                      const sel = snap.repeatMode === ro.id;
-                      return (
-                        <button
-                          key={ro.id}
-                          type="button"
-                          onClick={() =>
-                            sheikhRecitationService.setRepeatMode(ro.id)
-                          }
-                          className="qt-tap-btn"
-                          style={{
-                            padding: "4px 9px",
-                            borderRadius: 999,
-                            backgroundColor: sel
-                              ? `${colors.accentGold}24`
-                              : colors.cardSurface,
-                            border: `1px solid ${
-                              sel ? colors.accentGold : colors.cardBorder
-                            }`,
-                            color: sel ? colors.accentGold : colors.textSubtle,
-                            fontSize: 11.2,
-                            fontWeight: 800,
-                          }}
-                        >
-                          🔁 {isAr ? ro.ar : ro.en}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div style={{ display: "flex", gap: 4 }}>
-                    {SPEED_STEPS.map((sp) => {
-                      const sel = snap.playbackRate === sp;
-                      return (
-                        <button
-                          key={sp}
-                          type="button"
-                          onClick={() =>
-                            sheikhRecitationService.setPlaybackRate(sp)
-                          }
-                          className="qt-tap-btn"
-                          style={{
-                            padding: "4px 8px",
-                            borderRadius: 8,
-                            backgroundColor: sel
-                              ? colors.accentEmerald
-                              : colors.cardSurface,
-                            border: `1px solid ${
-                              sel ? colors.accentEmerald : colors.cardBorder
-                            }`,
-                            color: sel ? "#FFFFFF" : colors.textSubtle,
-                            fontSize: 11.2,
-                            fontWeight: 800,
-                          }}
-                        >
-                          {sp}x
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                {view === "downloads"
+                  ? isAr
+                    ? "التحميلات بدون إنترنت"
+                    : "Offline Downloads"
+                  : isAr
+                    ? "اختيار القارئ"
+                    : "Choose Reciter"}
               </div>
+              <div
+                className="tnum"
+                style={{
+                  fontSize: 11.5,
+                  color: colors.textSubtle,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {view === "downloads"
+                  ? isAr
+                    ? `${totalSavedChaptersCount} سور محفوظة • ${formatMegabytes(
+                        snap.totalDownloadedBytes,
+                        true
+                      )}`
+                    : `${totalSavedChaptersCount} saved • ${formatMegabytes(
+                        snap.totalDownloadedBytes,
+                        false
+                      )}`
+                  : `${
+                      currentSurah
+                        ? strings.surahName(currentSurah)
+                        : `Surah ${currentSurahId}`
+                    } • ${
+                      isAr ? `آية ${currentAyah}` : `Ayah ${currentAyah}`
+                    }`}
+              </div>
+            </div>
+          </div>
 
-              {/* 14 Popular Sheikhs List */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              flexShrink: 0,
+            }}
+          >
+            {view === "reciters" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setManageReciterId(snap.selectedReciterId);
+                  setView("downloads");
+                }}
+                className="qt-tap-btn tnum"
+                style={{
+                  height: 32,
+                  padding: "0 10px",
+                  borderRadius: 999,
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  color:
+                    totalSavedChaptersCount > 0
+                      ? colors.accentEmerald
+                      : colors.textPrimary,
+                  fontSize: 11.8,
+                  fontWeight: 750,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                }}
+              >
+                <DownloadArrowSvg size={13} />
+                <span>
+                  {isAr ? "التحميلات" : "Downloads"}
+                  {totalSavedChaptersCount > 0
+                    ? ` (${totalSavedChaptersCount})`
+                    : ""}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="qt-tap-btn"
+              aria-label={isAr ? "إغلاق" : "Close"}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: "50%",
+                backgroundColor: colors.pillBackground,
+                color: colors.textSubtle,
+                fontSize: 14,
+                fontWeight: 700,
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        {/* Slim Download Progress Strip (only visible during active download) */}
+        {snap.activeDownload && (
+          <div
+            className="tnum"
+            style={{
+              padding: "7px 16px",
+              backgroundColor: `${colors.accentEmerald}14`,
+              borderBottom: `1px solid ${colors.cardBorder}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              fontSize: 11.6,
+              flexShrink: 0,
+            }}
+          >
+            <span
+              style={{
+                color: colors.accentEmerald,
+                fontWeight: 750,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {(() => {
+                const dlSurah = quranRepo.getSurah(
+                  snap.activeDownload.currentSurahId
+                );
+                const pct = Math.round(
+                  snap.activeDownload.overallFraction * 100
+                );
+                return isAr
+                  ? `جارٍ التحميل: ${strings.surahName(dlSurah)} (${pct}%)`
+                  : `Downloading ${strings.surahName(dlSurah)} (${pct}%)`;
+              })()}
+            </span>
+            <button
+              type="button"
+              onClick={() => sheikhRecitationService.cancelDownload()}
+              style={{
+                color: "#EF4444",
+                fontWeight: 800,
+                flexShrink: 0,
+              }}
+            >
+              {isAr ? "إلغاء" : "Cancel"}
+            </button>
+          </div>
+        )}
+
+        {view === "reciters" ? (
+          <>
+            {/* Compact 2-Pill Strip: Speed & Repeat */}
+            <div
+              className="tnum"
+              style={{
+                padding: "8px 16px",
+                borderBottom: `1px solid ${colors.cardBorder}`,
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                flexShrink: 0,
+              }}
+            >
+              <button
+                type="button"
+                onClick={handleCycleSpeed}
+                className="qt-tap-btn"
+                style={{
+                  height: 30,
+                  padding: "0 11px",
+                  borderRadius: 999,
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  color: colors.textPrimary,
+                  fontSize: 11.8,
+                  fontWeight: 750,
+                }}
+              >
+                {isAr
+                  ? `السرعة: ${snap.playbackRate}x`
+                  : `Speed: ${snap.playbackRate}x`}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCycleRepeat}
+                className="qt-tap-btn"
+                style={{
+                  height: 30,
+                  padding: "0 11px",
+                  borderRadius: 999,
+                  backgroundColor:
+                    snap.repeatMode !== "off"
+                      ? `${colors.accentGold}20`
+                      : colors.pillBackground,
+                  border: `1px solid ${
+                    snap.repeatMode !== "off"
+                      ? colors.accentGold
+                      : colors.pillBorder
+                  }`,
+                  color:
+                    snap.repeatMode !== "off"
+                      ? colors.accentGold
+                      : colors.textPrimary,
+                  fontSize: 11.8,
+                  fontWeight: 750,
+                }}
+              >
+                {repeatLabel}
+              </button>
+            </div>
+
+            {/* Clean Phone-First Flat Reciters List */}
+            <div
+              style={{
+                flex: 1,
+                overflowY: "auto",
+                paddingBottom: "calc(14px + env(safe-area-inset-bottom, 0px))",
+              }}
+            >
               {POPULAR_SHEIKH_RECITERS.map((rec) => {
                 const isSelected = snap.selectedReciterId === rec.id;
                 const isThisPlaying =
@@ -1022,275 +862,215 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
                     rec.id,
                     currentSurahId
                   );
-                const recStats =
-                  sheikhRecitationService.getReciterDownloadedStats(rec.id);
-                const savedBytes =
-                  snap.downloadedChapters[
-                    formatChapterStorageKey(rec.id, currentSurahId)
-                  ] ?? 0;
+                const isDownloadingThis =
+                  snap.activeDownload?.reciterId === rec.id &&
+                  snap.activeDownload?.currentSurahId === currentSurahId;
 
                 return (
                   <div
                     key={rec.id}
                     data-sheikh-card={rec.id}
                     style={{
-                      borderRadius: 17,
-                      padding: "11px 13px",
+                      minHeight: 58,
+                      padding: "6px 16px",
+                      borderBottom: `1px solid ${colors.cardBorder}`,
                       backgroundColor: isSelected
-                        ? `${rec.accent}14`
-                        : colors.pillBackground,
-                      border: `${isSelected ? "1.5px" : "1px"} solid ${
-                        isSelected ? rec.accent : colors.pillBorder
-                      }`,
+                        ? `${colors.accentEmerald}10`
+                        : "transparent",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
                       gap: 10,
-                      flexWrap: "wrap",
+                      flexWrap: "nowrap",
                     }}
                   >
-                    <div
+                    {/* Main Full-Width Row Tap -> Play / Pause Sheikh */}
+                    <button
+                      type="button"
+                      onClick={() => handleRowTapReciter(rec.id)}
+                      className="qt-tap-btn"
                       style={{
+                        flex: 1,
+                        minWidth: 0,
                         display: "flex",
                         alignItems: "center",
-                        gap: 10,
-                        minWidth: 0,
-                        flex: 1,
+                        gap: 12,
+                        textAlign: "start",
+                        padding: "4px 0",
                       }}
                     >
                       <span
                         style={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: 13,
-                          backgroundColor: `${rec.accent}24`,
-                          border: `1px solid ${rec.accent}66`,
-                          color: rec.accent,
-                          fontSize: 15,
-                          fontWeight: 900,
+                          width: 36,
+                          height: 36,
+                          borderRadius: "50%",
+                          backgroundColor: isThisPlaying
+                            ? colors.accentEmerald
+                            : isSelected
+                              ? `${colors.accentEmerald}22`
+                              : colors.pillBackground,
+                          color: isThisPlaying
+                            ? "#FFFFFF"
+                            : isSelected
+                              ? colors.accentEmerald
+                              : colors.textSubtle,
                           display: "inline-flex",
                           alignItems: "center",
                           justifyContent: "center",
                           flexShrink: 0,
                         }}
                       >
-                        {rec.nameAr.slice(0, 1)}
+                        {isThisPlaying ? (
+                          <PauseSvg size={14} />
+                        ) : (
+                          <PlaySvg size={14} />
+                        )}
                       </span>
-                      <div style={{ minWidth: 0 }}>
+
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <div
                           style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 6,
-                            flexWrap: "wrap",
+                            fontSize: 14.2,
+                            fontWeight: isSelected ? 800 : 700,
+                            color: isSelected
+                              ? colors.accentEmerald
+                              : colors.textPrimary,
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            lineHeight: 1.25,
                           }}
                         >
-                          <span
-                            style={{
-                              fontSize: 14,
-                              fontWeight: 850,
-                              color: colors.textPrimary,
-                            }}
-                          >
-                            {isAr ? rec.nameAr : rec.nameEn}
-                          </span>
-                          <span
-                            style={{
-                              fontSize: 10.2,
-                              fontWeight: 800,
-                              padding: "1px 7px",
-                              borderRadius: 999,
-                              backgroundColor: `${rec.accent}22`,
-                              color: rec.accent,
-                            }}
-                          >
-                            {isAr ? rec.styleAr : rec.styleEn}
-                          </span>
+                          {isAr ? rec.nameAr : rec.nameEn}
                         </div>
                         <div
-                          className="tnum"
                           style={{
-                            fontSize: 11.2,
+                            fontSize: 11.5,
                             color: colors.textSubtle,
-                            marginTop: 2,
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 6,
-                            flexWrap: "wrap",
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            marginTop: 1,
                           }}
                         >
-                          <span>
-                            {rec.hasWordSegments ? "✦ " : "🧠 "}
-                            {isAr ? rec.badgeAr : rec.badgeEn}
-                          </span>
-                          {recStats.surahCount > 0 && (
-                            <>
-                              <span>•</span>
-                              <span
-                                style={{
-                                  color: colors.accentEmerald,
-                                  fontWeight: 750,
-                                }}
-                              >
-                                {isAr
-                                  ? `محفوظ ${recStats.surahCount} سور (${formatMegabytes(
-                                      recStats.totalBytes,
-                                      true
-                                    )})`
-                                  : `${recStats.surahCount} saved (${formatMegabytes(
-                                      recStats.totalBytes,
-                                      false
-                                    )})`}
-                              </span>
-                            </>
+                          {isAr ? rec.styleAr : rec.styleEn}
+                          {isCurrSurahSaved && (
+                            <span
+                              style={{
+                                color: colors.accentEmerald,
+                                fontWeight: 700,
+                              }}
+                            >
+                              {" "}
+                              • {isAr ? "محفوظة" : "Saved"}
+                            </span>
                           )}
                         </div>
                       </div>
-                    </div>
+                    </button>
 
-                    <div
-                      className="tnum"
+                    {/* Single Clean 36x36 Trailing Icon Action (Download / Remove Current Surah) */}
+                    <button
+                      type="button"
+                      disabled={
+                        Boolean(snap.activeDownload) && !isDownloadingThis
+                      }
+                      onClick={() => {
+                        if (isDownloadingThis) {
+                          sheikhRecitationService.cancelDownload();
+                        } else if (isCurrSurahSaved) {
+                          void handleRemoveSingle(rec.id, currentSurahId);
+                        } else {
+                          void handleDownloadSingle(rec.id, currentSurahId);
+                        }
+                      }}
+                      className="qt-tap-btn tnum"
+                      aria-label={
+                        isCurrSurahSaved
+                          ? isAr
+                            ? "حذف السورة المحفوظة"
+                            : "Remove downloaded Surah"
+                          : isAr
+                            ? "تحميل السورة"
+                            : "Download Surah"
+                      }
+                      title={
+                        isCurrSurahSaved
+                          ? isAr
+                            ? "حذف السورة المحفوظة"
+                            : "Remove downloaded Surah"
+                          : isAr
+                            ? "تحميل السورة للاستماع بدون إنترنت"
+                            : "Download Surah offline"
+                      }
                       style={{
-                        display: "flex",
+                        width: 36,
+                        height: 36,
+                        borderRadius: "50%",
+                        backgroundColor: isCurrSurahSaved
+                          ? `${colors.accentEmerald}1e`
+                          : colors.pillBackground,
+                        color: isCurrSurahSaved
+                          ? colors.accentEmerald
+                          : colors.textSubtle,
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        display: "inline-flex",
                         alignItems: "center",
-                        gap: 6,
+                        justifyContent: "center",
                         flexShrink: 0,
+                        opacity:
+                          snap.activeDownload && !isDownloadingThis ? 0.45 : 1,
                       }}
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isThisPlaying) {
-                            sheikhRecitationService.togglePlayPause();
-                          } else {
-                            handlePlayWithReciter(rec.id);
-                          }
-                        }}
-                        className="qt-tap-btn"
-                        style={{
-                          height: 35,
-                          padding: "0 12px",
-                          borderRadius: 10,
-                          backgroundColor: isThisPlaying
-                            ? rec.accent
-                            : `${rec.accent}22`,
-                          border: `1.2px solid ${rec.accent}`,
-                          color: isThisPlaying ? "#FFFFFF" : rec.accent,
-                          fontSize: 12,
-                          fontWeight: 850,
-                        }}
-                      >
-                        {isThisPlaying
-                          ? isAr
-                            ? "⏸ إيقاف"
-                            : "⏸ Pause"
-                          : isAr
-                            ? "▶ استماع"
-                            : "▶ Listen"}
-                      </button>
-
-                      {isCurrSurahSaved ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleRemoveSingle(rec.id, currentSurahId)
-                          }
-                          className="qt-tap-btn"
-                          title={
-                            isAr
-                              ? `حذف السورة المحفوظة (${formatMegabytes(savedBytes, true)})`
-                              : `Remove downloaded Surah (${formatMegabytes(savedBytes, false)})`
-                          }
-                          style={{
-                            height: 35,
-                            padding: "0 9px",
-                            borderRadius: 10,
-                            backgroundColor: `${colors.accentEmerald}1c`,
-                            border: `1px solid ${colors.accentEmerald}66`,
-                            color: colors.accentEmerald,
-                            fontSize: 11.4,
-                            fontWeight: 800,
-                          }}
-                        >
-                          {isAr ? "✓ حذف" : "✓ Remove"}
-                        </button>
+                      {isDownloadingThis ? (
+                        `${Math.round(
+                          (snap.activeDownload?.currentFileFraction ?? 0) * 100
+                        )}%`
+                      ) : isCurrSurahSaved ? (
+                        <CheckSavedSvg size={15} />
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleDownloadSingle(rec.id, currentSurahId)
-                          }
-                          disabled={Boolean(snap.activeDownload)}
-                          className="qt-tap-btn"
-                          title={
-                            isAr
-                              ? "تحميل هذه السورة للاستماع بدون إنترنت"
-                              : "Download this Surah offline"
-                          }
-                          style={{
-                            height: 35,
-                            padding: "0 9px",
-                            borderRadius: 10,
-                            backgroundColor: colors.cardSurface,
-                            border: `1px solid ${colors.cardBorder}`,
-                            color: colors.textPrimary,
-                            fontSize: 11.5,
-                            fontWeight: 800,
-                            opacity: snap.activeDownload ? 0.55 : 1,
-                          }}
-                        >
-                          {isAr ? "⬇ تحميل" : "⬇ Save"}
-                        </button>
+                        <DownloadArrowSvg size={15} />
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setManageReciterId(rec.id);
-                          setTab("downloads");
-                        }}
-                        className="qt-tap-btn"
-                        title={
-                          isAr
-                            ? "إدارة وتحميل سور هذا القارئ"
-                            : "Manage & download Surahs for this Sheikh"
-                        }
-                        style={{
-                          height: 35,
-                          padding: "0 9px",
-                          borderRadius: 10,
-                          backgroundColor: colors.cardSurface,
-                          border: `1px solid ${colors.cardBorder}`,
-                          color: colors.textSubtle,
-                          fontSize: 11.4,
-                          fontWeight: 750,
-                        }}
-                      >
-                        {isAr ? "السور" : "Surahs"}
-                      </button>
-                    </div>
+                    </button>
                   </div>
                 );
               })}
-            </>
-          ) : (
-            <>
-              {/* TAB 2: OFFLINE DOWNLOAD & DELETE MANAGER */}
-              {/* Horizontal Sheikh Switcher for Downloads */}
+            </div>
+          </>
+        ) : (
+          /* ==================== CLEAN PHONE OFFLINE DOWNLOADS VIEW ==================== */
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
+            {/* Compact Sheikh Selector Strip + Quick Batch Chips */}
+            <div
+              style={{
+                padding: "10px 16px",
+                borderBottom: `1px solid ${colors.cardBorder}`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+                flexShrink: 0,
+              }}
+            >
               <div
                 className="qt-no-scrollbar"
                 style={{
                   display: "flex",
                   gap: 6,
                   overflowX: "auto",
-                  paddingBottom: 3,
                 }}
               >
                 {POPULAR_SHEIKH_RECITERS.map((rec) => {
                   const sel = managedReciter.id === rec.id;
-                  const st = sheikhRecitationService.getReciterDownloadedStats(
-                    rec.id
-                  );
+                  const st =
+                    sheikhRecitationService.getReciterDownloadedStats(rec.id);
                   return (
                     <button
                       key={rec.id}
@@ -1298,18 +1078,16 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
                       onClick={() => setManageReciterId(rec.id)}
                       className="qt-tap-btn tnum"
                       style={{
-                        padding: "6px 11px",
+                        height: 30,
+                        padding: "0 11px",
                         borderRadius: 999,
                         whiteSpace: "nowrap",
                         backgroundColor: sel
-                          ? `${rec.accent}24`
+                          ? colors.accentEmerald
                           : colors.pillBackground,
-                        border: `1px solid ${
-                          sel ? rec.accent : colors.pillBorder
-                        }`,
-                        color: sel ? rec.accent : colors.textPrimary,
+                        color: sel ? "#FFFFFF" : colors.textPrimary,
                         fontSize: 11.8,
-                        fontWeight: sel ? 850 : 700,
+                        fontWeight: sel ? 800 : 650,
                         flexShrink: 0,
                       }}
                     >
@@ -1320,211 +1098,56 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
                 })}
               </div>
 
-              {/* Batch Download & Storage Card for Selected Sheikh */}
-              <div
-                className="tnum"
-                style={{
-                  borderRadius: 16,
-                  backgroundColor: colors.pillBackground,
-                  border: `1px solid ${managedReciter.accent}55`,
-                  padding: "12px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 9,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 13.6, fontWeight: 850 }}>
-                      {isAr ? managedReciter.nameAr : managedReciter.nameEn}
-                    </div>
-                    <div style={{ fontSize: 11.4, color: colors.textSubtle }}>
-                      {isAr
-                        ? `المحفوظ بدون إنترنت: ${managedStats.surahCount} من 114 سورة • ${formatMegabytes(
-                            managedStats.totalBytes,
-                            true
-                          )}`
-                        : `Offline storage: ${managedStats.surahCount}/114 Surahs • ${formatMegabytes(
-                            managedStats.totalBytes,
-                            false
-                          )}`}
-                    </div>
-                  </div>
-
-                  {managedStats.surahCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await sheikhRecitationService.removeAllForReciter(
-                          managedReciter.id
-                        );
-                        onShowToast?.(
-                          isAr
-                            ? `تم حذف جميع تلاوات ${managedReciter.nameAr} المحفوظة`
-                            : `Removed all offline Surahs for ${managedReciter.nameEn}`
-                        );
-                      }}
-                      className="qt-tap-btn"
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: 9,
-                        backgroundColor: "rgba(239, 68, 68, 0.14)",
-                        border: "1px solid rgba(239, 68, 68, 0.45)",
-                        color: "#F87171",
-                        fontSize: 11.4,
-                        fontWeight: 800,
-                      }}
-                    >
-                      {isAr ? "🗑 حذف كل سور القارئ" : "🗑 Delete All for Sheikh"}
-                    </button>
-                  )}
-                </div>
-
-                {/* Quick Batch Download Buttons */}
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    disabled={Boolean(snap.activeDownload)}
-                    onClick={() =>
-                      void handleDownloadSingle(
-                        managedReciter.id,
-                        currentSurahId
-                      )
-                    }
-                    className="qt-tap-btn"
-                    style={{
-                      padding: "6px 11px",
-                      borderRadius: 10,
-                      backgroundColor: `${managedReciter.accent}22`,
-                      border: `1px solid ${managedReciter.accent}77`,
-                      color: managedReciter.accent,
-                      fontSize: 11.6,
-                      fontWeight: 800,
-                    }}
-                  >
-                    {isAr
-                      ? `⬇ تحميل ${currentSurah ? strings.surahName(currentSurah) : "السورة الحالية"}`
-                      : `⬇ Save ${currentSurah ? strings.surahName(currentSurah) : "Current Surah"}`}
-                  </button>
-
-                  {activeWirdSurahIds && activeWirdSurahIds.length > 1 && (
-                    <button
-                      type="button"
-                      disabled={Boolean(snap.activeDownload)}
-                      onClick={async () => {
-                        const ok =
-                          await sheikhRecitationService.downloadChapters(
-                            managedReciter.id,
-                            activeWirdSurahIds
-                          );
-                        if (ok) {
-                          onShowToast?.(
-                            isAr
-                              ? `تم تحميل سور الورد (${activeWirdSurahIds.length} سور) بدون إنترنت`
-                              : `Saved active Wird (${activeWirdSurahIds.length} Surahs) offline`
-                          );
-                        }
-                      }}
-                      className="qt-tap-btn"
-                      style={{
-                        padding: "6px 11px",
-                        borderRadius: 10,
-                        backgroundColor: `${colors.accentGold}20`,
-                        border: `1px solid ${colors.accentGold}77`,
-                        color: colors.accentGold,
-                        fontSize: 11.6,
-                        fontWeight: 800,
-                      }}
-                    >
-                      {isAr
-                        ? `⬇ تحميل سور الورد (${activeWirdSurahIds.length})`
-                        : `⬇ Save Wird Surahs (${activeWirdSurahIds.length})`}
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={Boolean(snap.activeDownload)}
-                    onClick={async () => {
-                      const ok = await sheikhRecitationService.downloadChapters(
-                        managedReciter.id,
-                        JUZ_30_SURAHS
-                      );
-                      if (ok) {
-                        onShowToast?.(
-                          isAr
-                            ? `تم تحميل جزء عمّ كاملاً (37 سورة) بصوت ${managedReciter.nameAr}`
-                            : `Saved all 37 Surahs of Juz' 30 (${managedReciter.nameEn})`
-                        );
-                      }
-                    }}
-                    className="qt-tap-btn"
-                    style={{
-                      padding: "6px 11px",
-                      borderRadius: 10,
-                      backgroundColor: colors.cardSurface,
-                      border: `1px solid ${colors.cardBorder}`,
-                      color: colors.textPrimary,
-                      fontSize: 11.6,
-                      fontWeight: 800,
-                    }}
-                  >
-                    {isAr
-                      ? "⬇ تحميل جزء عمّ (37 سورة)"
-                      : "⬇ Download Juz' 30 (37 Surahs)"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Search & Filter Surahs (All 114 vs Downloaded Only) */}
+              {/* Quick Batch Chips + Search */}
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 7,
+                  gap: 6,
                   flexWrap: "wrap",
                 }}
               >
-                <input
-                  type="text"
-                  value={surahQuery}
-                  onChange={(e) => setSurahQuery(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? "ابحث باسم السورة للتحميل أو الحذف..."
-                      : "Search Surah to download or remove…"
-                  }
+                <button
+                  type="button"
+                  disabled={Boolean(snap.activeDownload)}
+                  onClick={async () => {
+                    const ok = await sheikhRecitationService.downloadChapters(
+                      managedReciter.id,
+                      JUZ_30_SURAHS
+                    );
+                    if (ok) {
+                      onShowToast?.(
+                        isAr
+                          ? `تم حفظ جزء عمّ (${managedReciter.nameAr})`
+                          : `Saved Juz' 30 (${managedReciter.nameEn})`
+                      );
+                    }
+                  }}
+                  className="qt-tap-btn"
                   style={{
-                    flex: 1,
-                    minWidth: 170,
-                    height: 38,
-                    borderRadius: 11,
-                    padding: "0 12px",
+                    height: 30,
+                    padding: "0 10px",
+                    borderRadius: 999,
                     backgroundColor: colors.pillBackground,
                     border: `1px solid ${colors.pillBorder}`,
                     color: colors.textPrimary,
-                    fontSize: 12.6,
-                    outline: "none",
+                    fontSize: 11.4,
+                    fontWeight: 750,
                   }}
-                />
+                >
+                  {isAr ? "↓ تحميل جزء عمّ" : "↓ Save Juz' 30"}
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setOnlyDownloadedFilter((v) => !v)}
                   className="qt-tap-btn tnum"
                   style={{
-                    height: 38,
-                    padding: "0 11px",
-                    borderRadius: 11,
+                    height: 30,
+                    padding: "0 10px",
+                    borderRadius: 999,
                     backgroundColor: onlyDownloadedFilter
-                      ? `${colors.accentEmerald}22`
+                      ? `${colors.accentEmerald}20`
                       : colors.pillBackground,
                     border: `1px solid ${
                       onlyDownloadedFilter
@@ -1534,219 +1157,195 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
                     color: onlyDownloadedFilter
                       ? colors.accentEmerald
                       : colors.textSubtle,
-                    fontSize: 11.8,
-                    fontWeight: 800,
+                    fontSize: 11.4,
+                    fontWeight: 750,
                   }}
                 >
-                  {onlyDownloadedFilter
-                    ? isAr
-                      ? `✓ المحفوظة فقط (${managedStats.surahCount})`
-                      : `✓ Saved Only (${managedStats.surahCount})`
-                    : isAr
-                      ? "المحفوظة فقط"
-                      : "Saved Only"}
+                  {isAr
+                    ? `المحفوظة (${managedStats.surahCount})`
+                    : `Saved (${managedStats.surahCount})`}
                 </button>
-              </div>
 
-              {/* 114 Surahs Download / Play / Delete List */}
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                }}
-              >
-                {filteredSurahs.length === 0 ? (
-                  <div
+                {managedStats.surahCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await sheikhRecitationService.removeAllForReciter(
+                        managedReciter.id
+                      );
+                      onShowToast?.(
+                        isAr
+                          ? `تم حذف تلاوات ${managedReciter.nameAr}`
+                          : `Cleared ${managedReciter.nameEn} downloads`
+                      );
+                    }}
+                    className="qt-tap-btn"
                     style={{
-                      padding: "24px 12px",
-                      textAlign: "center",
-                      color: colors.textSubtle,
-                      fontSize: 12.8,
+                      height: 30,
+                      padding: "0 10px",
+                      borderRadius: 999,
+                      backgroundColor: "rgba(239, 68, 68, 0.12)",
+                      color: "#F87171",
+                      fontSize: 11.4,
+                      fontWeight: 750,
                     }}
                   >
-                    {isAr
-                      ? "لا توجد سور محفوظة مطابقة حالياً"
-                      : "No matching downloaded Surahs yet"}
-                  </div>
-                ) : (
-                  filteredSurahs.map((s) => {
-                    const key = formatChapterStorageKey(
-                      managedReciter.id,
-                      s.id
-                    );
-                    const bytes = snap.downloadedChapters[key] ?? 0;
-                    const isSaved = bytes > 0;
-                    const isPlayingThis =
-                      snap.selectedReciterId === managedReciter.id &&
-                      snap.currentSurahId === s.id &&
-                      snap.isPlaying;
+                    {isAr ? "حذف الكل" : "Clear All"}
+                  </button>
+                )}
+              </div>
 
-                    return (
+              <input
+                type="text"
+                value={surahQuery}
+                onChange={(e) => setSurahQuery(e.target.value)}
+                placeholder={
+                  isAr ? "ابحث عن سورة..." : "Search Surah…"
+                }
+                style={{
+                  width: "100%",
+                  height: 34,
+                  borderRadius: 10,
+                  padding: "0 11px",
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  color: colors.textPrimary,
+                  fontSize: 12.4,
+                  outline: "none",
+                }}
+              />
+            </div>
+
+            {/* Clean Single-Line 114 Surahs List */}
+            <div
+              style={{
+                flex: 1,
+                overflowY: "auto",
+                paddingBottom: "calc(14px + env(safe-area-inset-bottom, 0px))",
+              }}
+            >
+              {filteredSurahs.length === 0 ? (
+                <div
+                  style={{
+                    padding: "28px 16px",
+                    textAlign: "center",
+                    color: colors.textSubtle,
+                    fontSize: 12.5,
+                  }}
+                >
+                  {isAr ? "لا توجد سور محفوظة" : "No downloaded Surahs"}
+                </div>
+              ) : (
+                filteredSurahs.map((s) => {
+                  const key = formatChapterStorageKey(managedReciter.id, s.id);
+                  const bytes = snap.downloadedChapters[key] ?? 0;
+                  const isSaved = bytes > 0;
+
+                  return (
+                    <div
+                      key={s.id}
+                      className="tnum"
+                      style={{
+                        height: 50,
+                        padding: "0 16px",
+                        borderBottom: `1px solid ${colors.cardBorder}`,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                      }}
+                    >
                       <div
-                        key={s.id}
-                        className="tnum"
                         style={{
-                          borderRadius: 13,
-                          padding: "8px 11px",
-                          backgroundColor: isSaved
-                            ? `${colors.accentEmerald}10`
-                            : colors.pillBackground,
-                          border: `1px solid ${
-                            isSaved
-                              ? `${colors.accentEmerald}44`
-                              : colors.pillBorder
-                          }`,
                           display: "flex",
                           alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
+                          gap: 10,
+                          minWidth: 0,
                         }}
                       >
-                        <div
+                        <span
                           style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 9,
-                            minWidth: 0,
+                            width: 24,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            color: colors.textSubtle,
+                            flexShrink: 0,
                           }}
                         >
+                          {s.id}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 13.8,
+                            fontWeight: 750,
+                            color: colors.textPrimary,
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {strings.surahName(s)}
+                        </span>
+                        {isSaved && (
                           <span
                             style={{
-                              width: 28,
-                              height: 28,
-                              borderRadius: 8,
-                              backgroundColor: colors.cardSurface,
-                              border: `1px solid ${colors.cardBorder}`,
-                              fontSize: 11.4,
-                              fontWeight: 850,
-                              display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
+                              fontSize: 11,
+                              color: colors.accentEmerald,
+                              fontWeight: 700,
                               flexShrink: 0,
                             }}
                           >
-                            {s.id}
+                            {formatMegabytes(bytes, isAr)}
                           </span>
-                          <div style={{ minWidth: 0 }}>
-                            <div
-                              style={{
-                                fontSize: 13.4,
-                                fontWeight: 800,
-                                color: colors.textPrimary,
-                              }}
-                            >
-                              {strings.surahName(s)}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: 11,
-                                color: isSaved
-                                  ? colors.accentEmerald
-                                  : colors.textSubtle,
-                              }}
-                            >
-                              {isSaved
-                                ? `✓ ${formatMegabytes(bytes, isAr)}`
-                                : isAr
-                                  ? `${s.versesCount} آية • ص ${s.startPage}`
-                                  : `${s.versesCount} ayahs • p. ${s.startPage}`}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isPlayingThis) {
-                                sheikhRecitationService.togglePlayPause();
-                              } else {
-                                handlePlayWithReciter(
-                                  managedReciter.id,
-                                  s.id,
-                                  s.id === currentSurahId ? currentAyah : 1
-                                );
-                              }
-                            }}
-                            className="qt-tap-btn"
-                            style={{
-                              height: 32,
-                              padding: "0 10px",
-                              borderRadius: 9,
-                              backgroundColor: isPlayingThis
-                                ? managedReciter.accent
-                                : colors.cardSurface,
-                              border: `1px solid ${
-                                isPlayingThis
-                                  ? managedReciter.accent
-                                  : colors.cardBorder
-                              }`,
-                              color: isPlayingThis
-                                ? "#FFFFFF"
-                                : colors.textPrimary,
-                              fontSize: 11.5,
-                              fontWeight: 800,
-                            }}
-                          >
-                            {isPlayingThis ? "⏸" : "▶"}
-                          </button>
-
-                          {isSaved ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleRemoveSingle(managedReciter.id, s.id)
-                              }
-                              className="qt-tap-btn"
-                              style={{
-                                height: 32,
-                                padding: "0 10px",
-                                borderRadius: 9,
-                                backgroundColor: "rgba(239, 68, 68, 0.13)",
-                                border: "1px solid rgba(239, 68, 68, 0.42)",
-                                color: "#F87171",
-                                fontSize: 11.4,
-                                fontWeight: 800,
-                              }}
-                            >
-                              {isAr ? "🗑 حذف" : "🗑 Remove"}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={Boolean(snap.activeDownload)}
-                              onClick={() =>
-                                void handleDownloadSingle(
-                                  managedReciter.id,
-                                  s.id
-                                )
-                              }
-                              className="qt-tap-btn"
-                              style={{
-                                height: 32,
-                                padding: "0 10px",
-                                borderRadius: 9,
-                                backgroundColor: `${colors.accentEmerald}1c`,
-                                border: `1px solid ${colors.accentEmerald}66`,
-                                color: colors.accentEmerald,
-                                fontSize: 11.4,
-                                fontWeight: 800,
-                                opacity: snap.activeDownload ? 0.55 : 1,
-                              }}
-                            >
-                              {isAr ? "⬇ تحميل" : "⬇ Download"}
-                            </button>
-                          )}
-                        </div>
+                        )}
                       </div>
-                    );
-                  })
-                )}
-              </div>
-            </>
-          )}
-        </div>
+
+                      <button
+                        type="button"
+                        disabled={Boolean(snap.activeDownload)}
+                        onClick={() =>
+                          isSaved
+                            ? void handleRemoveSingle(managedReciter.id, s.id)
+                            : void handleDownloadSingle(managedReciter.id, s.id)
+                        }
+                        className="qt-tap-btn"
+                        aria-label={
+                          isSaved
+                            ? isAr
+                              ? "حذف"
+                              : "Remove"
+                            : isAr
+                              ? "تحميل"
+                              : "Download"
+                        }
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: "50%",
+                          backgroundColor: isSaved
+                            ? "rgba(239, 68, 68, 0.12)"
+                            : colors.pillBackground,
+                          color: isSaved ? "#F87171" : colors.textPrimary,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                          opacity: snap.activeDownload ? 0.45 : 1,
+                        }}
+                      >
+                        {isSaved ? (
+                          <TrashSvg size={14} />
+                        ) : (
+                          <DownloadArrowSvg size={15} />
+                        )}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

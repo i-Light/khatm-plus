@@ -872,7 +872,15 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       );
 
       if (isWirdStream && wirdVerses.length > 0) {
-        const combined = [...wirdVerses, ...peekVerses];
+        // Include peekVerses unconditionally if same Surah (keeps startMemorization!), or if already on the final Surah of the Wird
+        const lastWirdSurahId = wirdVerses[wirdVerses.length - 1]!.surahId;
+        const includePeek =
+          peekVerses.length > 0 &&
+          (peekVerses.every((pv) => pv.surahId === lastWirdSurahId) ||
+            targetSid === lastWirdSurahId);
+        const combined = includePeek
+          ? [...wirdVerses, ...peekVerses]
+          : wirdVerses;
         const allowedSet = new Set<number>();
         const rangesBySurah = new Map<
           number,
@@ -897,39 +905,33 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           from: { surah: sid, ayah: b.minAy },
           to: { surah: sid, ayah: b.maxAy },
         }));
+        const singleRange =
+          allowedSet.size === 1 ? rangesBySurah.get(targetSid) : undefined;
 
         return {
           surahId: targetSid,
           anchorAyah: targetAy,
+          fromAyah: singleRange ? Math.max(1, singleRange.minAy - 1) : undefined,
+          toAyah: singleRange ? singleRange.maxAy : undefined,
           allowedSurahs: preserveFreeJump ? null : Array.from(allowedSet),
           priorRanges,
           allowFreeJump: Boolean(preserveFreeJump),
         };
       }
 
+      // Single Surah mode: ALWAYS constrain to [targetSid] so startMemorization (not 114-Surah global search!) is used!
       const sInfo = quranRepo.getSurah(targetSid);
       const sVerses = quranRepo.getVersesForSurah(targetSid);
       const maxAyah =
         sVerses[sVerses.length - 1]?.verseNumber ?? sInfo.versesCount;
-      const fromAyah = Math.max(1, Math.min(maxAyah, targetAy - 1));
-      const allowNext = quranRepo.isAutoNextSurahEnabled() && targetSid < 114;
-      const allowedSurahs = preserveFreeJump
-        ? null
-        : allowNext
-          ? [targetSid, targetSid + 1]
-          : [targetSid];
+      const fromAyah = Math.max(1, Math.min(maxAyah, targetAy - 2));
+      const allowedSurahs = preserveFreeJump ? null : [targetSid];
       const priorRanges: TilawaPriorAyahRange[] = [
         {
           from: { surah: targetSid, ayah: fromAyah },
           to: { surah: targetSid, ayah: maxAyah },
         },
       ];
-      if (allowNext) {
-        priorRanges.push({
-          from: { surah: targetSid + 1, ayah: 1 },
-          to: { surah: targetSid + 1, ayah: 6 },
-        });
-      }
 
       return {
         surahId: targetSid,
@@ -1617,9 +1619,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       );
       const now = performance.now();
       if (
-        Math.abs(clamped - container.scrollTop) < 8 ||
-        (Math.abs(clamped - lastVoiceTargetScrollYRef.current) < 12 &&
-          now - lastVoiceScrollIssuedAtRef.current < 280)
+        Math.abs(clamped - container.scrollTop) < 18 ||
+        (Math.abs(clamped - lastVoiceTargetScrollYRef.current) < 28 &&
+          now - lastVoiceScrollIssuedAtRef.current < 380)
       ) {
         return;
       }
@@ -1749,11 +1751,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         if (anchorEl) {
           const cRect = container.getBoundingClientRect();
           const aRect = anchorEl.getBoundingClientRect();
-          const topSafe = cRect.top + Math.max(24, container.clientHeight * 0.14);
-          // Reserve clear visibility below for the next line / next verse card
+          // Calm teleprompter hysteresis: scroll down when entering bottom 36%, only scroll up if clipped above top edge!
+          const topClip = cRect.top + 10;
           const bottomSafe =
-            cRect.bottom - Math.max(155, container.clientHeight * 0.36);
-          if (aRect.top < topSafe || aRect.bottom > bottomSafe) {
+            cRect.bottom - Math.max(145, container.clientHeight * 0.34);
+          if (aRect.top < topClip || aRect.bottom > bottomSafe) {
             const desiredTop =
               container.scrollTop +
               (aRect.top - cRect.top) -
@@ -1772,11 +1774,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         if (rowEl) {
           const cRect = container.getBoundingClientRect();
           const rRect = rowEl.getBoundingClientRect();
-          const topSafe = cRect.top + Math.max(18, lineHeightPx * 0.35);
-          // Guarantee active line AND entire next line + breathing margin are clearly visible!
+          const topClip = cRect.top + 8;
+          // Advance smoothly forward when active line approaches lower third so next 2 lines stay clearly visible, without bouncing upward!
           const bottomSafe =
-            cRect.bottom - Math.max(lineHeightPx * 1.55, container.clientHeight * 0.32);
-          if (rRect.top < topSafe || rRect.bottom > bottomSafe) {
+            cRect.bottom - Math.max(lineHeightPx * 1.55, container.clientHeight * 0.3);
+          if (rRect.top < topClip || rRect.bottom > bottomSafe) {
             const desiredTop =
               container.scrollTop +
               (rRect.top - cRect.top) -
@@ -1833,10 +1835,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       if (anchorEl) {
         const cRect = container.getBoundingClientRect();
         const aRect = anchorEl.getBoundingClientRect();
-        const topSafe = cRect.top + Math.max(24, container.clientHeight * 0.14);
+        const topClip = cRect.top + 10;
         const bottomSafe =
-          cRect.bottom - Math.max(155, container.clientHeight * 0.36);
-        if (aRect.top < topSafe || aRect.bottom > bottomSafe) {
+          cRect.bottom - Math.max(145, container.clientHeight * 0.34);
+        if (aRect.top < topClip || aRect.bottom > bottomSafe) {
           const desiredTop =
             container.scrollTop +
             (aRect.top - cRect.top) -
@@ -1892,12 +1894,12 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         const lineBottom = lineTop + lineHeightPx;
         const viewTop = el.scrollTop;
         const viewBottom = viewTop + el.clientHeight;
-        const topSafe = viewTop + Math.max(18, lineHeightPx * 0.35);
-        // Ensure active line AND entire next line + divider clearance stay comfortably visible!
+        const topClip = viewTop + 8;
+        // Calm forward teleprompter framing: keep active line + next lines visible without up-and-down jitter!
         const bottomSafe =
-          viewBottom - Math.max(lineHeightPx * 1.65, el.clientHeight * 0.32);
+          viewBottom - Math.max(lineHeightPx * 1.6, el.clientHeight * 0.3);
 
-        if (lineTop < topSafe || lineBottom > bottomSafe) {
+        if (lineTop < topClip || lineBottom > bottomSafe) {
           const desiredTop = Math.max(0, lineTop - el.clientHeight * 0.26);
           issueDedupedVoiceScroll(el, desiredTop);
         }

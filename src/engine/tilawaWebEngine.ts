@@ -5,7 +5,6 @@ import type { TilawaSession } from "./tilawa-core/session";
 import type { createEngine as CreateEngineFn } from "./tilawa-core/index";
 import type {
   EngineEvent,
-  PositionCandidate,
   ReferenceIndex,
 } from "./tilawa-core/engine/index";
 import type { RecitationGuard as RecitationGuardType } from "./recitation-guard";
@@ -157,8 +156,20 @@ const LEGACY_CACHE_NAME = "tilawa-models-v1";
 const IDB_NAME = "tilawa-models-idb";
 const IDB_STORE = "models";
 const TARGET_SAMPLE_RATE = 16000;
-const CHUNK_SAMPLES = 1600; // 100 ms at 16 kHz for lower first-word latency
-const LIVE_ACQUIRE_MS = 280; // 3.5x faster live acquisition cadence vs 1000 ms batch default
+const CHUNK_SAMPLES = 4096; // 256 ms at 16 kHz — aligns cleanly with Zipformer 320 ms shift without main-thread churn
+const MAX_DRAIN_SAMPLES = 9600; // Coalesce up to 600 ms in one WASM call if mobile CPU briefly lags
+const MAX_BACKLOG_SAMPLES = 40000; // Cap backlog at 2.5 s so latency never snowballs on slower phones
+const MEMORIZATION_ACQUIRE_MS = 750;
+const FREE_ACQUIRE_MS = 1000;
+
+export function isLoopbackHost(hostname?: string): boolean {
+  const h =
+    hostname ??
+    (typeof window !== "undefined" && window.location
+      ? window.location.hostname
+      : "");
+  return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
+}
 
 function getSameOriginCacheUrl(tierId: TilawaModelTierId): string {
   const origin =
@@ -489,17 +500,11 @@ export class TilawaWebEngine {
   private activeContext: TilawaListeningContext | null = null;
   private pendingRetargetContext: TilawaListeningContext | null = null;
   private hasLockedInSession = false;
-  private consecutiveAmbiguousRef: {
-    surah: number;
-    ayah: number;
-    word: number;
-    count: number;
-  } | null = null;
+  private lastLockedWord: TilawaWordPosition | null = null;
 
   private micStream: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
   private tapNode: AudioNode | null = null;
-  private pushQueue: Promise<unknown> = Promise.resolve();
 
   getState = (): TilawaUiState => this._state;
 
@@ -597,8 +602,13 @@ export class TilawaWebEngine {
       return true;
     }
 
-    const disk = await this.probeServerDiskModels();
-    return Boolean(disk[tierId]);
+    // Only treat the host machine's disk model as already local when running on localhost!
+    // A phone connecting over Wi-Fi/LAN or HTTPS MUST download and persist the model into its own IndexedDB/Cache.
+    if (isLoopbackHost()) {
+      const disk = await this.probeServerDiskModels();
+      return Boolean(disk[tierId]);
+    }
+    return false;
   }
 
   async refreshModelStatus(): Promise<boolean> {
@@ -770,7 +780,8 @@ export class TilawaWebEngine {
       }
     }
 
-    // Fast path: fetch directly from local host/machine disk if bundled or previously mirrored!
+    // Fast path ONLY on localhost: load directly from loopback machine disk
+    if (!isLoopbackHost()) return null;
     const disk = await this.probeServerDiskModels();
     for (const tierId of ["full", "lite"] as const) {
       if (!disk[tierId]) continue;
@@ -849,7 +860,7 @@ export class TilawaWebEngine {
             const reader = resp.body?.getReader();
 
             let bytes: Uint8Array;
-            if (reader && !isLocalUrl) {
+            if (reader) {
               const chunks: Uint8Array[] = [];
               let received = 0;
               let lastReportedPct = -1;
@@ -1203,9 +1214,7 @@ export class TilawaWebEngine {
         : new Set<number>(
             ctx.allowedSurahs && ctx.allowedSurahs.length > 0
               ? ctx.allowedSurahs
-              : surahId < 114
-                ? [surahId, surahId + 1]
-                : [surahId]
+              : [surahId]
           );
 
     const useFreeTracker =
@@ -1213,11 +1222,11 @@ export class TilawaWebEngine {
 
     const policy = {
       confirm: { after: "next-word" as const },
-      minConfidence: 0.3,
+      minConfidence: 0.35,
       countSelfCorrections: false,
-      acquireMs: LIVE_ACQUIRE_MS,
+      acquireMs: useFreeTracker ? FREE_ACQUIRE_MS : MEMORIZATION_ACQUIRE_MS,
       prior,
-      priorRange: { ranges, weight: 0.9 },
+      priorRange: { ranges, weight: 0.92 },
     };
 
     const sess = useFreeTracker
@@ -1249,7 +1258,7 @@ export class TilawaWebEngine {
 
     this.activeContext = ctx;
     this.hasLockedInSession = false;
-    this.consecutiveAmbiguousRef = null;
+    this.lastLockedWord = null;
 
     const { sess, guard } = this.buildSessionForContext(this.runtime, ctx);
     this.session = sess;
@@ -1280,13 +1289,39 @@ export class TilawaWebEngine {
       return false;
     }
     const prev = this.activeContext;
+    const sameAllowedSurahs =
+      (prev?.allowedSurahs?.join(",") ?? "") ===
+      (ctx.allowedSurahs?.join(",") ?? "");
+
+    // CRITICAL: Never tear down an already-locked session if the user's live locked word is still inside the target passage!
+    if (
+      this.hasLockedInSession &&
+      this.lastLockedWord &&
+      Boolean(prev?.allowFreeJump) === Boolean(ctx.allowFreeJump)
+    ) {
+      const lw = this.lastLockedWord;
+      const surahStillCovered =
+        ctx.allowFreeJump ||
+        ctx.allowedSurahs === null ||
+        (ctx.allowedSurahs && ctx.allowedSurahs.length > 0
+          ? ctx.allowedSurahs.includes(lw.surah)
+          : lw.surah === ctx.surahId);
+      const ayahStillCovered =
+        lw.surah !== ctx.surahId ||
+        ((ctx.fromAyah === undefined || lw.ayah >= ctx.fromAyah) &&
+          (ctx.toAyah === undefined || lw.ayah <= ctx.toAyah));
+      if (surahStillCovered && ayahStillCovered && sameAllowedSurahs) {
+        this.activeContext = ctx;
+        return true;
+      }
+    }
+
     if (
       prev &&
       prev.surahId === ctx.surahId &&
       Math.abs(prev.anchorAyah - ctx.anchorAyah) <= 1 &&
       Boolean(prev.allowFreeJump) === Boolean(ctx.allowFreeJump) &&
-      (prev.allowedSurahs?.join(",") ?? "") ===
-        (ctx.allowedSurahs?.join(",") ?? "")
+      sameAllowedSurahs
     ) {
       this.activeContext = ctx;
       return true;
@@ -1306,10 +1341,33 @@ export class TilawaWebEngine {
     this.pendingRetargetContext = null;
     this.activeContext = ctx;
 
-    // Acquire microphone inside user tap gesture FIRST (critical for iOS Safari & mobile Chrome!)
+    // Fast synchronous check: when model is already downloaded, acquire mic IMMEDIATELY inside user gesture (critical for iOS Safari!).
+    // On a brand-new phone where the model is not downloaded yet, download & warm up the 25 MB model first with visible 0%..100% progress!
+    const needsFirstTimeDownload =
+      !this._state.isModelDownloaded && !this.memoryModel;
+    if (needsFirstTimeDownload) {
+      const stored =
+        (await this.hasStoredTier("full")) ||
+        (await this.hasStoredTier("lite"));
+      if (!stored) {
+        const ok = await this.downloadModel("lite");
+        if (!ok) return;
+        await this.ensureEngineInitialized().catch(() => {});
+      }
+    }
+
     let gestureMic: GestureMicHandle;
     try {
       gestureMic = await this.acquireGestureMic();
+      if (gestureMic.ctx.state === "suspended") {
+        await gestureMic.ctx.resume().catch(() => {});
+      }
+      if (needsFirstTimeDownload && gestureMic.ctx.state !== "running") {
+        // iOS Safari expired user activation during multi-second first-time download; engine is now 100% warm for immediate next tap
+        gestureMic.stream.getTracks().forEach((t) => t.stop());
+        await gestureMic.ctx.close().catch(() => {});
+        return;
+      }
     } catch (err) {
       this.updateState((s) => ({
         ...s,
@@ -1333,11 +1391,6 @@ export class TilawaWebEngine {
     }));
 
     try {
-      const ready = await this.refreshModelStatus();
-      if (!ready) {
-        const ok = await this.downloadModel("lite");
-        if (!ok) throw new Error("Could not load voice model");
-      }
       await this.ensureEngineInitialized();
       const rt = this.runtime ?? (await loadTilawaRuntime());
       this.runtime = rt;
@@ -1349,7 +1402,7 @@ export class TilawaWebEngine {
       this.pendingRetargetContext = null;
       this.activeContext = finalCtx;
       this.hasLockedInSession = false;
-      this.consecutiveAmbiguousRef = null;
+      this.lastLockedWord = null;
 
       const { sess, guard } = this.buildSessionForContext(rt, finalCtx);
       this.session = sess;
@@ -1419,39 +1472,61 @@ export class TilawaWebEngine {
     this.runtime = rt;
     const resampler = new rt.Resampler(ctx.sampleRate, TARGET_SAMPLE_RATE);
     let pendingPcm = new Float32Array(0);
-    this.pushQueue = Promise.resolve();
+    let draining = false;
+
+    const drainPending = async () => {
+      if (draining) return;
+      draining = true;
+      try {
+        while (pendingPcm.length >= CHUNK_SAMPLES && this.session) {
+          const take = Math.min(pendingPcm.length, MAX_DRAIN_SAMPLES);
+          const chunk = pendingPcm.slice(0, take);
+          pendingPcm = pendingPcm.slice(take);
+
+          let sumSq = 0;
+          for (let i = 0; i < chunk.length; i++) {
+            sumSq += chunk[i] * chunk[i];
+          }
+          const rms = Math.sqrt(sumSq / chunk.length);
+          const level = Math.max(0, Math.min(1, rms * 5.0));
+          this.updateState((s) => ({ ...s, micLevel: level }));
+
+          const targetSess = this.session;
+          if (!targetSess) break;
+          await targetSess.pushAudio(chunk, TARGET_SAMPLE_RATE).catch(() => {});
+        }
+      } finally {
+        draining = false;
+        if (pendingPcm.length >= CHUNK_SAMPLES && this.session) {
+          void drainPending();
+        }
+      }
+    };
 
     const handleRawFrame = (raw: Float32Array) => {
       if (!this.session) return;
       const resampled = resampler.push(raw);
       if (!resampled.length) return;
 
-      const combined = new Float32Array(pendingPcm.length + resampled.length);
-      combined.set(pendingPcm, 0);
-      combined.set(resampled, pendingPcm.length);
-      pendingPcm = combined;
-
-      while (pendingPcm.length >= CHUNK_SAMPLES) {
-        const chunk = pendingPcm.slice(0, CHUNK_SAMPLES);
-        pendingPcm = pendingPcm.slice(CHUNK_SAMPLES);
-
-        let sumSq = 0;
-        for (let i = 0; i < chunk.length; i++) {
-          sumSq += chunk[i] * chunk[i];
+      const totalLen = pendingPcm.length + resampled.length;
+      if (totalLen > MAX_BACKLOG_SAMPLES) {
+        // Drop stale oldest backlog if a slow mobile CPU ever paused so tracking stays real-time!
+        const keepOld = Math.max(0, MAX_BACKLOG_SAMPLES - resampled.length);
+        const trimmed = new Float32Array(keepOld + resampled.length);
+        if (keepOld > 0) {
+          trimmed.set(pendingPcm.subarray(pendingPcm.length - keepOld), 0);
         }
-        const rms = Math.sqrt(sumSq / chunk.length);
-        const level = Math.max(0, Math.min(1, rms * 5.0));
-        this.updateState((s) => ({ ...s, micLevel: level }));
+        trimmed.set(resampled, keepOld);
+        pendingPcm = trimmed;
+      } else {
+        const combined = new Float32Array(totalLen);
+        combined.set(pendingPcm, 0);
+        combined.set(resampled, pendingPcm.length);
+        pendingPcm = combined;
+      }
 
-        const targetSess = this.session;
-        this.pushQueue = this.pushQueue
-          .then(() => {
-            if (!targetSess || this.session !== targetSess) return;
-            return targetSess.pushAudio(chunk, TARGET_SAMPLE_RATE);
-          })
-          .catch(() => {
-            // Session ended or retargeted mid-chunk; safe to ignore
-          });
+      if (pendingPcm.length >= CHUNK_SAMPLES && !draining) {
+        void drainPending();
       }
     };
 
@@ -1496,7 +1571,7 @@ export class TilawaWebEngine {
     this.pendingRetargetContext = null;
     this.activeContext = null;
     this.hasLockedInSession = false;
-    this.consecutiveAmbiguousRef = null;
+    this.lastLockedWord = null;
 
     if (this.tapNode) {
       if ("port" in this.tapNode && (this.tapNode as AudioWorkletNode).port) {
@@ -1550,114 +1625,12 @@ export class TilawaWebEngine {
     }));
   }
 
-  private pickProvisionalCandidate(
-    candidates: PositionCandidate[]
-  ): TilawaWordPosition | null {
-    if (!candidates || candidates.length === 0) return null;
-    const ctx = this.activeContext;
-    const nowMs = Date.now();
-
-    // 1. Before first lock, if a candidate matches the visible screen anchor (same Surah & near anchorAyah or inside visible page ranges), highlight immediately!
-    if (ctx) {
-      const onAnchor = candidates.find((c) => {
-        if (!c?.word) return false;
-        if (
-          c.word.surah === ctx.surahId &&
-          Math.abs(c.word.ayah - ctx.anchorAyah) <= 3
-        ) {
-          return true;
-        }
-        if (ctx.priorRanges) {
-          return ctx.priorRanges.some((r) => {
-            const afterStart =
-              c.word.surah > r.from.surah ||
-              (c.word.surah === r.from.surah && c.word.ayah >= r.from.ayah);
-            const beforeEnd =
-              c.word.surah < r.to.surah ||
-              (c.word.surah === r.to.surah && c.word.ayah <= r.to.ayah);
-            return afterStart && beforeEnd;
-          });
-        }
-        return false;
-      });
-
-      if (onAnchor?.word) {
-        const w = onAnchor.word;
-        return {
-          surah: w.surah,
-          ayah: w.ayah,
-          word: w.word,
-          confidence: Math.max(0.35, onAnchor.confidence ?? 0.35),
-          timestampMs: nowMs,
-          wordKey: `${w.surah}:${w.ayah}:${w.word}`,
-          provisional: true,
-        };
-      }
-    }
-
-    // 2. In Free-Jump mode (e.g. reciting a different Surah aloud), confirm if the top candidate holds steady for 2 checks
-    if (ctx?.allowFreeJump && candidates[0]?.word) {
-      const top = candidates[0];
-      const w = top.word;
-      const prev = this.consecutiveAmbiguousRef;
-      if (prev && prev.surah === w.surah && Math.abs(prev.ayah - w.ayah) <= 1) {
-        const nextCount = prev.count + 1;
-        this.consecutiveAmbiguousRef = {
-          surah: w.surah,
-          ayah: w.ayah,
-          word: w.word,
-          count: nextCount,
-        };
-        if (nextCount >= 2 && (top.confidence ?? 0) >= 0.18) {
-          return {
-            surah: w.surah,
-            ayah: w.ayah,
-            word: w.word,
-            confidence: Math.max(0.45, top.confidence ?? 0.45),
-            timestampMs: nowMs,
-            wordKey: `${w.surah}:${w.ayah}:${w.word}`,
-            provisional: true,
-          };
-        }
-      } else {
-        this.consecutiveAmbiguousRef = {
-          surah: w.surah,
-          ayah: w.ayah,
-          word: w.word,
-          count: 1,
-        };
-      }
-    }
-
-    return null;
-  }
-
   private handleGuardedEvent(
     sourceSess: TilawaSession,
     guard: RecitationGuardType,
     rawEv: EngineEvent
   ): void {
     if (this.session !== sourceSess) return;
-
-    // Fast provisional highlighting before global lock finishes separating mutashabihat across 114 Surahs
-    if (
-      !this.hasLockedInSession &&
-      rawEv.type === "position" &&
-      rawEv.state !== "locked"
-    ) {
-      const pool = [
-        ...(rawEv.observed ?? []),
-        ...(rawEv.hypotheses ?? []),
-      ];
-      const prov = this.pickProvisionalCandidate(pool);
-      if (prov && prov.surah >= 1 && prov.surah <= 114 && prov.ayah > 0) {
-        this.updateState((current) => ({
-          ...current,
-          trackingState: rawEv.state ?? "acquiring",
-          activeWord: prov,
-        }));
-      }
-    }
 
     let events: EngineEvent[];
     try {
@@ -1679,7 +1652,6 @@ export class TilawaWebEngine {
 
       if (trState === "locked") {
         this.hasLockedInSession = true;
-        this.consecutiveAmbiguousRef = null;
         if (ev.observed && ev.observed.length > 0 && ev.observed[0]?.word) {
           const top = ev.observed[0];
           const w = top.word;
@@ -1704,6 +1676,9 @@ export class TilawaWebEngine {
         }
       }
 
+      if (pos && pos.surah >= 1 && pos.surah <= 114 && pos.ayah > 0) {
+        this.lastLockedWord = pos;
+      }
       this.updateState((current) => ({
         ...current,
         trackingState: trState,
@@ -1809,7 +1784,6 @@ export class TilawaWebEngine {
     let currentCtx = initialCtx;
     let activeSess: TilawaSession | null = null;
     let unsub: (() => void) | null = null;
-    let hasLocked = false;
     let disposed = false;
 
     const mountSession = (nextCtx: TilawaListeningContext) => {
@@ -1830,36 +1804,11 @@ export class TilawaWebEngine {
         }
       }
       currentCtx = nextCtx;
-      hasLocked = false;
       const { sess, guard } = this.buildSessionForContext(this.runtime, nextCtx);
       activeSess = sess;
       unsub = sess.subscribe((rawEv) => {
         if (disposed || activeSess !== sess) return;
         const nowMs = Date.now();
-
-        if (!hasLocked && rawEv.type === "position" && rawEv.state !== "locked") {
-          const pool = [
-            ...(rawEv.observed ?? []),
-            ...(rawEv.hypotheses ?? []),
-          ];
-          const match = pool.find(
-            (c) =>
-              c?.word &&
-              c.word.surah === currentCtx.surahId &&
-              Math.abs(c.word.ayah - currentCtx.anchorAyah) <= 2
-          );
-          if (match?.word) {
-            onWord({
-              surah: match.word.surah,
-              ayah: match.word.ayah,
-              word: match.word.word,
-              confidence: Math.max(0.4, match.confidence ?? 0.4),
-              timestampMs: nowMs,
-              wordKey: `${match.word.surah}:${match.word.ayah}:${match.word.word}`,
-              provisional: true,
-            });
-          }
-        }
 
         let events: EngineEvent[];
         try {
@@ -1869,7 +1818,6 @@ export class TilawaWebEngine {
         }
         for (const ev of events) {
           if (ev.type === "position" && ev.state === "locked") {
-            hasLocked = true;
             const top = ev.observed?.[0]?.word ?? ev.expected;
             if (top && top.surah >= 1 && top.surah <= 114 && top.ayah > 0) {
               onWord({
@@ -1936,29 +1884,43 @@ export class TilawaWebEngine {
 
     const resampler = new rt.Resampler(workletCtx.sampleRate, TARGET_SAMPLE_RATE);
     let pendingPcm = new Float32Array(0);
-    let localQueue: Promise<unknown> = Promise.resolve();
+    let localBusy = false;
+
+    const drainLocalPending = () => {
+      if (localBusy || disposed || !activeSess || audioEl.paused) return;
+      if (pendingPcm.length < CHUNK_SAMPLES) return;
+      localBusy = true;
+      const drainLen = Math.min(pendingPcm.length, MAX_DRAIN_SAMPLES);
+      const chunk = pendingPcm.slice(0, drainLen);
+      pendingPcm = pendingPcm.slice(drainLen);
+      const targetSess = activeSess;
+      Promise.resolve(
+        !disposed && targetSess && activeSess === targetSess
+          ? targetSess.pushAudio(chunk, TARGET_SAMPLE_RATE)
+          : undefined
+      )
+        .catch(() => {})
+        .finally(() => {
+          localBusy = false;
+          if (!disposed && pendingPcm.length >= CHUNK_SAMPLES) {
+            drainLocalPending();
+          }
+        });
+    };
 
     const handleRawFrame = (raw: Float32Array) => {
       if (disposed || !activeSess || audioEl.paused) return;
       const resampled = resampler.push(raw);
       if (!resampled.length) return;
 
-      const combined = new Float32Array(pendingPcm.length + resampled.length);
+      let combined = new Float32Array(pendingPcm.length + resampled.length);
       combined.set(pendingPcm, 0);
       combined.set(resampled, pendingPcm.length);
-      pendingPcm = combined;
-
-      while (pendingPcm.length >= CHUNK_SAMPLES) {
-        const chunk = pendingPcm.slice(0, CHUNK_SAMPLES);
-        pendingPcm = pendingPcm.slice(CHUNK_SAMPLES);
-        const targetSess = activeSess;
-        localQueue = localQueue
-          .then(() => {
-            if (disposed || !targetSess || activeSess !== targetSess) return;
-            return targetSess.pushAudio(chunk, TARGET_SAMPLE_RATE);
-          })
-          .catch(() => {});
+      if (combined.length > MAX_BACKLOG_SAMPLES) {
+        combined = combined.slice(combined.length - MAX_BACKLOG_SAMPLES);
       }
+      pendingPcm = combined;
+      drainLocalPending();
     };
 
     const mute = workletCtx.createGain();

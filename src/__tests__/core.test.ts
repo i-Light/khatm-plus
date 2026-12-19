@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_STATE, sanitizeState } from "../lib/storage";
-import { sha256PureJs } from "../engine/tilawaWebEngine";
+import { isLoopbackHost, sha256PureJs } from "../engine/tilawaWebEngine";
 import {
   buildDaySchedule,
   buildSevenDayPreview,
@@ -17,6 +17,7 @@ import {
 } from "../lib/prayers";
 import { RecitationGuard } from "../engine/recitation-guard";
 import {
+  clampMonotonicSheikhWord,
   formatChapterStorageKey,
   formatMegabytes,
   lookupActiveWordAtMs,
@@ -689,5 +690,32 @@ describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
       false
     );
     expect(hitInterp).toEqual({ ayah: 1, word: 3, source: "verse-interp" });
+  });
+
+  it("restricts host-disk model bridge to loopback hosts so brand-new phones on LAN/HTTPS properly download and cache the ONNX model", () => {
+    expect(isLoopbackHost("localhost")).toBe(true);
+    expect(isLoopbackHost("127.0.0.1")).toBe(true);
+    expect(isLoopbackHost("[::1]")).toBe(true);
+    expect(isLoopbackHost("192.168.1.42")).toBe(false);
+    expect(isLoopbackHost("10.0.0.15")).toBe(false);
+    expect(isLoopbackHost("khatm-plus.vercel.app")).toBe(false);
+    expect(isLoopbackHost("")).toBe(false);
+  });
+
+  it("enforces monotonic forward word progression during continuous Sheikh playback while allowing intentional backward seeks", () => {
+    const c1 = clampMonotonicSheikhWord(null, 2, 1, 3, 1200);
+    expect(c1).toEqual({ surah: 2, ayah: 1, word: 3, timeMs: 1200 });
+
+    // Slight backward segment/AI jitter within continuous playback window is clamped to word 3
+    const cJitter = clampMonotonicSheikhWord(c1, 2, 1, 2, 1320);
+    expect(cJitter).toEqual({ surah: 2, ayah: 1, word: 3, timeMs: 1320 });
+
+    // Forward word progression advances smoothly
+    const cForward = clampMonotonicSheikhWord(cJitter, 2, 1, 4, 1500);
+    expect(cForward).toEqual({ surah: 2, ayah: 1, word: 4, timeMs: 1500 });
+
+    // Backward seek (timeMs jumped backward > 60ms) resets cleanly to the seeked word
+    const cSeekBack = clampMonotonicSheikhWord(cForward, 2, 1, 1, 200);
+    expect(cSeekBack).toEqual({ surah: 2, ayah: 1, word: 1, timeMs: 200 });
   });
 });
