@@ -8,6 +8,15 @@ import type {
 import { toWesternNumerals, type AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
 import { tilawaEngine, useTilawaState } from "../engine/tilawaWebEngine";
+import {
+  getReciterById,
+  useSheikhRecitationState,
+} from "../engine/sheikhRecitationService";
+import {
+  HeadphoneReciterIcon,
+  SheikhRecitationMiniPlayer,
+  SheikhRecitationSheet,
+} from "./SheikhRecitationSheet";
 import type {
   AppState,
   ComputedDaySchedule,
@@ -223,6 +232,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   const [surahFilter, setSurahFilter] = useState<SurahFilterMode>("all");
   const [tableMode, setTableMode] = useState<"reading" | "adhan">("reading");
   const [dismissedCatchup, setDismissedCatchup] = useState(false);
+  const sheikhState = useSheikhRecitationState();
+  const [showHomeSheikhSheet, setShowHomeSheikhSheet] = useState(false);
   const [showHomeNiyyahModal, setShowHomeNiyyahModal] = useState(false);
   const [homeNiyyahRenewed, setHomeNiyyahRenewed] = useState<boolean>(() =>
     hasRenewedNiyyahToday()
@@ -1164,6 +1175,51 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       ) : (
                         <VoiceWaveIcon size={19} />
                       )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowHomeSheikhSheet(true)}
+                      className="qt-tap-btn"
+                      data-testid="home-sheikh-recitations-btn"
+                      title={
+                        isAr
+                          ? "تلاوات أشهر القراء والتحميل بدون إنترنت"
+                          : "Popular Sheikh Recitations & Offline Downloads"
+                      }
+                      aria-label={
+                        isAr
+                          ? "تلاوات أشهر القراء"
+                          : "Popular Sheikh Recitations"
+                      }
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 14,
+                        backgroundColor: sheikhState.isPlaying
+                          ? getReciterById(sheikhState.selectedReciterId).accent
+                          : colors.isDark
+                            ? "rgba(6, 15, 36, 0.68)"
+                            : "rgba(255, 253, 248, 0.84)",
+                        backdropFilter: "blur(10px)",
+                        WebkitBackdropFilter: "blur(10px)",
+                        border: `1.2px solid ${
+                          sheikhState.isPlaying
+                            ? getReciterById(sheikhState.selectedReciterId).accent
+                            : colors.isDark
+                              ? "rgba(246, 195, 84, 0.36)"
+                              : "rgba(39, 89, 150, 0.22)"
+                        }`,
+                        color: sheikhState.isPlaying
+                          ? "#FFFFFF"
+                          : colors.accentGold,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <HeadphoneReciterIcon size={18} />
                     </button>
                   </div>
 
@@ -3660,6 +3716,64 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
             pointerEvents: "none",
           }}
         >
+          {(sheikhState.isPlaying ||
+            sheikhState.isPaused ||
+            sheikhState.isLoadingAudio) && (
+            <div
+              style={{
+                pointerEvents: "auto",
+                marginBottom: 8,
+                display: "flex",
+                flexDirection: "column",
+                gap: 5,
+              }}
+            >
+              <SheikhRecitationMiniPlayer
+                currentReaderSurahId={
+                  sheikhState.currentSurahId ??
+                  quranRepo.getFirstVerseForPage(
+                    countdown.pages[0] ?? state.cursorPage
+                  ).surahId
+                }
+                currentReaderAyah={
+                  sheikhState.currentAyah ??
+                  quranRepo.getFirstVerseForPage(
+                    countdown.pages[0] ?? state.cursorPage
+                  ).verseNumber
+                }
+                strings={strings}
+                colors={colors}
+                onOpenSheet={() => setShowHomeSheikhSheet(true)}
+                onShowToast={onShowToast}
+              />
+              {sheikhState.currentSurahId !== null && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenSurah(
+                      sheikhState.currentSurahId ?? 1,
+                      sheikhState.currentAyah ?? 1
+                    )
+                  }
+                  className="qt-tap-btn"
+                  style={{
+                    alignSelf: "center",
+                    padding: "4px 13px",
+                    borderRadius: 999,
+                    backgroundColor: colors.accentEmerald,
+                    color: "#FFFFFF",
+                    fontSize: 11.4,
+                    fontWeight: 850,
+                    boxShadow: `0 4px 14px ${colors.accentEmerald}55`,
+                  }}
+                >
+                  {isAr
+                    ? "📖 فتح المصحف لمتابعة تظليل كلمات الشيخ"
+                    : "📖 Open Reader to Follow Highlighted Text"}
+                </button>
+              )}
+            </div>
+          )}
           <div
             className="qt-glass-nav"
             style={{
@@ -3757,6 +3871,37 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
         onSetSpeed={onSetSimSpeed}
         onResetLive={onResetSimLive}
       />
+
+      {(() => {
+        const anchorPos = lastRead
+          ? lastRead
+          : quranRepo.getFirstVerseForPage(
+              countdown.pages[0] ?? state.cursorPage
+            );
+        const wirdSurahIds = Array.from(
+          new Set(
+            quranRepo
+              .getVersesForPages(
+                countdown.pages.length > 0
+                  ? countdown.pages
+                  : [state.cursorPage]
+              )
+              .map((v) => v.surahId)
+          )
+        );
+        return (
+          <SheikhRecitationSheet
+            isOpen={showHomeSheikhSheet}
+            onClose={() => setShowHomeSheikhSheet(false)}
+            currentSurahId={sheikhState.currentSurahId ?? anchorPos.surahId}
+            currentAyah={sheikhState.currentAyah ?? anchorPos.verseNumber}
+            activeWirdSurahIds={wirdSurahIds}
+            strings={strings}
+            colors={colors}
+            onShowToast={onShowToast}
+          />
+        );
+      })()}
 
       <NiyyahRewardsModal
         isOpen={showHomeNiyyahModal}

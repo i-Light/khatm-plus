@@ -49,6 +49,15 @@ import {
   useWordAudioState,
   wordAudioService,
 } from "../engine/wordAudioService";
+import {
+  getReciterById,
+  useSheikhRecitationState,
+} from "../engine/sheikhRecitationService";
+import {
+  HeadphoneReciterIcon,
+  SheikhRecitationMiniPlayer,
+  SheikhRecitationSheet,
+} from "./SheikhRecitationSheet";
 import { WirdEndUnlockFooter } from "./WirdEndUnlockFooter";
 import { LiveVoiceEqualizer } from "./SacredIllustrationsAndVfx";
 import { MorphingWirdProgressBar } from "./MorphingWirdProgressBar";
@@ -803,6 +812,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       onShowToast(strings.fullscreenIosHint);
     }
   }, [onShowToast, strings.fullscreenIosHint]);
+
+  const sheikhState = useSheikhRecitationState();
+  const [showSheikhSheet, setShowSheikhSheet] = useState(false);
 
   // Voice tracking refs & state
   const lastVoiceScrolledLineRef = useRef(-1);
@@ -1618,13 +1630,56 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     []
   );
 
-  // Unified Voice-Driven Viewport Framing + Auto-Open Next Page (Works across Wird, Free Surah, Mushaf & Tadabbur!)
+  const wirdPlaylistSurahs = useMemo(() => {
+    if (!isWirdStream || wirdVerses.length === 0) return [surahId];
+    const seen: number[] = [];
+    for (const v of wirdVerses) {
+      if (!seen.includes(v.surahId)) seen.push(v.surahId);
+    }
+    if (peekVerses.length > 0 && !seen.includes(peekVerses[0].surahId)) {
+      seen.push(peekVerses[0].surahId);
+    }
+    return seen;
+  }, [isWirdStream, wirdVerses, peekVerses, surahId]);
+
+  const liveFollowWord: TilawaWordPosition | null = useMemo(() => {
+    if (tilawaState.isListening && tilawaState.activeWord) {
+      return tilawaState.activeWord;
+    }
+    if (sheikhState.isPlaying && sheikhState.activeWord) {
+      return {
+        surah: sheikhState.activeWord.surah,
+        ayah: sheikhState.activeWord.ayah,
+        word: sheikhState.activeWord.word,
+        wordKey: sheikhState.activeWord.wordKey,
+        confidence: 1,
+        timestampMs: 0,
+        provisional: false,
+      };
+    }
+    return null;
+  }, [
+    tilawaState.isListening,
+    tilawaState.activeWord,
+    sheikhState.isPlaying,
+    sheikhState.activeWord,
+  ]);
+
+  const isAnyFollowActive = tilawaState.isListening || sheikhState.isPlaying;
+  const isSheikhDrivingFollow =
+    !tilawaState.isListening && sheikhState.isPlaying;
+
+  // Unified Voice & Sheikh Recitation Viewport Framing + Auto-Open Next Page (Works across Wird, Free Surah, Mushaf & Tadabbur!)
   useEffect(() => {
-    if (!tilawaState.isListening) return;
-    const pos = tilawaState.activeWord;
+    if (!isAnyFollowActive) return;
+    const pos = liveFollowWord;
     if (!pos) return;
 
-    if (tilawaState.trackingState === "locked" && !pos.provisional) {
+    const isAuthoritativeLock =
+      isSheikhDrivingFollow ||
+      (tilawaState.trackingState === "locked" && !pos.provisional);
+
+    if (isAuthoritativeLock) {
       lastLockedPosRef.current = pos;
       if (pos.surah === surahId) {
         isFreeSurahLockedRef.current = true;
@@ -1647,7 +1702,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         inNextPeekPage &&
         activeWirdSlot &&
         lastAutoUnlockedPageRef.current !== nextPeekPage &&
-        (tilawaState.trackingState === "locked" || !pos.provisional)
+        (isSheikhDrivingFollow ||
+          tilawaState.trackingState === "locked" ||
+          !pos.provisional)
       ) {
         lastAutoUnlockedPageRef.current = nextPeekPage;
         setCurrentReadingSurahId(pos.surah);
@@ -1744,6 +1801,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           tilawaState.isFreeMode &&
           (!isFreeSurahLockedRef.current || finishedCurrentSurah);
         if (
+          isSheikhDrivingFollow ||
           (finishedCurrentSurah && tilawaState.trackingState === "locked") ||
           freeJumpAllowed
         ) {
@@ -1756,6 +1814,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     setCurrentReadingSurahId(surahId);
     setCurrentReadingVerseNumber(pos.ayah);
     onSaveReadingPosition(surahId, pos.ayah);
+    const followVersePage = verses.find((v) => v.verseNumber === pos.ayah)?.page;
+    if (followVersePage) {
+      markPageVerifiedRead(followVersePage);
+    }
 
     // 3. FREE SURAH + TADABBUR STUDY MODE (Previously broken because scrollContainerRef was null!)
     if (readerMode === "tadabbur") {
@@ -1842,8 +1904,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       }
     }
   }, [
-    tilawaState.activeWord,
-    tilawaState.isListening,
+    liveFollowWord,
+    isAnyFollowActive,
+    isSheikhDrivingFollow,
     tilawaState.trackingState,
     tilawaState.isFreeMode,
     isWirdStream,
@@ -2070,8 +2133,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
   const isVoiceSessionActive =
     tilawaState.isListening || tilawaState.isInitializing;
-  const activeVoiceKey = tilawaState.isListening
-    ? tilawaState.activeWord?.wordKey ?? null
+  const activeVoiceKey = isAnyFollowActive
+    ? liveFollowWord?.wordKey ?? null
     : null;
 
   const mistakeWordMap = useMemo(() => {
@@ -2482,11 +2545,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     );
   };
 
-  const activeVoiceSurah = tilawaState.activeWord?.surah ?? null;
+  const activeVoiceSurah = liveFollowWord?.surah ?? null;
   const activeAyah =
-    tilawaState.activeWord &&
-    (isWirdStream || tilawaState.activeWord.surah === surahId)
-      ? tilawaState.activeWord.ayah
+    liveFollowWord &&
+    (isWirdStream || liveFollowWord.surah === surahId)
+      ? liveFollowWord.ayah
       : null;
 
   const targetBookmarkSurah =
@@ -3448,6 +3511,17 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             gap: 7,
           }}
         >
+          {/* Floating Sheikh Recitation Mini-Player (Word-by-Word Sync + AI Hearing + Offline Badge) */}
+          <SheikhRecitationMiniPlayer
+            currentReaderSurahId={currentReadingSurahId}
+            currentReaderAyah={currentReadingVerseNumber}
+            playlistSurahs={wirdPlaylistSurahs}
+            strings={strings}
+            colors={colors}
+            onOpenSheet={() => setShowSheikhSheet(true)}
+            onShowToast={onShowToast}
+          />
+
           {/* Living Single-Fill Progress Bar (Morphs into segmented page pills on page change, grows golden tail gradient on extra pages, never-stopping animated head!) */}
           <div
             style={{
@@ -3580,6 +3654,50 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                         : "Read-Along"}
               </span>
             </button>
+
+            {/* 1B. Popular Sheikh Recitations & Offline Downloads Button */}
+            {(() => {
+              const activeSheikh = getReciterById(sheikhState.selectedReciterId);
+              const sheikhRunning = sheikhState.isPlaying || sheikhState.isLoadingAudio;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setShowSheikhSheet(true)}
+                  data-testid="open-sheikh-recitations-btn"
+                  aria-label={isAr ? "تلاوات القراء والتحميل" : "Sheikh Recitations"}
+                  title={
+                    isAr
+                      ? `استمع لأشهر القراء (${activeSheikh.nameAr}) مع متابعة الكلمات والتحميل`
+                      : `Listen to Popular Sheikhs (${activeSheikh.nameEn}) with word sync & offline downloads`
+                  }
+                  className="qt-tap-btn"
+                  style={{
+                    height: 42,
+                    padding: "0 10px",
+                    borderRadius: 13,
+                    backgroundColor: sheikhRunning
+                      ? `${activeSheikh.accent}26`
+                      : colors.pillBackground,
+                    border: `1.2px solid ${
+                      sheikhRunning ? activeSheikh.accent : colors.pillBorder
+                    }`,
+                    color: sheikhRunning
+                      ? activeSheikh.accent
+                      : colors.textPrimary,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 5,
+                    fontSize: 12,
+                    fontWeight: 850,
+                    flexShrink: 0,
+                  }}
+                >
+                  <HeadphoneReciterIcon size={16} />
+                  <span>{isAr ? "القارئ" : "Sheikh"}</span>
+                </button>
+              );
+            })()}
 
             {/* 2. Wird / Daily Goal Progress & 1-Tap Completion */}
             {activeWirdSlot ? (
@@ -4522,6 +4640,18 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             currentReadingVerseNumber
           )
         }
+      />
+
+      {/* Popular Sheikh Recitations & Offline Download Manager Sheet */}
+      <SheikhRecitationSheet
+        isOpen={showSheikhSheet}
+        onClose={() => setShowSheikhSheet(false)}
+        currentSurahId={currentReadingSurahId}
+        currentAyah={currentReadingVerseNumber}
+        activeWirdSurahIds={wirdPlaylistSurahs}
+        strings={strings}
+        colors={colors}
+        onShowToast={onShowToast}
       />
 
       {/* Quick Jump Modal */}

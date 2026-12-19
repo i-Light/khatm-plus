@@ -1783,9 +1783,289 @@ export class TilawaWebEngine {
       }
     }
   }
+
+  /**
+   * Lets the on-device Tilawa ONNX model "hear" an HTMLAudioElement (Sheikh recitation)
+   * directly via Web Audio 16kHz PCM resampling—zero speaker-to-mic noise, zero mic prompt,
+   * and independent of the user's own microphone session!
+   */
+  async attachMediaElementTracker(
+    audioEl: HTMLAudioElement,
+    initialCtx: TilawaListeningContext,
+    onWord: (pos: TilawaWordPosition) => void
+  ): Promise<ExternalAudioTrackerHandle> {
+    const ready = await this.refreshModelStatus();
+    if (!ready) {
+      const ok = await this.downloadModel("lite");
+      if (!ok) throw new Error("Could not load voice model");
+    }
+    await this.ensureEngineInitialized();
+    const rt = this.runtime ?? (await loadTilawaRuntime());
+    this.runtime = rt;
+    if (!this.engine || !this.referenceIndex) {
+      throw new Error("Engine not ready");
+    }
+
+    let currentCtx = initialCtx;
+    let activeSess: TilawaSession | null = null;
+    let unsub: (() => void) | null = null;
+    let hasLocked = false;
+    let disposed = false;
+
+    const mountSession = (nextCtx: TilawaListeningContext) => {
+      if (disposed || !this.runtime || !this.engine || !this.referenceIndex) {
+        return;
+      }
+      if (unsub) {
+        unsub();
+        unsub = null;
+      }
+      if (activeSess) {
+        const old = activeSess;
+        activeSess = null;
+        try {
+          old.dispose();
+        } catch {
+          // ignore
+        }
+      }
+      currentCtx = nextCtx;
+      hasLocked = false;
+      const { sess, guard } = this.buildSessionForContext(this.runtime, nextCtx);
+      activeSess = sess;
+      unsub = sess.subscribe((rawEv) => {
+        if (disposed || activeSess !== sess) return;
+        const nowMs = Date.now();
+
+        if (!hasLocked && rawEv.type === "position" && rawEv.state !== "locked") {
+          const pool = [
+            ...(rawEv.observed ?? []),
+            ...(rawEv.hypotheses ?? []),
+          ];
+          const match = pool.find(
+            (c) =>
+              c?.word &&
+              c.word.surah === currentCtx.surahId &&
+              Math.abs(c.word.ayah - currentCtx.anchorAyah) <= 2
+          );
+          if (match?.word) {
+            onWord({
+              surah: match.word.surah,
+              ayah: match.word.ayah,
+              word: match.word.word,
+              confidence: Math.max(0.4, match.confidence ?? 0.4),
+              timestampMs: nowMs,
+              wordKey: `${match.word.surah}:${match.word.ayah}:${match.word.word}`,
+              provisional: true,
+            });
+          }
+        }
+
+        let events: EngineEvent[];
+        try {
+          events = guard.push(rawEv);
+        } catch {
+          events = [rawEv];
+        }
+        for (const ev of events) {
+          if (ev.type === "position" && ev.state === "locked") {
+            hasLocked = true;
+            const top = ev.observed?.[0]?.word ?? ev.expected;
+            if (top && top.surah >= 1 && top.surah <= 114 && top.ayah > 0) {
+              onWord({
+                surah: top.surah,
+                ayah: top.ayah,
+                word: top.word,
+                confidence: ev.observed?.[0]?.confidence ?? 0.9,
+                timestampMs: nowMs,
+                wordKey: `${top.surah}:${top.ayah}:${top.word}`,
+              });
+            }
+          }
+        }
+      });
+    };
+
+    mountSession(initialCtx);
+
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+
+    const maybeCapture = audioEl as HTMLAudioElement & {
+      captureStream?: () => MediaStream;
+      mozCaptureStream?: () => MediaStream;
+    };
+
+    let dedicatedCtx: AudioContext | null = null;
+    let sourceNode: AudioNode;
+    let workletCtx: AudioContext;
+    let workletAlreadyLoaded = false;
+
+    const capturedStream =
+      typeof maybeCapture.captureStream === "function"
+        ? maybeCapture.captureStream()
+        : typeof maybeCapture.mozCaptureStream === "function"
+          ? maybeCapture.mozCaptureStream()
+          : null;
+
+    if (capturedStream && capturedStream.getAudioTracks().length > 0) {
+      dedicatedCtx = new AudioCtx();
+      if (dedicatedCtx.state === "suspended") {
+        await dedicatedCtx.resume();
+      }
+      sourceNode = dedicatedCtx.createMediaStreamSource(capturedStream);
+      workletCtx = dedicatedCtx;
+    } else {
+      let cached = mediaElementAudioGraphCache.get(audioEl);
+      if (!cached) {
+        const sharedCtx = new AudioCtx();
+        const elemSource = sharedCtx.createMediaElementSource(audioEl);
+        elemSource.connect(sharedCtx.destination);
+        cached = { ctx: sharedCtx, source: elemSource, workletLoaded: false };
+        mediaElementAudioGraphCache.set(audioEl, cached);
+      }
+      if (cached.ctx.state === "suspended") {
+        await cached.ctx.resume();
+      }
+      sourceNode = cached.source;
+      workletCtx = cached.ctx;
+      workletAlreadyLoaded = cached.workletLoaded;
+    }
+
+    const resampler = new rt.Resampler(workletCtx.sampleRate, TARGET_SAMPLE_RATE);
+    let pendingPcm = new Float32Array(0);
+    let localQueue: Promise<unknown> = Promise.resolve();
+
+    const handleRawFrame = (raw: Float32Array) => {
+      if (disposed || !activeSess || audioEl.paused) return;
+      const resampled = resampler.push(raw);
+      if (!resampled.length) return;
+
+      const combined = new Float32Array(pendingPcm.length + resampled.length);
+      combined.set(pendingPcm, 0);
+      combined.set(resampled, pendingPcm.length);
+      pendingPcm = combined;
+
+      while (pendingPcm.length >= CHUNK_SAMPLES) {
+        const chunk = pendingPcm.slice(0, CHUNK_SAMPLES);
+        pendingPcm = pendingPcm.slice(CHUNK_SAMPLES);
+        const targetSess = activeSess;
+        localQueue = localQueue
+          .then(() => {
+            if (disposed || !targetSess || activeSess !== targetSess) return;
+            return targetSess.pushAudio(chunk, TARGET_SAMPLE_RATE);
+          })
+          .catch(() => {});
+      }
+    };
+
+    const mute = workletCtx.createGain();
+    mute.gain.value = 0;
+    let localTap: AudioNode | null = null;
+
+    if (workletCtx.audioWorklet) {
+      if (!workletAlreadyLoaded) {
+        const blobUrl = URL.createObjectURL(
+          new Blob([WORKLET_CODE], { type: "application/javascript" })
+        );
+        await workletCtx.audioWorklet.addModule(blobUrl);
+        URL.revokeObjectURL(blobUrl);
+        const cached = mediaElementAudioGraphCache.get(audioEl);
+        if (cached && cached.ctx === workletCtx) {
+          cached.workletLoaded = true;
+        }
+      }
+      const tap = new AudioWorkletNode(workletCtx, "tilawa-tap");
+      tap.port.onmessage = (ev: MessageEvent<Float32Array>) =>
+        handleRawFrame(ev.data);
+      sourceNode.connect(tap);
+      tap.connect(mute).connect(workletCtx.destination);
+      localTap = tap;
+    } else {
+      const proc = workletCtx.createScriptProcessor(2048, 1, 1);
+      proc.onaudioprocess = (ev) => {
+        const ch = ev.inputBuffer.getChannelData(0);
+        handleRawFrame(new Float32Array(ch));
+      };
+      sourceNode.connect(proc);
+      proc.connect(mute).connect(workletCtx.destination);
+      localTap = proc;
+    }
+
+    return {
+      retarget: (nextCtx: TilawaListeningContext) => {
+        if (disposed) return;
+        if (
+          nextCtx.surahId === currentCtx.surahId &&
+          Math.abs(nextCtx.anchorAyah - currentCtx.anchorAyah) <= 1
+        ) {
+          currentCtx = nextCtx;
+          return;
+        }
+        pendingPcm = new Float32Array(0);
+        mountSession(nextCtx);
+      },
+      dispose: async () => {
+        if (disposed) return;
+        disposed = true;
+        if (localTap) {
+          if ("port" in localTap && (localTap as AudioWorkletNode).port) {
+            (localTap as AudioWorkletNode).port.onmessage = null;
+          }
+          try {
+            sourceNode.disconnect(localTap);
+          } catch {
+            // ignore
+          }
+          try {
+            localTap.disconnect();
+          } catch {
+            // ignore
+          }
+          localTap = null;
+        }
+        try {
+          mute.disconnect();
+        } catch {
+          // ignore
+        }
+        if (unsub) {
+          unsub();
+          unsub = null;
+        }
+        if (activeSess) {
+          const s = activeSess;
+          activeSess = null;
+          try {
+            s.dispose();
+          } catch {
+            // ignore
+          }
+        }
+        if (dedicatedCtx) {
+          await dedicatedCtx.close().catch(() => {});
+          dedicatedCtx = null;
+        }
+      },
+    };
+  }
 }
 
-// Preserve singleton across Vite HMR so editing UI code never tears down the warm ONNX session
+const mediaElementAudioGraphCache = new WeakMap<
+  HTMLAudioElement,
+  {
+    ctx: AudioContext;
+    source: MediaElementAudioSourceNode;
+    workletLoaded: boolean;
+  }
+>();
+
+export interface ExternalAudioTrackerHandle {
+  retarget: (nextCtx: TilawaListeningContext) => void;
+  dispose: () => Promise<void>;
+}
 const globalForTilawa = globalThis as unknown as {
   __khatmTilawaEngineSingleton?: TilawaWebEngine;
 };

@@ -10,6 +10,11 @@ import {
 } from "../data/themes";
 import { offlineManager } from "../data/offlineManager";
 import {
+  formatMegabytes,
+  sheikhRecitationService,
+  useSheikhRecitationState,
+} from "../engine/sheikhRecitationService";
+import {
   tilawaEngine,
   useTilawaState,
   type TilawaModelTierId,
@@ -251,6 +256,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
   onDismiss,
 }) => {
   const tilawaState = useTilawaState();
+  const sheikhSnap = useSheikhRecitationState();
   const [offlineSnap, setOfflineSnap] = useState(() =>
     offlineManager.getState()
   );
@@ -2064,6 +2070,55 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                 )}
 
                 <div style={dividerStyle} />
+
+                {/* Offline Sheikh Recitations Audio Storage Manager */}
+                <div
+                  className="tnum"
+                  style={{
+                    borderRadius: 14,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    padding: "11px 12px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 12.6, fontWeight: 800 }}>
+                      {isAr
+                        ? "تلاوات القراء المحفوظة بدون إنترنت"
+                        : "Downloaded Sheikh Recitations (Offline Audio)"}
+                    </div>
+                    <div style={{ fontSize: 11.4, color: colors.textSubtle }}>
+                      {isAr
+                        ? `${Object.keys(sheikhSnap.downloadedChapters).length} سور محفوظة • ${formatMegabytes(sheikhSnap.totalDownloadedBytes, true)}`
+                        : `${Object.keys(sheikhSnap.downloadedChapters).length} Surahs saved • ${formatMegabytes(sheikhSnap.totalDownloadedBytes, false)}`}
+                    </div>
+                  </div>
+                  {Object.keys(sheikhSnap.downloadedChapters).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void sheikhRecitationService.removeAllDownloads()
+                      }
+                      className="qt-tap-btn"
+                      style={{
+                        padding: "5px 11px",
+                        borderRadius: 999,
+                        backgroundColor: "rgba(239, 68, 68, 0.14)",
+                        border: "1px solid rgba(239, 68, 68, 0.45)",
+                        color: "#F87171",
+                        fontSize: 11.4,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {isAr ? "🗑 حذف التلاوات" : "🗑 Clear Audio"}
+                    </button>
+                  )}
+                </div>
 
                 {/* Offline 604 Mushaf Fonts Pre-Cache + XML Backup */}
                 <div

@@ -16,6 +16,13 @@ import {
   wrapMushafPage,
 } from "../lib/prayers";
 import { RecitationGuard } from "../engine/recitation-guard";
+import {
+  formatChapterStorageKey,
+  formatMegabytes,
+  lookupActiveWordAtMs,
+  normalizeChapterTimings,
+  POPULAR_SHEIKH_RECITERS,
+} from "../engine/sheikhRecitationService";
 import { build48HourAlarmPlan } from "../lib/notifications";
 import {
   DEFAULT_TAFSIR_EDITIONS,
@@ -603,5 +610,84 @@ describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
     expect(remaining).toHaveLength(1);
     expect(remaining[0].surah).toBe(2);
     expect(remaining[0].to).toBe(2);
+  });
+
+  it("synchronizes popular Sheikh recitations word-by-word via both studio segments and live Tilawa AI audio tracking", () => {
+    expect(POPULAR_SHEIKH_RECITERS.length).toBeGreaterThanOrEqual(12);
+    const uniqueIds = new Set(POPULAR_SHEIKH_RECITERS.map((r) => r.id));
+    expect(uniqueIds.size).toBe(POPULAR_SHEIKH_RECITERS.length);
+
+    expect(formatChapterStorageKey("alafasy", 112)).toBe("alafasy:112");
+    expect(formatMegabytes(2.5 * 1024 * 1024, true)).toBe("2.50 ميجا");
+    expect(formatMegabytes(15 * 1024 * 1024, false)).toBe("15.0 MB");
+
+    // 1. Studio word segments lookup (with malformed entry resilience)
+    const timingsWithSegs = normalizeChapterTimings(112, [
+      {
+        verse_key: "112:1",
+        timestamp_from: 0,
+        timestamp_to: 3000,
+        segments: [[1], [1, 0, 430], [2, 430, 700], [3, 700, 1680], [4, 1680, 2950]],
+      },
+      {
+        verse_key: "112:2",
+        timestamp_from: 3000,
+        timestamp_to: 6000,
+        segments: [[1, 3000, 4200], [2, 4200, 5950]],
+      },
+    ]);
+    expect(timingsWithSegs[0].segments).toHaveLength(4);
+
+    const wordCountFn = (_s: number, a: number) => (a === 1 ? 4 : 2);
+    const hitSeg = lookupActiveWordAtMs(timingsWithSegs, 112, 950, wordCountFn);
+    expect(hitSeg).toEqual({ ayah: 1, word: 3, source: "segments" });
+
+    // 2. Explicit 'Let Tilawa AI Hear Sheikh' mode overrides with live ONNX AI word when fresh
+    const freshAiWord = {
+      surah: 112,
+      ayah: 1,
+      word: 4,
+      confidence: 0.91,
+      timestampMs: Date.now(),
+      wordKey: "112:1:4",
+    };
+    const hitForcedAi = lookupActiveWordAtMs(
+      timingsWithSegs,
+      112,
+      950,
+      wordCountFn,
+      freshAiWord,
+      true
+    );
+    expect(hitForcedAi).toEqual({ ayah: 1, word: 4, source: "tilawa-ai" });
+
+    // 3. Reciters without word segments (e.g. Maher Al-Muaiqly / Saad Al-Ghamdi): uses live Tilawa AI when locked, or smooth verse interpolation
+    const timingsNoSegs = normalizeChapterTimings(112, [
+      {
+        verse_key: "112:1",
+        timestamp_from: 0,
+        timestamp_to: 4000,
+        segments: [],
+      },
+    ]);
+    const hitAutoAi = lookupActiveWordAtMs(
+      timingsNoSegs,
+      112,
+      1200,
+      wordCountFn,
+      freshAiWord,
+      false
+    );
+    expect(hitAutoAi).toEqual({ ayah: 1, word: 4, source: "tilawa-ai" });
+
+    const hitInterp = lookupActiveWordAtMs(
+      timingsNoSegs,
+      112,
+      2500,
+      wordCountFn,
+      null,
+      false
+    );
+    expect(hitInterp).toEqual({ ayah: 1, word: 3, source: "verse-interp" });
   });
 });
