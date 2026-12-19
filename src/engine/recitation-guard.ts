@@ -69,12 +69,18 @@ export class RecitationGuard {
   /** The last forward jump of more than two words: where reading left off and where it landed. */
   private lastJump: { from: number; to: number } | null = null;
   private readonly words: WordInfo[];
-  /** Memorization of one surah: places in other surahs are never shown (speech that only resembles them). */
-  private readonly surah: number | null;
+  /** Memorization of one or more allowed surahs: places outside allowedSurahs are never shown (speech that only resembles them). */
+  private allowedSurahs: ReadonlySet<number> | null;
 
-  constructor(words: WordInfo[], options: { surah?: number | null } = {}) {
+  constructor(words: WordInfo[], options: { surah?: number | ReadonlySet<number> | null } = {}) {
     this.words = words;
-    this.surah = options.surah ?? null;
+    if (typeof options.surah === "number") {
+      this.allowedSurahs = new Set([options.surah]);
+    } else if (options.surah instanceof Set) {
+      this.allowedSurahs = options.surah;
+    } else {
+      this.allowedSurahs = null;
+    }
     let a = -1;
     words.forEach((w, i) => {
       this.wordIdx.set(`${w.surah}:${w.ayah}:${w.word}`, i);
@@ -137,7 +143,7 @@ export class RecitationGuard {
     if (ev.hold === "start") this.destabilise();
     const at = this.idx(ev.observed[0]?.word ?? ev.expected);
     if (at === undefined) return [ev];
-    if (this.surah !== null && this.words[at].surah !== this.surah) {
+    if (this.allowedSurahs !== null && !this.allowedSurahs.has(this.words[at].surah)) {
       if (this.shown !== null) this.destabilise();
       return [];
     }
@@ -233,7 +239,7 @@ export class RecitationGuard {
     if (ev.state === "resolved" || ev.state === "uncertain") return [];
     const r = this.range(ev);
     if (!r) return [];
-    if (this.surah !== null && this.words[r[0]].surah !== this.surah) {
+    if (this.allowedSurahs !== null && !this.allowedSurahs.has(this.words[r[0]].surah)) {
       this.dropped.add(ev.id);
       return [];
     }

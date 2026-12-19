@@ -30,6 +30,18 @@ export interface SessionPolicy {
    * how the caller chunks audio or evidence. Default: one CTC frame (40 ms), so a cell is passed on as soon as it is decoded.
    */
   evidenceMs?: number;
+  /** Optional faster acquisition grid interval (ms) for interactive live streaming (defaults to TRACKER_ACQUIRE_MS). */
+  acquireMs?: number;
+  /** Optional anchor ayah prior to disambiguate common openings immediately on the reader's visible verse. */
+  prior?: { surah: number; ayah: number; weight: number };
+  /** Optional multi-range prior (e.g. active Wird pages + next peek page, or current Surah). */
+  priorRange?: {
+    ranges: {
+      from: { surah: number; ayah: number };
+      to: { surah: number; ayah: number };
+    }[];
+    weight: number;
+  };
 }
 
 export interface MemorizationPassage {
@@ -94,7 +106,31 @@ export function createEngine(options: EngineOptions): Engine {
   }
 
   function start(mode: Session["mode"], passage: Session["passage"], policy: SessionPolicy = {}): Session {
-    const tracker = createTracker(index, { mode, phrases, acquireMs: TRACKER_ACQUIRE_MS });
+    const effectivePrior =
+      policy.prior ??
+      (passage
+        ? { surah: passage.from.surah, ayah: passage.from.ayah, weight: 1 }
+        : undefined);
+    const effectivePriorRange =
+      policy.priorRange ??
+      (passage
+        ? {
+            ranges: [
+              {
+                from: { surah: passage.from.surah, ayah: passage.from.ayah },
+                to: { surah: passage.to.surah, ayah: passage.to.ayah },
+              },
+            ],
+            weight: 0.85,
+          }
+        : undefined);
+    const tracker = createTracker(index, {
+      mode,
+      phrases,
+      acquireMs: policy.acquireMs ?? TRACKER_ACQUIRE_MS,
+      ...(effectivePrior && { prior: effectivePrior }),
+      ...(effectivePriorRange && { priorRange: effectivePriorRange }),
+    });
     const recordLegacyGaps = options.recordEvidence && !index.boundary;
     const checkerOptions = {
       phrases,

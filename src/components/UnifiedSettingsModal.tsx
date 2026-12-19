@@ -17,14 +17,17 @@ import {
 import type {
   AppState,
   ComputedDaySchedule,
+  KhatmTrackId,
   PrayerId,
   QueuedAlarmItem,
 } from "../types";
+import type { DualKhatmOverview } from "./UnifiedHomeScreen";
 import { IMBABA_ANCHOR } from "../lib/storage";
 import {
   crossCheckAlAdhanMethod5,
   formatCairoTime,
   PRAYER_META,
+  resolvePrayerVolumes,
 } from "../lib/prayers";
 import { requestNotificationPermissions } from "../lib/notifications";
 import {
@@ -40,6 +43,14 @@ import {
 
 interface UnifiedSettingsModalProps {
   state: AppState;
+  dualKhatm: DualKhatmOverview;
+  onSelectKhatmTrack: (track: KhatmTrackId) => void;
+  onUpdatePrayerVolume: (
+    track: KhatmTrackId,
+    slot: PrayerId | "extra",
+    pages: number
+  ) => void;
+  onApplyVolumeToAllPrayers: (track: KhatmTrackId, pagesEach: number) => void;
   todaySchedule: ComputedDaySchedule;
   queuedAlarms: QueuedAlarmItem[];
   notifPermission: "granted" | "denied" | "prompt" | "unsupported";
@@ -199,6 +210,10 @@ const CircleStepButton: React.FC<{
 
 export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
   state,
+  dualKhatm,
+  onSelectKhatmTrack,
+  onUpdatePrayerVolume,
+  onApplyVolumeToAllPrayers,
   todaySchedule,
   queuedAlarms,
   notifPermission,
@@ -571,6 +586,230 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     );
                   })}
                 </div>
+              </section>
+
+              {/* CARD 1B: DUAL KHATM (TILAWA & TADABBUR) PER-PRAYER VOLUME & TIMELINES */}
+              <section style={cardStyle}>
+                <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+                  <SquircleBadge
+                    color={
+                      dualKhatm.activeTrack === "tadabbur"
+                        ? colors.accentGold
+                        : colors.accentEmerald
+                    }
+                    size={40}
+                    radius={13}
+                  >
+                    <OpenMushafIcon size={20} />
+                  </SquircleBadge>
+                  <div>
+                    <div style={{ fontSize: 15, fontWeight: 800 }}>
+                      {isAr
+                        ? "ختمة التلاوة وختمة التدبر (حجم الورد لكل صلاة)"
+                        : "Khatm Tilawa & Khatm Tadabbur Volumes"}
+                    </div>
+                    <div style={{ fontSize: 12, color: colors.textSubtle }}>
+                      {isAr
+                        ? "جدولان مستقلان ومؤشران منفصلان وحجم صفحات خاص لكل صلاة"
+                        : "Independent cursors, timelines & per-prayer page expectations"}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: 8,
+                  }}
+                >
+                  {([
+                    {
+                      id: "tilawa" as const,
+                      title: isAr ? "📖 ختمة التلاوة" : "📖 Khatm Tilawa",
+                      accent: colors.accentEmerald,
+                      bundle: dualKhatm.tilawa,
+                    },
+                    {
+                      id: "tadabbur" as const,
+                      title: isAr ? "🌱 ختمة التدبر" : "🌱 Khatm Tadabbur",
+                      accent: colors.accentGold,
+                      bundle: dualKhatm.tadabbur,
+                    },
+                  ]).map((tr) => {
+                    const sel = dualKhatm.activeTrack === tr.id;
+                    return (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        onClick={() => onSelectKhatmTrack(tr.id)}
+                        className="qt-tap-btn tnum"
+                        style={{
+                          borderRadius: 13,
+                          padding: "9px 10px",
+                          textAlign: "start",
+                          backgroundColor: sel
+                            ? `${tr.accent}20`
+                            : colors.pillBackground,
+                          border: `${sel ? "1.5px" : "1px"} solid ${
+                            sel ? tr.accent : colors.pillBorder
+                          }`,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 3,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 12.6,
+                            fontWeight: 850,
+                            color: sel ? tr.accent : colors.textPrimary,
+                          }}
+                        >
+                          {tr.title}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 11.2,
+                            color: colors.textSubtle,
+                          }}
+                        >
+                          {isAr
+                            ? `ص ${tr.bundle.state.cursorPage}/604 • ${tr.bundle.state.dailyPagesGoal} ص/يوم (~${tr.bundle.stats.daysRemainingForKhatma} يوم)`
+                            : `p. ${tr.bundle.state.cursorPage}/604 • ${tr.bundle.state.dailyPagesGoal}p/d (~${tr.bundle.stats.daysRemainingForKhatma}d)`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(() => {
+                  const activeTr = dualKhatm.activeTrack;
+                  const trBundle = dualKhatm[activeTr];
+                  const vols = resolvePrayerVolumes(trBundle.state);
+                  const trAccent =
+                    activeTr === "tadabbur"
+                      ? colors.accentGold
+                      : colors.accentEmerald;
+                  const presets =
+                    activeTr === "tadabbur"
+                      ? [1, 2, 3]
+                      : [1, 2, 4, 8];
+                  return (
+                    <>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span style={{ fontSize: 12, fontWeight: 750 }}>
+                          {isAr
+                            ? "تعيين موحّد للصلوات الخمس:"
+                            : "Set all 5 prayers:"}
+                        </span>
+                        <div style={{ display: "flex", gap: 5 }}>
+                          {presets.map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() =>
+                                onApplyVolumeToAllPrayers(activeTr, p)
+                              }
+                              className="qt-tap-btn tnum"
+                              style={{
+                                padding: "4px 9px",
+                                borderRadius: 999,
+                                backgroundColor: `${trAccent}1c`,
+                                border: `1px solid ${trAccent}66`,
+                                color: trAccent,
+                                fontSize: 11.4,
+                                fontWeight: 800,
+                              }}
+                            >
+                              {p} {isAr ? "ص" : "p"}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 6,
+                        }}
+                      >
+                        {PRAYER_META.map((pm) => {
+                          const v = vols[pm.id] ?? 1;
+                          return (
+                            <div
+                              key={pm.id}
+                              className="tnum"
+                              style={{
+                                borderRadius: 12,
+                                padding: "7px 10px",
+                                backgroundColor: colors.pillBackground,
+                                border: `1px solid ${colors.pillBorder}`,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                              }}
+                            >
+                              <span style={{ fontSize: 13, fontWeight: 800 }}>
+                                {isAr ? pm.nameAr : pm.nameEn}
+                              </span>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 7,
+                                }}
+                              >
+                                <CircleStepButton
+                                  label="−"
+                                  colors={colors}
+                                  onClick={() =>
+                                    onUpdatePrayerVolume(
+                                      activeTr,
+                                      pm.id,
+                                      Math.max(0, v - 1)
+                                    )
+                                  }
+                                />
+                                <span
+                                  style={{
+                                    minWidth: 52,
+                                    textAlign: "center",
+                                    fontSize: 12.8,
+                                    fontWeight: 850,
+                                    color: v === 0 ? colors.textSubtle : trAccent,
+                                  }}
+                                >
+                                  {v} {isAr ? "صفحات" : "pages"}
+                                </span>
+                                <CircleStepButton
+                                  label="+"
+                                  colors={colors}
+                                  onClick={() =>
+                                    onUpdatePrayerVolume(
+                                      activeTr,
+                                      pm.id,
+                                      Math.min(25, v + 1)
+                                    )
+                                  }
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
               </section>
 
               {/* CARD 2: POST-PRAYER SPACING & 48H ALARMS */}

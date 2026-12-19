@@ -1,5 +1,5 @@
 import { Preferences } from "@capacitor/preferences";
-import type { AppState, PrayerId } from "../types";
+import type { AppState, KhatmTrackData, PrayerId } from "../types";
 
 export const STORAGE_KEY = "wird_tilawa_state_v2";
 
@@ -8,6 +8,33 @@ export const IMBABA_ANCHOR = {
   lng: 31.2089,
   tz: "Africa/Cairo" as const,
   label: "Imbaba, Giza",
+};
+
+export const DEFAULT_TILAWA_PRAYER_PAGES: Record<PrayerId, number> = {
+  fajr: 4,
+  dhuhr: 4,
+  asr: 4,
+  maghrib: 4,
+  isha: 4,
+};
+
+export const DEFAULT_TADABBUR_PRAYER_PAGES: Record<PrayerId, number> = {
+  fajr: 1,
+  dhuhr: 1,
+  asr: 1,
+  maghrib: 1,
+  isha: 1,
+};
+
+export const DEFAULT_TADABBUR_KHATM: KhatmTrackData = {
+  cursorPage: 1,
+  completedKhatmas: 0,
+  prayerPages: { ...DEFAULT_TADABBUR_PRAYER_PAGES },
+  extraPages: 1,
+  completedSlots: {},
+  completedExtra: {},
+  slotPagesRead: {},
+  bonusPagesByDay: {},
 };
 
 export const DEFAULT_STATE: AppState = {
@@ -24,12 +51,17 @@ export const DEFAULT_STATE: AppState = {
     offsetMin: -60,
     locked: true,
   },
+  activeKhatmTrack: "tilawa",
   cursorPage: 1,
+  completedKhatmas: 0,
   dailyPagesGoal: 20,
+  tilawaPrayerPages: { ...DEFAULT_TILAWA_PRAYER_PAGES },
+  tilawaExtraPages: 4,
   completedSlots: {},
   completedExtra: {},
   slotPagesRead: {},
   bonusPagesByDay: {},
+  tadabburKhatm: structuredClone(DEFAULT_TADABBUR_KHATM),
   reader: {
     theme: "dark",
     fontPx: 30,
@@ -54,6 +86,75 @@ function clampInt(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
+export function sanitizePrayerPages(
+  rawPages: Partial<Record<PrayerId, number>> | undefined,
+  fallbackGoalOrMap: number | Record<PrayerId, number>
+): Record<PrayerId, number> {
+  let defaults: Record<PrayerId, number>;
+  if (typeof fallbackGoalOrMap === "number") {
+    const g = clampInt(fallbackGoalOrMap, 1, 100);
+    const floor = Math.floor(g / 5);
+    const rem = g % 5;
+    defaults = {
+      fajr: floor + (0 < rem ? 1 : 0),
+      dhuhr: floor + (1 < rem ? 1 : 0),
+      asr: floor + (2 < rem ? 1 : 0),
+      maghrib: floor + (3 < rem ? 1 : 0),
+      isha: floor + (4 < rem ? 1 : 0),
+    };
+  } else {
+    defaults = { ...fallbackGoalOrMap };
+  }
+
+  const out: Record<PrayerId, number> = { ...defaults };
+  if (rawPages && typeof rawPages === "object") {
+    for (const p of PRAYER_IDS) {
+      const v = rawPages[p];
+      if (typeof v === "number" && Number.isFinite(v)) {
+        out[p] = clampInt(v, 0, 25);
+      }
+    }
+  }
+  const sum = PRAYER_IDS.reduce((acc, p) => acc + out[p], 0);
+  if (sum <= 0) {
+    out.fajr = 1;
+  }
+  return out;
+}
+
+function sanitizeTadabburTrack(raw: unknown): KhatmTrackData {
+  if (!raw || typeof raw !== "object") {
+    return structuredClone(DEFAULT_TADABBUR_KHATM);
+  }
+  const t = raw as Partial<KhatmTrackData>;
+  const prayerPages = sanitizePrayerPages(
+    t.prayerPages,
+    DEFAULT_TADABBUR_PRAYER_PAGES
+  );
+  return {
+    cursorPage: clampInt(t.cursorPage ?? 1, 1, 604),
+    completedKhatmas: clampInt(t.completedKhatmas ?? 0, 0, 999),
+    prayerPages,
+    extraPages: clampInt(t.extraPages ?? 1, 1, 20),
+    completedSlots:
+      t.completedSlots && typeof t.completedSlots === "object"
+        ? t.completedSlots
+        : {},
+    completedExtra:
+      t.completedExtra && typeof t.completedExtra === "object"
+        ? t.completedExtra
+        : {},
+    slotPagesRead:
+      t.slotPagesRead && typeof t.slotPagesRead === "object"
+        ? t.slotPagesRead
+        : {},
+    bonusPagesByDay:
+      t.bonusPagesByDay && typeof t.bonusPagesByDay === "object"
+        ? t.bonusPagesByDay
+        : {},
+  };
+}
+
 export function sanitizeState(raw: unknown): AppState {
   if (!raw || typeof raw !== "object") {
     return structuredClone(DEFAULT_STATE);
@@ -75,6 +176,13 @@ export function sanitizeState(raw: unknown): AppState {
       }
     }
   }
+
+  const rawGoal = clampInt(r.dailyPagesGoal ?? 20, 1, 125);
+  const tilawaPrayerPages = sanitizePrayerPages(r.tilawaPrayerPages, rawGoal);
+  const tilawaDailySum = PRAYER_IDS.reduce(
+    (acc, p) => acc + tilawaPrayerPages[p],
+    0
+  );
 
   return {
     location: {
@@ -108,8 +216,13 @@ export function sanitizeState(raw: unknown): AppState {
           ? r.extraSlot.locked
           : DEFAULT_STATE.extraSlot.locked,
     },
+    activeKhatmTrack:
+      r.activeKhatmTrack === "tadabbur" ? "tadabbur" : "tilawa",
     cursorPage,
-    dailyPagesGoal: clampInt(r.dailyPagesGoal ?? 20, 4, 60),
+    completedKhatmas: clampInt(r.completedKhatmas ?? 0, 0, 999),
+    dailyPagesGoal: tilawaDailySum,
+    tilawaPrayerPages,
+    tilawaExtraPages: clampInt(r.tilawaExtraPages ?? 4, 1, 25),
     completedSlots:
       r.completedSlots && typeof r.completedSlots === "object"
         ? r.completedSlots
@@ -126,6 +239,7 @@ export function sanitizeState(raw: unknown): AppState {
       r.bonusPagesByDay && typeof r.bonusPagesByDay === "object"
         ? r.bonusPagesByDay
         : {},
+    tadabburKhatm: sanitizeTadabburTrack(r.tadabburKhatm),
     reader: {
       theme:
         r.reader?.theme === "oled" ||
@@ -134,7 +248,11 @@ export function sanitizeState(raw: unknown): AppState {
         r.reader?.theme === "light"
           ? r.reader.theme
           : DEFAULT_STATE.reader.theme,
-      fontPx: clampInt(r.reader?.fontPx ?? DEFAULT_STATE.reader.fontPx, 18, 120),
+      fontPx: clampInt(
+        r.reader?.fontPx ?? DEFAULT_STATE.reader.fontPx,
+        18,
+        120
+      ),
       showTajweedColors:
         typeof r.reader?.showTajweedColors === "boolean"
           ? r.reader.showTajweedColors

@@ -27,6 +27,7 @@ export interface WirdEndUnlockFooterProps {
   colors: ThemeColors;
   onCompleteWird: () => void;
   onUnlockExtraPage: (nextPage: number) => void;
+  onUndoExtraPage?: (pageToUndo: number) => void;
 }
 
 const EMPTY_BOOKMARK_SET = new Set<number>();
@@ -56,6 +57,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
   colors,
   onCompleteWird,
   onUnlockExtraPage,
+  onUndoExtraPage,
 }) => {
   const isAr = strings.isArabic;
   const [peekFontReady, setPeekFontReady] = useState<boolean>(() =>
@@ -116,6 +118,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
 
     let wheelArmed = false;
     let reachedBottomAt = 0;
+    let lastBottomWheelEventAt = 0;
     let lastWheelAt = 0;
 
     let targetProgress = 0;
@@ -321,6 +324,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
       if (!checkAtBottom(18)) {
         wheelArmed = false;
         reachedBottomAt = 0;
+        lastBottomWheelEventAt = 0;
         if (targetProgress > 0) {
           targetProgress = 0;
           syncPhase("idle", 0);
@@ -340,12 +344,20 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
 
       if (reachedBottomAt === 0) {
         reachedBottomAt = now;
+        lastBottomWheelEventAt = now;
+        syncPhase("armed", 0);
+        return;
       }
 
       if (!wheelArmed) {
         syncPhase("armed", 0);
-        // Non-resetting cooldown absorbs arrival inertia, then smoothly arms without deadlocking!
-        if (now - reachedBottomAt >= WHEEL_STAGE1_COOLDOWN_MS) {
+        // Require a genuine pause (>= 300ms quiet gap) so fast momentum flick-scrolls NEVER unlock extra pages by mistake!
+        const quietGapMs = now - lastBottomWheelEventAt;
+        lastBottomWheelEventAt = now;
+        if (
+          quietGapMs >= 300 &&
+          now - reachedBottomAt >= WHEEL_STAGE1_COOLDOWN_MS
+        ) {
           wheelArmed = true;
         } else {
           return;
@@ -442,6 +454,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
         display: "flex",
         flexDirection: "column",
         gap: 14,
+        overflowAnchor: "none",
       }}
     >
       {/* 1. End-of-Wird Completion Card (ONLY appears after the final Wird page) */}
@@ -519,14 +532,47 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
         {extraUnlockedCount > 0 && (
           <div
             style={{
-              fontSize: 12.2,
-              fontWeight: 700,
-              color: colors.accentGold,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              flexWrap: "wrap",
             }}
           >
-            {isAr
-              ? `✦ قراءتك الإضافية (+${strings.formatNumber(extraUnlockedCount)} ص) تُخفّف ورد الصلاة القادمة اليوم تلقائياً`
-              : `✦ Your +${extraUnlockedCount} extra page${extraUnlockedCount > 1 ? "s" : ""} automatically reduce your next Salah quota today`}
+            <div
+              style={{
+                fontSize: 12.2,
+                fontWeight: 700,
+                color: colors.accentGold,
+              }}
+            >
+              {isAr
+                ? `✦ قراءتك الإضافية (+${strings.formatNumber(extraUnlockedCount)} ص) تُخفّف ورد الصلاة القادمة اليوم تلقائياً`
+                : `✦ Your +${extraUnlockedCount} extra page${extraUnlockedCount > 1 ? "s" : ""} automatically reduce your next Salah quota today`}
+            </div>
+            {onUndoExtraPage && (
+              <button
+                type="button"
+                data-testid="undo-extra-page-btn"
+                onClick={() => onUndoExtraPage(lastPg)}
+                className="qt-tap-btn tnum"
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  backgroundColor: "rgba(239, 68, 68, 0.14)",
+                  border: "1px solid rgba(239, 68, 68, 0.48)",
+                  color: "#F87171",
+                  fontSize: 11.4,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {isAr
+                  ? `↩ إغلاق وعدم احتساب ص ${strings.formatNumber(lastPg)}`
+                  : `↩ Close & Don't Record p. ${lastPg}`}
+              </button>
+            )}
           </div>
         )}
 

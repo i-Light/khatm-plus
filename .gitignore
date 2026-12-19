@@ -11,6 +11,8 @@ coverage/
 .mcp_screenshots/
 *.tsbuildinfo
 .worktrees/
+public/model/tilawa-v2-full-*.onnx
+public/model/*.tmp
 
 __pycache__/
 *.pyc

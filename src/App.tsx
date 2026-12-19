@@ -31,10 +31,19 @@ const UnifiedSettingsModal = React.lazy(() =>
     default: m.UnifiedSettingsModal,
   }))
 );
-import type { AppState, PrayerId, QueuedAlarmItem } from "./types";
+import type {
+  AppState,
+  KhatmTrackData,
+  KhatmTrackId,
+  PrayerId,
+  QueuedAlarmItem,
+} from "./types";
+import type { ReaderStudyMode } from "./data/studyRepository";
 import {
+  DEFAULT_TADABBUR_KHATM,
   loadPersistedState,
   loadSyncFallbackState,
+   sanitizePrayerPages,
   savePersistedState,
 } from "./lib/storage";
 import {
@@ -42,6 +51,9 @@ import {
   computeStreakAndTodayStats,
   getCairoDateParts,
   getNextSlotCountdown,
+  projectStateForTrack,
+  resolvePrayerVolumes,
+  sumPrayerVolumes,
   wrapMushafPage,
 } from "./lib/prayers";
 import {
@@ -50,6 +62,69 @@ import {
 } from "./lib/notifications";
 
 const THEME_CYCLE: AppThemeId[] = ["dark", "oled", "sepia", "light"];
+
+function mutateKhatmTrack(
+  prev: AppState,
+  track: KhatmTrackId,
+  updater: (t: KhatmTrackData) => Partial<KhatmTrackData>
+): AppState {
+  if (track === "tilawa") {
+    const current: KhatmTrackData = {
+      cursorPage: prev.cursorPage,
+      completedKhatmas: prev.completedKhatmas ?? 0,
+      prayerPages: resolvePrayerVolumes(prev),
+      extraPages: Math.max(1, prev.tilawaExtraPages ?? 4),
+      completedSlots: prev.completedSlots,
+      completedExtra: prev.completedExtra,
+      slotPagesRead: prev.slotPagesRead ?? {},
+      bonusPagesByDay: prev.bonusPagesByDay ?? {},
+    };
+    const patch = updater(current);
+    const nextPrayerPages = patch.prayerPages
+      ? sanitizePrayerPages(patch.prayerPages, current.prayerPages)
+      : current.prayerPages;
+    return {
+      ...prev,
+      cursorPage: patch.cursorPage ?? current.cursorPage,
+      completedKhatmas: patch.completedKhatmas ?? current.completedKhatmas,
+      tilawaPrayerPages: nextPrayerPages,
+      dailyPagesGoal: Math.max(1, sumPrayerVolumes(nextPrayerPages)),
+      tilawaExtraPages: Math.max(1, patch.extraPages ?? current.extraPages),
+      completedSlots: patch.completedSlots ?? current.completedSlots,
+      completedExtra: patch.completedExtra ?? current.completedExtra,
+      slotPagesRead: patch.slotPagesRead ?? current.slotPagesRead,
+      bonusPagesByDay: patch.bonusPagesByDay ?? current.bonusPagesByDay,
+    };
+  }
+
+  const base = prev.tadabburKhatm ?? DEFAULT_TADABBUR_KHATM;
+  const current: KhatmTrackData = {
+    cursorPage: base.cursorPage,
+    completedKhatmas: base.completedKhatmas ?? 0,
+    prayerPages: sanitizePrayerPages(
+      base.prayerPages,
+      DEFAULT_TADABBUR_KHATM.prayerPages
+    ),
+    extraPages: Math.max(1, base.extraPages || 1),
+    completedSlots: base.completedSlots ?? {},
+    completedExtra: base.completedExtra ?? {},
+    slotPagesRead: base.slotPagesRead ?? {},
+    bonusPagesByDay: base.bonusPagesByDay ?? {},
+  };
+  const patch = updater(current);
+  const nextPrayerPages = patch.prayerPages
+    ? sanitizePrayerPages(patch.prayerPages, current.prayerPages)
+    : current.prayerPages;
+  return {
+    ...prev,
+    tadabburKhatm: {
+      ...current,
+      ...patch,
+      prayerPages: nextPrayerPages,
+      extraPages: Math.max(1, patch.extraPages ?? current.extraPages),
+    },
+  };
+}
 
 export const App: React.FC = () => {
   const [isReady, setIsReady] = useState(quranRepo.isLoaded);
@@ -75,9 +150,22 @@ export const App: React.FC = () => {
   const [activeWirdSlotId, setActiveWirdSlotId] = useState<
     PrayerId | "extra" | null
   >(null);
+  const [activeWirdTrack, setActiveWirdTrack] = useState<KhatmTrackId>("tilawa");
+  const [activeWirdSeedPages, setActiveWirdSeedPages] = useState<number[] | null>(
+    null
+  );
+  const [requestedReaderMode, setRequestedReaderMode] =
+    useState<ReaderStudyMode | null>(null);
+  const [requestedReaderModeNonce, setRequestedReaderModeNonce] = useState(0);
   const [pendingExtraBySlot, setPendingExtraBySlot] = useState<
     Record<string, number[]>
   >({});
+  const [accidentalOpenSnapshot, setAccidentalOpenSnapshot] = useState<{
+    id: number;
+    label: string;
+    onUndo: () => void;
+  } | null>(null);
+  const accidentalUndoTimerRef = useRef<number | null>(null);
 
   // Quran-Tajweed-Web preferences synced cleanly with quranRepo
   const [currentTheme, setCurrentTheme] = useState<AppThemeId>(() => {
@@ -216,14 +304,16 @@ export const App: React.FC = () => {
 
       if (!cancelled) {
         setState(persisted);
+        setActiveWirdTrack(persisted.activeKhatmTrack ?? "tilawa");
         setNotifPermission(perm);
-        if (
-          modelReady &&
-          localStorage.getItem("quran_tajweed_web_voice_follow") === null
-        ) {
-          setVoiceFollowEnabled(true);
-          quranRepo.saveVoiceFollowEnabled(true);
-        } else if (!modelReady && quranRepo.isVoiceFollowEnabled()) {
+        if (modelReady) {
+          if (localStorage.getItem("quran_tajweed_web_voice_follow") === null) {
+            setVoiceFollowEnabled(true);
+            quranRepo.saveVoiceFollowEnabled(true);
+          }
+          // Warm up ONNX runtime + ref-v3 index + session during idle time so 1st recitation is instant!
+          tilawaEngine.preloadInBackground();
+        } else if (quranRepo.isVoiceFollowEnabled()) {
           setVoiceFollowEnabled(false);
         }
         setLastRead(quranRepo.getLastReadPosition());
@@ -310,30 +400,98 @@ export const App: React.FC = () => {
     [simNowMs, scheduleClock.slotTick, scheduleClock.dateKey, liveSimPreviewTick]
   );
   const effectiveDateKey = getCairoDateParts(effectiveNow).dateKey;
+  const activeKhatmTrack: KhatmTrackId = state.activeKhatmTrack ?? "tilawa";
 
-  const sevenDays = useMemo(
-    () =>
-      buildSevenDayPreview(
-        state,
-        simNowMs !== null ? effectiveNow : scheduleClock.anchor
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, effectiveDateKey]
+  const tilawaProjectedState = useMemo(
+    () => projectStateForTrack(state, "tilawa"),
+    [state]
   );
+  const tadabburProjectedState = useMemo(
+    () => projectStateForTrack(state, "tadabbur"),
+    [state]
+  );
+
+  const scheduleAnchor = simNowMs !== null ? effectiveNow : scheduleClock.anchor;
+
+  const tilawaSevenDays = useMemo(
+    () => buildSevenDayPreview(tilawaProjectedState, scheduleAnchor),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tilawaProjectedState, effectiveDateKey]
+  );
+  const tadabburSevenDays = useMemo(
+    () => buildSevenDayPreview(tadabburProjectedState, scheduleAnchor),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tadabburProjectedState, effectiveDateKey]
+  );
+
+  const tilawaCountdown = useMemo(
+    () =>
+      getNextSlotCountdown(
+        tilawaSevenDays[0],
+        tilawaSevenDays[1],
+        effectiveNow
+      ),
+    [tilawaSevenDays, effectiveNow]
+  );
+  const tadabburCountdown = useMemo(
+    () =>
+      getNextSlotCountdown(
+        tadabburSevenDays[0],
+        tadabburSevenDays[1],
+        effectiveNow
+      ),
+    [tadabburSevenDays, effectiveNow]
+  );
+
+  const tilawaStats = useMemo(
+    () => computeStreakAndTodayStats(tilawaProjectedState, scheduleAnchor),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tilawaProjectedState, effectiveDateKey]
+  );
+  const tadabburStats = useMemo(
+    () => computeStreakAndTodayStats(tadabburProjectedState, scheduleAnchor),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tadabburProjectedState, effectiveDateKey]
+  );
+
+  const sevenDays =
+    activeKhatmTrack === "tadabbur" ? tadabburSevenDays : tilawaSevenDays;
   const todaySchedule = sevenDays[0];
-  const tomorrowSchedule = sevenDays[1];
-  const countdown = useMemo(
-    () => getNextSlotCountdown(todaySchedule, tomorrowSchedule, effectiveNow),
-    [todaySchedule, tomorrowSchedule, effectiveNow]
-  );
-  const stats = useMemo(
-    () =>
-      computeStreakAndTodayStats(
-        state,
-        simNowMs !== null ? effectiveNow : scheduleClock.anchor
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, effectiveDateKey]
+  const countdown =
+    activeKhatmTrack === "tadabbur" ? tadabburCountdown : tilawaCountdown;
+  const stats = activeKhatmTrack === "tadabbur" ? tadabburStats : tilawaStats;
+
+  const dualKhatm = useMemo(
+    () => ({
+      activeTrack: activeKhatmTrack,
+      tilawa: {
+        track: "tilawa" as const,
+        state: tilawaProjectedState,
+        todaySchedule: tilawaSevenDays[0],
+        sevenDays: tilawaSevenDays,
+        countdown: tilawaCountdown,
+        stats: tilawaStats,
+      },
+      tadabbur: {
+        track: "tadabbur" as const,
+        state: tadabburProjectedState,
+        todaySchedule: tadabburSevenDays[0],
+        sevenDays: tadabburSevenDays,
+        countdown: tadabburCountdown,
+        stats: tadabburStats,
+      },
+    }),
+    [
+      activeKhatmTrack,
+      tilawaProjectedState,
+      tilawaSevenDays,
+      tilawaCountdown,
+      tilawaStats,
+      tadabburProjectedState,
+      tadabburSevenDays,
+      tadabburCountdown,
+      tadabburStats,
+    ]
   );
 
   // Midnight Africa/Cairo rollover + next-slot window expiry watcher (zero 1-second root re-renders!)
@@ -452,11 +610,103 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const clearAccidentalOpenUndo = useCallback(() => {
+    if (accidentalUndoTimerRef.current !== null) {
+      window.clearTimeout(accidentalUndoTimerRef.current);
+      accidentalUndoTimerRef.current = null;
+    }
+    setAccidentalOpenSnapshot(null);
+  }, []);
+
+  const registerAccidentalOpenUndo = useCallback(
+    (label: string, onUndo: () => void) => {
+      if (accidentalUndoTimerRef.current !== null) {
+        window.clearTimeout(accidentalUndoTimerRef.current);
+      }
+      setAccidentalOpenSnapshot({
+        id: Date.now(),
+        label,
+        onUndo,
+      });
+      accidentalUndoTimerRef.current = window.setTimeout(() => {
+        accidentalUndoTimerRef.current = null;
+        setAccidentalOpenSnapshot(null);
+      }, 11_000);
+    },
+    []
+  );
+
+  const handleSelectKhatmTrack = useCallback((track: KhatmTrackId) => {
+    setState((prev) => ({
+      ...prev,
+      activeKhatmTrack: track,
+    }));
+    setActiveWirdTrack(track);
+  }, []);
+
+  const handleUpdatePrayerVolume = useCallback(
+    (track: KhatmTrackId, slot: PrayerId | "extra", pages: number) => {
+      const clamped = slot === "extra"
+        ? Math.min(20, Math.max(1, Math.round(pages)))
+        : Math.min(25, Math.max(0, Math.round(pages)));
+      setState((prev) =>
+        mutateKhatmTrack(prev, track, (curr) => {
+          if (slot === "extra") {
+            return { extraPages: clamped };
+          }
+          return {
+            prayerPages: {
+              ...curr.prayerPages,
+              [slot]: clamped,
+            },
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const handleApplyVolumeToAllPrayers = useCallback(
+    (track: KhatmTrackId, pagesEach: number) => {
+      const clamped = Math.min(20, Math.max(1, Math.round(pagesEach)));
+      setState((prev) =>
+        mutateKhatmTrack(prev, track, () => ({
+          prayerPages: {
+            fajr: clamped,
+            dhuhr: clamped,
+            asr: clamped,
+            maghrib: clamped,
+            isha: clamped,
+          },
+        }))
+      );
+    },
+    []
+  );
+
   const handleOpenSurah = useCallback(
-    (surahId: number, initialVerse: number, preserveWirdSlot = false) => {
-      void tilawaEngine.stopListening();
+    (
+      surahId: number,
+      initialVerse: number,
+      preserveWirdSlot = false,
+      options?: { skipUndo?: boolean }
+    ) => {
+      const prevSurahId = activeSurahId;
+      const prevVerse = activeInitialVerse;
+      const prevWirdSlot = activeWirdSlotId;
+      const prevWirdTrack = activeWirdTrack;
+      const prevLastRead = lastRead;
+      const prevSessionIds = new Set(
+        quranRepo.getReadingSessions().map((s) => s.id)
+      );
+
+      // Break reading log continuity so opening a new page never immediately merges into old reading history
+      quranRepo.breakReadingSession();
+
+      // Keep tilawaEngine microphone OPEN if already reciting inside the reader; ContinuousReaderScreen retargets seamlessly!
       if (!preserveWirdSlot) {
         setActiveWirdSlotId(null);
+        setActiveWirdSeedPages(null);
       }
       setActiveInitialVerse(initialVerse);
       setActiveSurahId(surahId);
@@ -467,8 +717,70 @@ export const App: React.FC = () => {
       } catch {
         // ignore
       }
+
+      if (!options?.skipUndo && !tilawaEngine.getState().isListening) {
+        const resolvePage = (sid: number, vid: number): number =>
+          quranRepo
+            .getVersesForSurah(sid)
+            .find((v) => v.verseNumber === vid)?.page ??
+          quranRepo.getSurah(sid)?.startPage ??
+          1;
+        const targetPage = resolvePage(surahId, initialVerse);
+        const prevPage =
+          prevSurahId > 0
+            ? resolvePage(prevSurahId, prevVerse)
+            : prevLastRead
+              ? resolvePage(prevLastRead.surahId, prevLastRead.verseNumber)
+              : 0;
+        if ((prevSurahId !== 0 || prevLastRead !== null) && targetPage !== prevPage) {
+          registerAccidentalOpenUndo(
+            isArabic
+              ? `فُتحت ص ${strings.formatNumber(targetPage)} • تراجع دون تسجيل`
+              : `Opened p. ${targetPage} • Undo & don't record`,
+            () => {
+              for (const sess of quranRepo.getReadingSessions()) {
+                if (!prevSessionIds.has(sess.id)) {
+                  quranRepo.deleteReadingSession(sess.id);
+                }
+              }
+              quranRepo.breakReadingSession();
+              if (prevLastRead) {
+                quranRepo.saveLastReadPosition(
+                  prevLastRead.surahId,
+                  prevLastRead.verseNumber
+                );
+                setLastRead(prevLastRead);
+              }
+              setActiveWirdSlotId(prevWirdSlot);
+              setActiveWirdTrack(prevWirdTrack);
+              if (prevSurahId === 0) {
+                void tilawaEngine.stopListening();
+                setActiveSurahId(0);
+              } else {
+                setActiveInitialVerse(prevVerse);
+                setActiveSurahId(prevSurahId);
+              }
+              showToast(
+                isArabic
+                  ? "تم التراجع ولم يُسجّل فتح الصفحة"
+                  : "Undone — page open was not recorded"
+              );
+            }
+          );
+        }
+      }
     },
-    []
+    [
+      activeSurahId,
+      activeInitialVerse,
+      activeWirdSlotId,
+      activeWirdTrack,
+      lastRead,
+      isArabic,
+      strings,
+      registerAccidentalOpenUndo,
+      showToast,
+    ]
   );
 
   const handleOpenSurahFromVoice = useCallback(
@@ -477,121 +789,224 @@ export const App: React.FC = () => {
         setVoiceFollowEnabled(true);
         quranRepo.saveVoiceFollowEnabled(true);
       }
+      clearAccidentalOpenUndo();
       setActiveWirdSlotId(null);
       setActiveInitialVerse(initialVerse);
       setActiveSurahId(surahId);
       quranRepo.saveLastReadPosition(surahId, initialVerse);
       setLastRead({ surahId, verseNumber: initialVerse });
     },
-    [voiceFollowEnabled]
+    [voiceFollowEnabled, clearAccidentalOpenUndo]
   );
 
   const handleOpenPage = useCallback(
-    (page: number, preserveWirdSlot = false) => {
+    (
+      page: number,
+      preserveWirdSlot = false,
+      options?: { skipUndo?: boolean }
+    ) => {
       const pos = quranRepo.getFirstVerseForPage(page);
-      handleOpenSurah(pos.surahId, pos.verseNumber, preserveWirdSlot);
+      handleOpenSurah(pos.surahId, pos.verseNumber, preserveWirdSlot, options);
     },
     [handleOpenSurah]
   );
 
   const handleOpenWirdSlot = useCallback(
-    (pages: number[], slotId: PrayerId | "extra") => {
+    (
+      pages: number[],
+      slotId: PrayerId | "extra",
+      track?: KhatmTrackId
+    ) => {
+      const effectiveTrack = track ?? activeKhatmTrack;
+      clearAccidentalOpenUndo();
+      setActiveWirdTrack(effectiveTrack);
+      setActiveWirdSeedPages(pages.length > 0 ? pages : null);
       setActiveWirdSlotId(slotId);
-      const firstPage = wrapMushafPage(pages[0] ?? state.cursorPage);
-      handleOpenPage(firstPage, true);
+      setRequestedReaderMode(effectiveTrack === "tadabbur" ? "tadabbur" : "mushaf");
+      setRequestedReaderModeNonce((n) => n + 1);
+      const trackCursor =
+        effectiveTrack === "tadabbur"
+          ? (state.tadabburKhatm?.cursorPage ?? 1)
+          : state.cursorPage;
+      const firstPage = wrapMushafPage(pages[0] ?? trackCursor);
+      handleOpenPage(firstPage, true, { skipUndo: true });
     },
-    [handleOpenPage, state.cursorPage]
+    [
+      activeKhatmTrack,
+      clearAccidentalOpenUndo,
+      handleOpenPage,
+      state.cursorPage,
+      state.tadabburKhatm?.cursorPage,
+    ]
   );
 
-  const handleToggleSlotDone = useCallback(
-    (slotId: PrayerId, explicitPages?: number[]) => {
-      const todayKey = getCairoDateParts(new Date()).dateKey;
-      const schedSlot = todaySchedule.slots.find((s) => s.id === slotId);
-      const pendingExtras = pendingExtraBySlot[slotId] ?? [];
+  const handleStartVoiceFromHome = useCallback(() => {
+    if (!voiceFollowEnabled) {
+      setVoiceFollowEnabled(true);
+      quranRepo.saveVoiceFollowEnabled(true);
+    }
+    const targetTrack = activeKhatmTrack;
+    const trackBundle = dualKhatm[targetTrack];
+    const nextPages = trackBundle.countdown.pages;
 
-      let completedCountForToast = 4;
+    let anchorSurah = 1;
+    let anchorAyah = 1;
+    if (nextPages.length > 0) {
+      const pos = quranRepo.getFirstVerseForPage(nextPages[0]);
+      anchorSurah = pos.surahId;
+      anchorAyah = pos.verseNumber;
+    } else if (lastRead) {
+      anchorSurah = lastRead.surahId;
+      anchorAyah = lastRead.verseNumber;
+    } else {
+      const pos = quranRepo.getFirstVerseForPage(trackBundle.state.cursorPage);
+      anchorSurah = pos.surahId;
+      anchorAyah = pos.verseNumber;
+    }
+
+    // Acquire mic synchronously inside user tap gesture while jumping straight into the Quran reader!
+    void tilawaEngine
+      .startFreeListening({ surahId: anchorSurah, anchorAyah })
+      .catch((err) => {
+        showToast(
+          err instanceof Error && err.message
+            ? err.message
+            : strings.voiceMicPermissionRequired
+        );
+      });
+
+    if (nextPages.length > 0) {
+      handleOpenWirdSlot(nextPages, trackBundle.countdown.slotId, targetTrack);
+    } else {
+      setRequestedReaderMode(targetTrack === "tadabbur" ? "tadabbur" : "mushaf");
+      setRequestedReaderModeNonce((n) => n + 1);
+      handleOpenSurah(anchorSurah, anchorAyah, false, { skipUndo: true });
+    }
+  }, [
+    voiceFollowEnabled,
+    activeKhatmTrack,
+    dualKhatm,
+    lastRead,
+    handleOpenWirdSlot,
+    handleOpenSurah,
+    showToast,
+    strings.voiceMicPermissionRequired,
+  ]);
+
+  const handleToggleSlotDone = useCallback(
+    (slotId: PrayerId, explicitPages?: number[], track?: KhatmTrackId) => {
+      const targetTrack = track ?? activeKhatmTrack;
+      const todayKey = getCairoDateParts(new Date()).dateKey;
+      const targetSchedule =
+        targetTrack === "tadabbur"
+          ? tadabburSevenDays[0]
+          : tilawaSevenDays[0];
+      const schedSlot = targetSchedule.slots.find((s) => s.id === slotId);
+      const pendingKey = `${targetTrack}:${slotId}`;
+      const pendingExtras = pendingExtraBySlot[pendingKey] ?? [];
+
+      let completedCountForToast = schedSlot?.assignedPages.length || 1;
       let wasAlreadyDone = false;
 
-      setState((prev) => {
-        const currentDone = prev.completedSlots[todayKey] ?? [];
-        const alreadyDone = currentDone.includes(slotId);
-        wasAlreadyDone = alreadyDone;
-        const prevDayMap = { ...(prev.slotPagesRead?.[todayKey] ?? {}) };
+      setState((prev) =>
+        mutateKhatmTrack(prev, targetTrack, (curr) => {
+          const currentDone = curr.completedSlots[todayKey] ?? [];
+          const alreadyDone = currentDone.includes(slotId);
+          wasAlreadyDone = alreadyDone;
+          const prevDayMap = { ...(curr.slotPagesRead[todayKey] ?? {}) };
 
-        if (alreadyDone) {
-          const prevPages = prevDayMap[slotId];
-          const revertCount =
-            Array.isArray(prevPages) && prevPages.length > 0
-              ? prevPages.length
-              : 4;
-          delete prevDayMap[slotId];
+          if (alreadyDone) {
+            const prevPages = prevDayMap[slotId];
+            const revertCount =
+              Array.isArray(prevPages) && prevPages.length > 0
+                ? prevPages.length
+                : Math.max(1, curr.prayerPages[slotId] ?? 1);
+            delete prevDayMap[slotId];
+            const wrappedBack = curr.cursorPage - revertCount;
+            const nextCompletedKhatmas =
+              wrappedBack < 1
+                ? Math.max(0, curr.completedKhatmas - 1)
+                : curr.completedKhatmas;
+            return {
+              cursorPage: wrapMushafPage(wrappedBack),
+              completedKhatmas: nextCompletedKhatmas,
+              completedSlots: {
+                ...curr.completedSlots,
+                [todayKey]: currentDone.filter((id) => id !== slotId),
+              },
+              slotPagesRead: {
+                ...curr.slotPagesRead,
+                [todayKey]: prevDayMap,
+              },
+            };
+          }
+
+          const baseAssigned =
+            schedSlot && schedSlot.assignedPages.length > 0
+              ? schedSlot.assignedPages
+              : [curr.cursorPage];
+          const pagesToSave =
+            explicitPages && explicitPages.length > 0
+              ? explicitPages
+              : [
+                  ...baseAssigned,
+                  ...pendingExtras.filter((p) => !baseAssigned.includes(p)),
+                ];
+          completedCountForToast = pagesToSave.length;
+          prevDayMap[slotId] = pagesToSave;
+          const rawNext = curr.cursorPage + pagesToSave.length;
+          const wrappedKhatmas =
+            rawNext > 604 ? curr.completedKhatmas + 1 : curr.completedKhatmas;
+
           return {
-            ...prev,
-            cursorPage: wrapMushafPage(prev.cursorPage - revertCount),
+            cursorPage: wrapMushafPage(rawNext),
+            completedKhatmas: wrappedKhatmas,
             completedSlots: {
-              ...prev.completedSlots,
-              [todayKey]: currentDone.filter((id) => id !== slotId),
+              ...curr.completedSlots,
+              [todayKey]: [...currentDone, slotId],
             },
             slotPagesRead: {
-              ...(prev.slotPagesRead ?? {}),
+              ...curr.slotPagesRead,
               [todayKey]: prevDayMap,
             },
           };
-        }
-
-        const baseAssigned =
-          schedSlot && schedSlot.assignedPages.length > 0
-            ? schedSlot.assignedPages
-            : [prev.cursorPage];
-        const pagesToSave =
-          explicitPages && explicitPages.length > 0
-            ? explicitPages
-            : [
-                ...baseAssigned,
-                ...pendingExtras.filter((p) => !baseAssigned.includes(p)),
-              ];
-        completedCountForToast = pagesToSave.length;
-        prevDayMap[slotId] = pagesToSave;
-
-        return {
-          ...prev,
-          cursorPage: wrapMushafPage(prev.cursorPage + pagesToSave.length),
-          completedSlots: {
-            ...prev.completedSlots,
-            [todayKey]: [...currentDone, slotId],
-          },
-          slotPagesRead: {
-            ...(prev.slotPagesRead ?? {}),
-            [todayKey]: prevDayMap,
-          },
-        };
-      });
+        })
+      );
 
       setPendingExtraBySlot((curr) => {
-        if (!(slotId in curr)) return curr;
+        if (!(pendingKey in curr)) return curr;
         const next = { ...curr };
-        delete next[slotId];
+        delete next[pendingKey];
         return next;
       });
 
+      const trackNameAr =
+        targetTrack === "tadabbur" ? "ختمة التدبر" : "ختمة التلاوة";
+      const trackNameEn =
+        targetTrack === "tadabbur" ? "Khatm Tadabbur" : "Khatm Tilawa";
+
       if (wasAlreadyDone) {
-        showToast(isArabic ? "تم إلغاء إتمام الورد" : "Wird completion undone");
+        showToast(
+          isArabic
+            ? `تم إلغاء إتمام الورد (${trackNameAr})`
+            : `Wird completion undone (${trackNameEn})`
+        );
       } else {
-        const prayerTitleAr =
-          schedSlot?.nameAr ?? "الورد";
-        const prayerTitleEn =
-          schedSlot?.nameEn ?? "Prayer";
+        const prayerTitleAr = schedSlot?.nameAr ?? "الورد";
+        const prayerTitleEn = schedSlot?.nameEn ?? "Prayer";
         triggerSacredCelebration(
           "wird_complete",
           isArabic ? "تقبّل الله طاعتك" : "May Allah Accept Your Recitation",
           isArabic
-            ? `اكتمل ورد ${prayerTitleAr} (${strings.formatNumber(completedCountForToast)} صفحات)`
-            : `${prayerTitleEn} Wird completed (${completedCountForToast} pages)`
+            ? `اكتمل ورد ${prayerTitleAr} • ${trackNameAr} (${strings.formatNumber(completedCountForToast)} ص)`
+            : `${prayerTitleEn} • ${trackNameEn} (${completedCountForToast}p)`
         );
       }
     },
     [
-      todaySchedule.slots,
+      activeKhatmTrack,
+      tadabburSevenDays,
+      tilawaSevenDays,
       pendingExtraBySlot,
       isArabic,
       showToast,
@@ -601,154 +1016,236 @@ export const App: React.FC = () => {
   );
 
   const handleToggleExtraDone = useCallback(
-    (explicitPages?: number[]) => {
+    (explicitPages?: number[], track?: KhatmTrackId) => {
+      const targetTrack = track ?? activeKhatmTrack;
       const todayKey = getCairoDateParts(new Date()).dateKey;
-      const pendingExtras = pendingExtraBySlot.extra ?? [];
-      setState((prev) => {
-        const wasDone = Boolean(prev.completedExtra[todayKey]);
-        const prevDayMap = { ...(prev.slotPagesRead?.[todayKey] ?? {}) };
-        if (wasDone) {
-          const prevPages = prevDayMap.extra;
-          const revertCount =
-            Array.isArray(prevPages) && prevPages.length > 0
-              ? prevPages.length
-              : 4;
-          delete prevDayMap.extra;
-          const nextCursor = !prev.extraSlot.locked
-            ? wrapMushafPage(prev.cursorPage - revertCount)
-            : prev.cursorPage;
-          return {
-            ...prev,
-            cursorPage: nextCursor,
-            completedExtra: {
-              ...prev.completedExtra,
-              [todayKey]: false,
-            },
-            slotPagesRead: {
-              ...(prev.slotPagesRead ?? {}),
-              [todayKey]: prevDayMap,
-            },
-          };
-        }
+      const targetSchedule =
+        targetTrack === "tadabbur"
+          ? tadabburSevenDays[0]
+          : tilawaSevenDays[0];
+      const pendingKey = `${targetTrack}:extra`;
+      const pendingExtras = pendingExtraBySlot[pendingKey] ?? [];
 
-        const defaultBase =
-          todaySchedule.slots.find((s) => s.assignedPages.length > 0)
-            ?.assignedPages ?? [prev.cursorPage];
-        const pagesToSave =
-          explicitPages && explicitPages.length > 0
-            ? explicitPages
-            : [
-                ...defaultBase,
-                ...pendingExtras.filter((p) => !defaultBase.includes(p)),
-              ];
-        prevDayMap.extra = pagesToSave;
-        const nextCursor = !prev.extraSlot.locked
-          ? wrapMushafPage(prev.cursorPage + pagesToSave.length)
-          : prev.cursorPage;
-        return {
-          ...prev,
-          cursorPage: nextCursor,
-          completedExtra: {
-            ...prev.completedExtra,
-            [todayKey]: true,
-          },
-          slotPagesRead: {
-            ...(prev.slotPagesRead ?? {}),
-            [todayKey]: prevDayMap,
-          },
-        };
-      });
-
-      setPendingExtraBySlot((curr) => {
-        if (!("extra" in curr)) return curr;
-        const next = { ...curr };
-        delete next.extra;
-        return next;
-      });
-    },
-    [pendingExtraBySlot, todaySchedule.slots]
-  );
-
-  const handleUnlockExtraPageInWird = useCallback(
-    (slotId: PrayerId | "extra", nextPage: number) => {
-      const todayKey = getCairoDateParts(new Date()).dateKey;
-      const wrappedNext = wrapMushafPage(nextPage);
-
-      if (slotId === "extra") {
-        if (todaySchedule.extraSlot.done) {
-          setState((prev) => {
-            const prevDayMap = { ...(prev.slotPagesRead?.[todayKey] ?? {}) };
-            const existing = prevDayMap.extra ?? [];
-            if (existing.includes(wrappedNext)) return prev;
-            prevDayMap.extra = [...existing, wrappedNext];
+      setState((prev) =>
+        mutateKhatmTrack(prev, targetTrack, (curr) => {
+          const wasDone = Boolean(curr.completedExtra[todayKey]);
+          const prevDayMap = { ...(curr.slotPagesRead[todayKey] ?? {}) };
+          if (wasDone) {
+            const prevPages = prevDayMap.extra;
+            const revertCount =
+              Array.isArray(prevPages) && prevPages.length > 0
+                ? prevPages.length
+                : Math.max(1, curr.extraPages || 1);
+            delete prevDayMap.extra;
+            const nextCursor = !prev.extraSlot.locked
+              ? wrapMushafPage(curr.cursorPage - revertCount)
+              : curr.cursorPage;
             return {
-              ...prev,
-              cursorPage: !prev.extraSlot.locked
-                ? wrapMushafPage(prev.cursorPage + 1)
-                : prev.cursorPage,
+              cursorPage: nextCursor,
+              completedExtra: {
+                ...curr.completedExtra,
+                [todayKey]: false,
+              },
               slotPagesRead: {
-                ...(prev.slotPagesRead ?? {}),
+                ...curr.slotPagesRead,
                 [todayKey]: prevDayMap,
               },
             };
-          });
-        } else {
-          setPendingExtraBySlot((curr) => {
-            const list = curr.extra ?? [];
-            if (list.includes(wrappedNext)) return curr;
-            return { ...curr, extra: [...list, wrappedNext] };
-          });
-        }
-        triggerSacredCelebration(
-          "extra_page",
-          isArabic ? "فتح الله عليك" : "Blessed Extra Recitation",
-          isArabic
-            ? `فُتحت صفحة ${strings.formatNumber(wrappedNext)} الإضافية • تخفّف ورد اليوم`
-            : `Unlocked extra Page ${wrappedNext} • Reduces today's remaining quota`
-        );
-        return;
-      }
+          }
 
-      const schedSlot = todaySchedule.slots.find((s) => s.id === slotId);
-      if (schedSlot?.done) {
-        setState((prev) => {
-          const prevDayMap = { ...(prev.slotPagesRead?.[todayKey] ?? {}) };
-          const existing =
-            prevDayMap[slotId] ?? schedSlot.assignedPages ?? [];
-          if (existing.includes(wrappedNext)) return prev;
-          prevDayMap[slotId] = [...existing, wrappedNext];
+          const defaultBase =
+            targetSchedule.slots.find((s) => s.assignedPages.length > 0)
+              ?.assignedPages ?? [curr.cursorPage];
+          const pagesToSave =
+            explicitPages && explicitPages.length > 0
+              ? explicitPages
+              : [
+                  ...defaultBase,
+                  ...pendingExtras.filter((p) => !defaultBase.includes(p)),
+                ];
+          prevDayMap.extra = pagesToSave;
+          const nextCursor = !prev.extraSlot.locked
+            ? wrapMushafPage(curr.cursorPage + pagesToSave.length)
+            : curr.cursorPage;
           return {
-            ...prev,
-            cursorPage: wrapMushafPage(prev.cursorPage + 1),
+            cursorPage: nextCursor,
+            completedExtra: {
+              ...curr.completedExtra,
+              [todayKey]: true,
+            },
             slotPagesRead: {
-              ...(prev.slotPagesRead ?? {}),
+              ...curr.slotPagesRead,
               [todayKey]: prevDayMap,
             },
           };
-        });
-        triggerSacredCelebration(
-          "extra_page",
-          isArabic ? "فتح الله عليك" : "Blessed Extra Recitation",
-          isArabic
-            ? `أُضيفت ص ${strings.formatNumber(wrappedNext)} • خُفّفت الصلاة القادمة بصفحة`
-            : `Added extra Page ${wrappedNext} • Next Salah reduced by 1 page`
+        })
+      );
+
+      setPendingExtraBySlot((curr) => {
+        if (!(pendingKey in curr)) return curr;
+        const next = { ...curr };
+        delete next[pendingKey];
+        return next;
+      });
+    },
+    [activeKhatmTrack, pendingExtraBySlot, tadabburSevenDays, tilawaSevenDays]
+  );
+
+  const handleUndoExtraPageInWird = useCallback(
+    (
+      slotId: PrayerId | "extra",
+      pageToUndo: number,
+      track?: KhatmTrackId
+    ) => {
+      const targetTrack = track ?? activeWirdTrack;
+      const todayKey = getCairoDateParts(new Date()).dateKey;
+      const wrappedTarget = wrapMushafPage(pageToUndo);
+      const pendingKey = `${targetTrack}:${slotId}`;
+      const targetSchedule =
+        targetTrack === "tadabbur"
+          ? tadabburSevenDays[0]
+          : tilawaSevenDays[0];
+
+      const isSlotAlreadyDone =
+        slotId === "extra"
+          ? targetSchedule.extraSlot.done
+          : Boolean(targetSchedule.slots.find((s) => s.id === slotId)?.done);
+
+      if (isSlotAlreadyDone) {
+        setState((prev) =>
+          mutateKhatmTrack(prev, targetTrack, (curr) => {
+            const prevDayMap = { ...(curr.slotPagesRead[todayKey] ?? {}) };
+            const existing = prevDayMap[slotId] ?? [];
+            const idx = existing.indexOf(wrappedTarget);
+            if (idx === -1) return {};
+            const kept = existing.slice(0, idx);
+            const removedCount = existing.length - kept.length;
+            prevDayMap[slotId] = kept;
+            const shouldMoveCursor =
+              slotId !== "extra" || !prev.extraSlot.locked;
+            return {
+              cursorPage: shouldMoveCursor
+                ? wrapMushafPage(curr.cursorPage - removedCount)
+                : curr.cursorPage,
+              slotPagesRead: {
+                ...curr.slotPagesRead,
+                [todayKey]: prevDayMap,
+              },
+            };
+          })
         );
       } else {
         setPendingExtraBySlot((curr) => {
-          const list = curr[slotId] ?? [];
-          if (list.includes(wrappedNext)) return curr;
-          return { ...curr, [slotId]: [...list, wrappedNext] };
+          const list = curr[pendingKey] ?? [];
+          const idx = list.indexOf(wrappedTarget);
+          if (idx === -1) return curr;
+          const kept = list.slice(0, idx);
+          const next = { ...curr };
+          if (kept.length === 0) {
+            delete next[pendingKey];
+          } else {
+            next[pendingKey] = kept;
+          }
+          return next;
         });
-        triggerSacredCelebration(
-          "extra_page",
-          isArabic ? "فتح الله عليك" : "Blessed Extra Recitation",
-          isArabic
-            ? `فُتحت ص ${strings.formatNumber(wrappedNext)} الإضافية • تُخفّف الصلاة القادمة`
-            : `Unlocked extra Page ${wrappedNext} • Reduces next Salah quota`
-        );
       }
+
+      clearAccidentalOpenUndo();
+      showToast(
+        isArabic
+          ? `تم إلغاء فتح ص ${strings.formatNumber(wrappedTarget)} وعدم احتسابها`
+          : `Removed extra p. ${wrappedTarget} — not recorded`
+      );
     },
-    [todaySchedule, isArabic, triggerSacredCelebration, strings]
+    [
+      activeWirdTrack,
+      tadabburSevenDays,
+      tilawaSevenDays,
+      clearAccidentalOpenUndo,
+      showToast,
+      isArabic,
+      strings,
+    ]
+  );
+
+  const handleUnlockExtraPageInWird = useCallback(
+    (
+      slotId: PrayerId | "extra",
+      nextPage: number,
+      track?: KhatmTrackId
+    ) => {
+      const targetTrack = track ?? activeWirdTrack;
+      const todayKey = getCairoDateParts(new Date()).dateKey;
+      const wrappedNext = wrapMushafPage(nextPage);
+      const pendingKey = `${targetTrack}:${slotId}`;
+      const targetSchedule =
+        targetTrack === "tadabbur"
+          ? tadabburSevenDays[0]
+          : tilawaSevenDays[0];
+
+      const isDone =
+        slotId === "extra"
+          ? targetSchedule.extraSlot.done
+          : Boolean(targetSchedule.slots.find((s) => s.id === slotId)?.done);
+
+      if (isDone) {
+        const schedSlot =
+          slotId === "extra"
+            ? null
+            : targetSchedule.slots.find((s) => s.id === slotId);
+        setState((prev) =>
+          mutateKhatmTrack(prev, targetTrack, (curr) => {
+            const prevDayMap = { ...(curr.slotPagesRead[todayKey] ?? {}) };
+            const existing =
+              prevDayMap[slotId] ?? schedSlot?.assignedPages ?? [];
+            if (existing.includes(wrappedNext)) return {};
+            prevDayMap[slotId] = [...existing, wrappedNext];
+            const shouldMoveCursor =
+              slotId !== "extra" || !prev.extraSlot.locked;
+            return {
+              cursorPage: shouldMoveCursor
+                ? wrapMushafPage(curr.cursorPage + 1)
+                : curr.cursorPage,
+              slotPagesRead: {
+                ...curr.slotPagesRead,
+                [todayKey]: prevDayMap,
+              },
+            };
+          })
+        );
+      } else {
+        setPendingExtraBySlot((curr) => {
+          const list = curr[pendingKey] ?? [];
+          if (list.includes(wrappedNext)) return curr;
+          return { ...curr, [pendingKey]: [...list, wrappedNext] };
+        });
+      }
+
+      registerAccidentalOpenUndo(
+        isArabic
+          ? `فُتحت ص ${strings.formatNumber(wrappedNext)} الإضافية • تراجع دون احتساب`
+          : `Opened extra p. ${wrappedNext} • Undo & don't count`,
+        () => handleUndoExtraPageInWird(slotId, wrappedNext, targetTrack)
+      );
+
+      triggerSacredCelebration(
+        "extra_page",
+        isArabic ? "فتح الله عليك" : "Blessed Extra Recitation",
+        isArabic
+          ? `فُتحت ص ${strings.formatNumber(wrappedNext)} الإضافية • تُخفّف الصلاة القادمة`
+          : `Unlocked extra Page ${wrappedNext} • Reduces next Salah quota`
+      );
+    },
+    [
+      activeWirdTrack,
+      tadabburSevenDays,
+      tilawaSevenDays,
+      registerAccidentalOpenUndo,
+      handleUndoExtraPageInWird,
+      triggerSacredCelebration,
+      isArabic,
+      strings,
+    ]
   );
 
   const handleThemeSelect = useCallback((theme: AppThemeId) => {
@@ -766,34 +1263,58 @@ export const App: React.FC = () => {
     handleThemeSelect(next);
   }, [currentTheme, handleThemeSelect]);
 
-  const handleLogFreeWirdPages = useCallback(() => {
-    const nextPendingSlot = todaySchedule.slots.find(
-      (s) => !s.done && !s.coveredByExtra && s.assignedPages.length > 0
-    );
-    if (nextPendingSlot) {
-      handleToggleSlotDone(nextPendingSlot.id);
-      return;
-    }
-    const todayKey = getCairoDateParts(new Date()).dateKey;
-    setState((prev) => ({
-      ...prev,
-      cursorPage: wrapMushafPage(prev.cursorPage + 4),
-      bonusPagesByDay: {
-        ...(prev.bonusPagesByDay ?? {}),
-        [todayKey]: (prev.bonusPagesByDay?.[todayKey] ?? 0) + 4,
-      },
-    }));
-    showToast(
-      isArabic
-        ? "تم تسجيل +4 صفحات إضافية في ورد اليوم والختمة"
-        : "Logged +4 extra pages toward today's quota & Khatma"
-    );
-  }, [todaySchedule, handleToggleSlotDone, isArabic, showToast]);
+  const handleLogFreeWirdPages = useCallback(
+    (track?: KhatmTrackId) => {
+      const targetTrack = track ?? activeKhatmTrack;
+      const targetSchedule =
+        targetTrack === "tadabbur"
+          ? tadabburSevenDays[0]
+          : tilawaSevenDays[0];
+      const nextPendingSlot = targetSchedule.slots.find(
+        (s) => !s.done && !s.coveredByExtra && s.assignedPages.length > 0
+      );
+      if (nextPendingSlot) {
+        handleToggleSlotDone(nextPendingSlot.id, undefined, targetTrack);
+        return;
+      }
+      const todayKey = getCairoDateParts(new Date()).dateKey;
+      const stepCount = targetTrack === "tadabbur" ? 1 : 4;
+      setState((prev) =>
+        mutateKhatmTrack(prev, targetTrack, (curr) => ({
+          cursorPage: wrapMushafPage(curr.cursorPage + stepCount),
+          bonusPagesByDay: {
+            ...curr.bonusPagesByDay,
+            [todayKey]: (curr.bonusPagesByDay[todayKey] ?? 0) + stepCount,
+          },
+        }))
+      );
+      showToast(
+        isArabic
+          ? `تم تسجيل +${stepCount} صفحات إضافية في ${targetTrack === "tadabbur" ? "ختمة التدبر" : "ختمة التلاوة"}`
+          : `Logged +${stepCount} extra page${stepCount > 1 ? "s" : ""} toward ${targetTrack === "tadabbur" ? "Khatm Tadabbur" : "Khatm Tilawa"}`
+      );
+    },
+    [
+      activeKhatmTrack,
+      tadabburSevenDays,
+      tilawaSevenDays,
+      handleToggleSlotDone,
+      isArabic,
+      showToast,
+    ]
+  );
 
   const stableWirdPagesRef = useRef<number[]>([]);
 
   const activeWirdReaderSlot: ActiveWirdReaderSlot | null = useMemo(() => {
     if (!activeWirdSlotId) return null;
+    const slotTrack = activeWirdTrack;
+    const slotBundle = dualKhatm[slotTrack];
+    const slotSchedule = slotBundle.todaySchedule;
+    const slotState = slotBundle.state;
+    const trackBadgeAr = slotTrack === "tadabbur" ? "تدبر" : "تلاوة";
+    const trackBadgeEn = slotTrack === "tadabbur" ? "Tadabbur" : "Tilawa";
+
     const stabilizePages = (candidate: number[]): number[] => {
       const prev = stableWirdPagesRef.current;
       if (
@@ -805,75 +1326,98 @@ export const App: React.FC = () => {
       stableWirdPagesRef.current = candidate;
       return candidate;
     };
+
     if (activeWirdSlotId === "extra") {
+      const extraLen = Math.max(1, slotSchedule.extraSlot.volumePages ?? 4);
       const basePages =
-        todaySchedule.slots.find((s) => s.assignedPages.length > 0)
-          ?.assignedPages ?? [state.cursorPage];
+        activeWirdSeedPages && activeWirdSeedPages.length > 0
+          ? activeWirdSeedPages
+          : Array.from({ length: extraLen }, (_, idx) =>
+              wrapMushafPage(slotState.cursorPage + idx)
+            );
       const savedExtraPages =
-        todaySchedule.extraSlot.done &&
-        state.slotPagesRead?.[todaySchedule.dateKey]?.extra?.length
-          ? state.slotPagesRead[todaySchedule.dateKey]!.extra!
+        slotSchedule.extraSlot.done &&
+        slotState.slotPagesRead?.[slotSchedule.dateKey]?.extra?.length
+          ? slotState.slotPagesRead[slotSchedule.dateKey]!.extra!
           : basePages;
-      const pendingExtras = todaySchedule.extraSlot.done
+      const pendingKey = `${slotTrack}:extra`;
+      const pendingExtras = slotSchedule.extraSlot.done
         ? []
-        : (pendingExtraBySlot.extra ?? []).filter(
+        : (pendingExtraBySlot[pendingKey] ?? []).filter(
             (p) => !savedExtraPages.includes(p)
           );
       const effectivePages = stabilizePages([...savedExtraPages, ...pendingExtras]);
       const extraCount = Math.max(0, effectivePages.length - basePages.length);
 
       return {
-        slotKey: "extra",
-        label: isArabic ? "ورد السحر" : "Extra Wird",
+        slotKey: `${slotTrack}:extra`,
+        trackId: slotTrack,
+        label: isArabic
+          ? `ورد السحر (${trackBadgeAr})`
+          : `Sahar Wird (${trackBadgeEn})`,
         basePageCount: basePages.length,
         pages: effectivePages,
         extraCount,
-        done: todaySchedule.extraSlot.done,
-        onToggleDone: () => handleToggleExtraDone(effectivePages),
+        done: slotSchedule.extraSlot.done,
+        onToggleDone: (pagesOverride) =>
+          handleToggleExtraDone(pagesOverride ?? effectivePages, slotTrack),
         onUnlockExtraPage: (nextPg) =>
-          handleUnlockExtraPageInWird("extra", nextPg),
-        onJumpPage: (pg) => handleOpenPage(pg, true),
+          handleUnlockExtraPageInWird("extra", nextPg, slotTrack),
+        onUndoExtraPage: (pgToUndo) =>
+          handleUndoExtraPageInWird("extra", pgToUndo, slotTrack),
+        onJumpPage: (pg) => handleOpenPage(pg, true, { skipUndo: true }),
         onDismiss: () => setActiveWirdSlotId(null),
       };
     }
-    const found = todaySchedule.slots.find((s) => s.id === activeWirdSlotId);
+
+    const found = slotSchedule.slots.find((s) => s.id === activeWirdSlotId);
     if (!found) return null;
     const basePages =
-      found.assignedPages.length > 0 ? found.assignedPages : [state.cursorPage];
+      found.assignedPages.length > 0
+        ? found.assignedPages
+        : [slotState.cursorPage];
+    const pendingKey = `${slotTrack}:${found.id}`;
     const pendingExtras = found.done
       ? []
-      : (pendingExtraBySlot[found.id] ?? []).filter(
+      : (pendingExtraBySlot[pendingKey] ?? []).filter(
           (p) => !basePages.includes(p)
         );
     const effectivePages = stabilizePages([...basePages, ...pendingExtras]);
     const standardBase = found.done
-      ? (found.basePageCount ?? 4)
+      ? Math.max(1, found.basePageCount ?? basePages.length)
       : basePages.length;
     const extraCount = Math.max(0, effectivePages.length - standardBase);
 
     return {
-      slotKey: found.id,
-      label: isArabic ? `ورد ${found.nameAr}` : `${found.nameEn} Wird`,
+      slotKey: `${slotTrack}:${found.id}`,
+      trackId: slotTrack,
+      label: isArabic
+        ? `ورد ${found.nameAr} (${trackBadgeAr})`
+        : `${found.nameEn} (${trackBadgeEn})`,
       basePageCount: standardBase,
       pages: effectivePages,
       extraCount,
       done: found.done,
-      onToggleDone: () => handleToggleSlotDone(found.id, effectivePages),
+      onToggleDone: (pagesOverride) =>
+        handleToggleSlotDone(found.id, pagesOverride ?? effectivePages, slotTrack),
       onUnlockExtraPage: (nextPg) =>
-        handleUnlockExtraPageInWird(found.id, nextPg),
-      onJumpPage: (pg) => handleOpenPage(pg, true),
+        handleUnlockExtraPageInWird(found.id, nextPg, slotTrack),
+      onUndoExtraPage: (pgToUndo) =>
+        handleUndoExtraPageInWird(found.id, pgToUndo, slotTrack),
+      onJumpPage: (pg) => handleOpenPage(pg, true, { skipUndo: true }),
       onDismiss: () => setActiveWirdSlotId(null),
     };
   }, [
     activeWirdSlotId,
+    activeWirdTrack,
+    activeWirdSeedPages,
+    dualKhatm,
     isArabic,
-    todaySchedule,
-    state.cursorPage,
-    state.slotPagesRead,
     pendingExtraBySlot,
     handleToggleExtraDone,
     handleToggleSlotDone,
     handleUnlockExtraPageInWird,
+    handleUndoExtraPageInWird,
     handleOpenPage,
   ]);
 
@@ -923,7 +1467,13 @@ export const App: React.FC = () => {
     <>
       {activeSurahId === 0 ? (
         <UnifiedHomeScreen
-          state={state}
+          state={dualKhatm[activeKhatmTrack].state}
+          rawState={state}
+          dualKhatm={dualKhatm}
+          onSelectKhatmTrack={handleSelectKhatmTrack}
+          onUpdatePrayerVolume={handleUpdatePrayerVolume}
+          onApplyVolumeToAllPrayers={handleApplyVolumeToAllPrayers}
+          onStartVoiceFromHome={handleStartVoiceFromHome}
           strings={strings}
           colors={colors}
           todaySchedule={todaySchedule}
@@ -959,13 +1509,16 @@ export const App: React.FC = () => {
             setSimNowMs(null);
           }}
           onOpenWirdSlot={handleOpenWirdSlot}
-          onToggleSlotDone={handleToggleSlotDone}
-          onToggleExtraDone={handleToggleExtraDone}
-          onAdvanceCatchUp={(n) =>
-            setState((prev) => ({
-              ...prev,
-              cursorPage: wrapMushafPage(prev.cursorPage + n),
-            }))
+          onToggleSlotDone={(slotId, track) =>
+            handleToggleSlotDone(slotId, undefined, track)
+          }
+          onToggleExtraDone={(track) => handleToggleExtraDone(undefined, track)}
+          onAdvanceCatchUp={(n, track) =>
+            setState((prev) =>
+              mutateKhatmTrack(prev, track ?? activeKhatmTrack, (curr) => ({
+                cursorPage: wrapMushafPage(curr.cursorPage + n),
+              }))
+            )
           }
           onOpenSurah={(sid, vid) => handleOpenSurah(sid, vid, false)}
           onOpenSurahFromVoice={handleOpenSurahFromVoice}
@@ -1005,6 +1558,21 @@ export const App: React.FC = () => {
           <ContinuousReaderScreen
             surahId={activeSurahId}
             initialVerse={activeInitialVerse}
+            requestedReaderMode={requestedReaderMode}
+            requestedReaderModeNonce={requestedReaderModeNonce}
+            accidentalOpenUndo={
+              accidentalOpenSnapshot
+                ? {
+                    label: accidentalOpenSnapshot.label,
+                    onUndo: () => {
+                      const fn = accidentalOpenSnapshot.onUndo;
+                      clearAccidentalOpenUndo();
+                      fn();
+                    },
+                    onDismiss: clearAccidentalOpenUndo,
+                  }
+                : null
+            }
             fontSizeSp={effectiveFontSize}
             maxFontSize={maxFontSize}
             onFontSizeChange={(sz) => {
@@ -1043,6 +1611,7 @@ export const App: React.FC = () => {
             }}
             onBackToHome={() => {
               void tilawaEngine.stopListening();
+              clearAccidentalOpenUndo();
               setActiveSurahId(0);
               setHistoryRefreshKey((k) => k + 1);
             }}
@@ -1059,8 +1628,16 @@ export const App: React.FC = () => {
             onVibrateAlert={triggerMistakeVibration}
             onShowToast={showToast}
             activeWirdSlot={activeWirdReaderSlot}
-            pagesReadToday={stats.pagesReadToday}
-            dailyPagesGoal={state.dailyPagesGoal || 20}
+            pagesReadToday={
+              activeWirdSlotId
+                ? dualKhatm[activeWirdTrack].stats.pagesReadToday
+                : stats.pagesReadToday
+            }
+            dailyPagesGoal={
+              activeWirdSlotId
+                ? dualKhatm[activeWirdTrack].state.dailyPagesGoal || 20
+                : dualKhatm[activeKhatmTrack].state.dailyPagesGoal || 20
+            }
             onLogFreeWirdPages={handleLogFreeWirdPages}
           />
         </Suspense>
@@ -1119,6 +1696,10 @@ export const App: React.FC = () => {
         >
           <UnifiedSettingsModal
             state={state}
+            dualKhatm={dualKhatm}
+            onSelectKhatmTrack={handleSelectKhatmTrack}
+            onUpdatePrayerVolume={handleUpdatePrayerVolume}
+            onApplyVolumeToAllPrayers={handleApplyVolumeToAllPrayers}
             todaySchedule={todaySchedule}
             queuedAlarms={queuedAlarms}
             notifPermission={notifPermission}

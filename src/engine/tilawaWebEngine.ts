@@ -3,7 +3,11 @@ import type { OrtModule } from "./tilawa-core/runtime/ort";
 import type { InferenceBackend, LoadedModel } from "./tilawa-core/runtime/model";
 import type { TilawaSession } from "./tilawa-core/session";
 import type { createEngine as CreateEngineFn } from "./tilawa-core/index";
-import type { EngineEvent, ReferenceIndex } from "./tilawa-core/engine/index";
+import type {
+  EngineEvent,
+  PositionCandidate,
+  ReferenceIndex,
+} from "./tilawa-core/engine/index";
 import type { RecitationGuard as RecitationGuardType } from "./recitation-guard";
 
 interface TilawaRuntimeModules {
@@ -29,19 +33,21 @@ function loadTilawaRuntime(): Promise<TilawaRuntimeModules> {
       import("./tilawa-core/runtime/audio"),
       import("./tilawa-core/runtime/ort"),
       import("./recitation-guard"),
-    ]).then(([ort, core, registry, tilawa, audio, ortMod, guardMod]) => ({
-      ort,
-      createEngine: core.createEngine,
-      loadReferenceIndex: core.loadReferenceIndex,
-      MODEL_REGISTRY: registry.MODEL_REGISTRY,
-      BUNDLED_PHRASES: tilawa.BUNDLED_PHRASES,
-      Resampler: audio.Resampler,
-      ortBackend: ortMod.ortBackend,
-      RecitationGuard: guardMod.RecitationGuard,
-    })).catch((err) => {
-      tilawaRuntimePromise = null;
-      throw err;
-    });
+    ])
+      .then(([ort, core, registry, tilawa, audio, ortMod, guardMod]) => ({
+        ort,
+        createEngine: core.createEngine,
+        loadReferenceIndex: core.loadReferenceIndex,
+        MODEL_REGISTRY: registry.MODEL_REGISTRY,
+        BUNDLED_PHRASES: tilawa.BUNDLED_PHRASES,
+        Resampler: audio.Resampler,
+        ortBackend: ortMod.ortBackend,
+        RecitationGuard: guardMod.RecitationGuard,
+      }))
+      .catch((err) => {
+        tilawaRuntimePromise = null;
+        throw err;
+      });
   }
   return tilawaRuntimePromise;
 }
@@ -53,6 +59,7 @@ export interface TilawaWordPosition {
   confidence: number;
   timestampMs: number;
   wordKey: string;
+  provisional?: boolean;
 }
 
 export interface TilawaMistake {
@@ -71,6 +78,24 @@ export interface TilawaMistake {
 
 export type TilawaModelTierId = "lite" | "full";
 
+export interface TilawaPriorAyahRange {
+  from: { surah: number; ayah: number };
+  to: { surah: number; ayah: number };
+}
+
+export interface TilawaListeningContext {
+  surahId: number;
+  anchorAyah: number;
+  fromAyah?: number;
+  toAyah?: number;
+  /** Allowed Surahs on screen (multi-Surah Wird + next peek page + next Surah); null allows all 114 Surahs */
+  allowedSurahs?: number[] | null;
+  /** Multi-Surah or page ranges visible to the reader for instant acquisition bonus */
+  priorRanges?: TilawaPriorAyahRange[];
+  /** When true, reciting any Surah outside the current screen jumps smoothly to that Surah */
+  allowFreeJump?: boolean;
+}
+
 export interface TilawaUiState {
   isModelDownloaded: boolean;
   cachedTier: TilawaModelTierId | null;
@@ -78,6 +103,7 @@ export interface TilawaUiState {
   downloadingTier: TilawaModelTierId | null;
   downloadProgress: number;
   downloadError: string | null;
+  isWarmReady: boolean;
   isInitializing: boolean;
   isListening: boolean;
   isFreeMode: boolean;
@@ -95,7 +121,8 @@ const MODEL_SPECS: Record<
   {
     localUrl: string;
     urls: string[];
-    cacheKey: string;
+    legacyCacheKey: string;
+    idbKey: string;
     bytes: number;
     sha256: string;
   }
@@ -106,7 +133,8 @@ const MODEL_SPECS: Record<
       `${import.meta.env.BASE_URL}model/tilawa-v2-lite-c16-l128-int8-v1.onnx`,
       "https://tilawa.dev/v2/models/tilawa-v2-lite-c16-l128-int8/1/model.onnx",
     ],
-    cacheKey: "https://tilawa.models/tilawa-v2-lite-c16-l128-int8-v1.onnx",
+    legacyCacheKey: "https://tilawa.models/tilawa-v2-lite-c16-l128-int8-v1.onnx",
+    idbKey: "tilawa-v2-lite-c16-l128-int8-v1.onnx",
     bytes: 24_684_101,
     sha256: "46a9eb19dd20174dd7236364202f98d6f35027c6aba9e1c550d4ad69f34557af",
   },
@@ -117,17 +145,28 @@ const MODEL_SPECS: Record<
       "https://ksa402.github.io/Quran-Tajweed-Web/model/tilawa-v2-full-c16-l128-int8-v1.onnx",
       "https://tilawa.dev/v2/models/tilawa-v2-full-c16-l128-int8/1/model.onnx",
     ],
-    cacheKey: "https://tilawa.models/tilawa-v2-full-c16-l128-int8-v1.onnx",
+    legacyCacheKey: "https://tilawa.models/tilawa-v2-full-c16-l128-int8-v1.onnx",
+    idbKey: "tilawa-v2-full-c16-l128-int8-v1.onnx",
     bytes: 67_805_289,
     sha256: "755f72bd74d7a1867823ad1a5849c04439454a0fbf571713a49168a01c157f8a",
   },
 };
 
-const CACHE_NAME = "tilawa-models-v1";
+const CACHE_NAME = "tilawa-models-v2";
+const LEGACY_CACHE_NAME = "tilawa-models-v1";
 const IDB_NAME = "tilawa-models-idb";
 const IDB_STORE = "models";
 const TARGET_SAMPLE_RATE = 16000;
-const CHUNK_SAMPLES = 2560; // 160 ms at 16 kHz
+const CHUNK_SAMPLES = 1600; // 100 ms at 16 kHz for lower first-word latency
+const LIVE_ACQUIRE_MS = 280; // 3.5x faster live acquisition cadence vs 1000 ms batch default
+
+function getSameOriginCacheUrl(tierId: TilawaModelTierId): string {
+  const origin =
+    typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin
+      : "https://tilawa.local";
+  return `${origin}${import.meta.env.BASE_URL}__tilawa_cached_models/${MODEL_SPECS[tierId].idbKey}`;
+}
 
 const WORKLET_CODE = `
 registerProcessor("tilawa-tap", class extends AudioWorkletProcessor {
@@ -164,7 +203,7 @@ export function sha256PureJs(data: Uint8Array): string {
   const len = data.length;
   const bitLenHi = Math.floor((len * 8) / 0x100000000);
   const bitLenLo = (len * 8) >>> 0;
-  const paddedLen = (((len + 9 + 63) >> 6) << 6);
+  const paddedLen = ((len + 9 + 63) >> 6) << 6;
   const padded = new Uint8Array(paddedLen);
   padded.set(data);
   padded[len] = 0x80;
@@ -185,7 +224,14 @@ export function sha256PureJs(data: Uint8Array): string {
       w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
     }
 
-    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    let a = h0,
+      b = h1,
+      c = h2,
+      d = h3,
+      e = h4,
+      f = h5,
+      g = h6,
+      h = h7;
     for (let i = 0; i < 64; i++) {
       const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
       const ch = (e & f) ^ (~e & g);
@@ -222,9 +268,10 @@ export function sha256PureJs(data: Uint8Array): string {
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
   if (typeof crypto !== "undefined" && crypto.subtle?.digest) {
     try {
-      const copy = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-        ? (bytes.buffer as ArrayBuffer)
-        : bytes.slice().buffer;
+      const copy =
+        bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+          ? (bytes.buffer as ArrayBuffer)
+          : bytes.slice().buffer;
       const hashBuf = await crypto.subtle.digest("SHA-256", copy);
       return Array.from(new Uint8Array(hashBuf))
         .map((b) => b.toString(16).padStart(2, "0"))
@@ -236,7 +283,7 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return sha256PureJs(bytes);
 }
 
-// IndexedDB fallback for HTTP LAN contexts where window.caches is undefined
+// IndexedDB storage (works across both HTTPS and plain HTTP LAN IPs, survives SW cache rotations)
 function openModelIdb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -256,33 +303,43 @@ function openModelIdb(): Promise<IDBDatabase | null> {
   });
 }
 
-async function idbGetBytes(key: string): Promise<Uint8Array | null> {
+async function idbGetBytes(keys: string[]): Promise<Uint8Array | null> {
   const db = await openModelIdb();
   if (!db) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, "readonly");
-      const req = tx.objectStore(IDB_STORE).get(key);
-      req.onsuccess = () => {
-        const res = req.result;
-        db.close();
-        if (res instanceof Uint8Array && res.byteLength >= 10_000_000) {
-          resolve(res);
-        } else if (res instanceof ArrayBuffer && res.byteLength >= 10_000_000) {
-          resolve(new Uint8Array(res));
-        } else {
+  try {
+    for (const key of keys) {
+      const found = await new Promise<Uint8Array | null>((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = () => {
+            const res = req.result;
+            if (res instanceof Uint8Array && res.byteLength >= 10_000_000) {
+              resolve(res);
+            } else if (res instanceof ArrayBuffer && res.byteLength >= 10_000_000) {
+              resolve(new Uint8Array(res));
+            } else {
+              resolve(null);
+            }
+          };
+          req.onerror = () => resolve(null);
+        } catch {
           resolve(null);
         }
-      };
-      req.onerror = () => {
+      });
+      if (found) {
         db.close();
-        resolve(null);
-      };
-    } catch {
-      db.close();
-      resolve(null);
+        return found;
+      }
     }
-  });
+  } finally {
+    try {
+      db.close();
+    } catch {
+      // ignore
+    }
+  }
+  return null;
 }
 
 async function idbPutBytes(key: string, bytes: Uint8Array): Promise<boolean> {
@@ -307,35 +364,44 @@ async function idbPutBytes(key: string, bytes: Uint8Array): Promise<boolean> {
   });
 }
 
-async function idbHasKey(key: string): Promise<boolean> {
+async function idbHasAnyKey(keys: string[]): Promise<boolean> {
   const db = await openModelIdb();
   if (!db) return false;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, "readonly");
-      const req = tx.objectStore(IDB_STORE).getKey(key);
-      req.onsuccess = () => {
+  try {
+    for (const key of keys) {
+      const exists = await new Promise<boolean>((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).getKey(key);
+          req.onsuccess = () => resolve(req.result !== undefined);
+          req.onerror = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+      });
+      if (exists) {
         db.close();
-        resolve(req.result !== undefined);
-      };
-      req.onerror = () => {
-        db.close();
-        resolve(false);
-      };
-    } catch {
-      db.close();
-      resolve(false);
+        return true;
+      }
     }
-  });
+  } finally {
+    try {
+      db.close();
+    } catch {
+      // ignore
+    }
+  }
+  return false;
 }
 
-async function idbDeleteKey(key: string): Promise<void> {
+async function idbDeleteKeys(keys: string[]): Promise<void> {
   const db = await openModelIdb();
   if (!db) return;
   await new Promise<void>((resolve) => {
     try {
       const tx = db.transaction(IDB_STORE, "readwrite");
-      tx.objectStore(IDB_STORE).delete(key);
+      const store = tx.objectStore(IDB_STORE);
+      for (const k of keys) store.delete(k);
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -351,11 +417,16 @@ async function idbDeleteKey(key: string): Promise<void> {
   });
 }
 
-async function warmupBackend(backend: InferenceBackend, manifest: LoadedModel["manifest"]) {
+async function warmupBackend(
+  backend: InferenceBackend,
+  manifest: LoadedModel["manifest"]
+) {
   const feeds: Parameters<InferenceBackend["run"]>[0] = {
     x: {
       type: "float32",
-      data: new Float32Array(manifest.window * manifest.fbank.mels).fill(manifest.fbank.padValue),
+      data: new Float32Array(manifest.window * manifest.fbank.mels).fill(
+        manifest.fbank.padValue
+      ),
       dims: [1, manifest.window, manifest.fbank.mels],
     },
   };
@@ -375,7 +446,7 @@ interface GestureMicHandle {
   ctx: AudioContext;
 }
 
-class TilawaWebEngine {
+export class TilawaWebEngine {
   private _state: TilawaUiState = {
     isModelDownloaded: false,
     cachedTier: null,
@@ -383,6 +454,7 @@ class TilawaWebEngine {
     downloadingTier: null,
     downloadProgress: 0,
     downloadError: null,
+    isWarmReady: false,
     isInitializing: false,
     isListening: false,
     isFreeMode: false,
@@ -397,17 +469,32 @@ class TilawaWebEngine {
 
   private listeners = new Set<() => void>();
   private downloadAbort: AbortController | null = null;
-  private memoryModel: { bytes: Uint8Array; tierId: TilawaModelTierId } | null = null;
+  private memoryModel: { bytes: Uint8Array; tierId: TilawaModelTierId } | null =
+    null;
+  private serverDiskModels: Record<TilawaModelTierId, boolean> | null = null;
+  private serverProbePromise: Promise<Record<TilawaModelTierId, boolean>> | null =
+    null;
 
   private engine: ReturnType<typeof CreateEngineFn> | null = null;
   private loadedEngineTier: TilawaModelTierId | null = null;
   private referenceIndex: ReferenceIndex | null = null;
+  private referenceLoadPromise: Promise<ReferenceIndex> | null = null;
   private backend: InferenceBackend | null = null;
   private runtime: TilawaRuntimeModules | null = null;
   private initPromise: Promise<void> | null = null;
+  private backgroundWarmupStarted = false;
 
   private session: TilawaSession | null = null;
   private unsubSession: (() => void) | null = null;
+  private activeContext: TilawaListeningContext | null = null;
+  private pendingRetargetContext: TilawaListeningContext | null = null;
+  private hasLockedInSession = false;
+  private consecutiveAmbiguousRef: {
+    surah: number;
+    ayah: number;
+    word: number;
+    count: number;
+  } | null = null;
 
   private micStream: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
@@ -426,61 +513,222 @@ class TilawaWebEngine {
     this.listeners.forEach((l) => l());
   }
 
+  /**
+   * Probes whether the host server / machine disk already serves the verified `.onnx` file(s)
+   * so switching browsers on the same machine or refreshing after HMR never triggers redownloads.
+   */
+  private async probeServerDiskModels(
+    force = false
+  ): Promise<Record<TilawaModelTierId, boolean>> {
+    if (typeof window === "undefined" || typeof fetch === "undefined") {
+      return { lite: false, full: false };
+    }
+    if (this.serverDiskModels && !force) return this.serverDiskModels;
+    if (this.serverProbePromise && !force) return this.serverProbePromise;
+
+    this.serverProbePromise = (async () => {
+      const result: Record<TilawaModelTierId, boolean> = {
+        lite: false,
+        full: false,
+      };
+      try {
+        const diskResp = await fetch(
+          `${import.meta.env.BASE_URL}__tilawa_disk_models`,
+          { cache: "no-store" }
+        );
+        if (
+          diskResp.ok &&
+          (diskResp.headers.get("content-type") ?? "").includes("application/json")
+        ) {
+          const json = (await diskResp.json()) as Partial<
+            Record<TilawaModelTierId, boolean>
+          >;
+          result.lite = Boolean(json.lite);
+          result.full = Boolean(json.full);
+          this.serverDiskModels = result;
+          return result;
+        }
+      } catch {
+        // Fall back to static HEAD check (production static hosting / Capacitor / PWA)
+      }
+
+      await Promise.all(
+        (["full", "lite"] as const).map(async (tierId) => {
+          try {
+            const spec = MODEL_SPECS[tierId];
+            const headResp = await fetch(spec.localUrl, { method: "HEAD" });
+            if (!headResp.ok) return;
+            const ctype = (headResp.headers.get("content-type") ?? "").toLowerCase();
+            if (ctype.includes("text/html")) return;
+            const len = Number(headResp.headers.get("content-length") || "0");
+            if (len === spec.bytes || len >= 10_000_000) {
+              result[tierId] = true;
+            }
+          } catch {
+            // ignore
+          }
+        })
+      );
+      this.serverDiskModels = result;
+      return result;
+    })().finally(() => {
+      this.serverProbePromise = null;
+    });
+
+    return this.serverProbePromise;
+  }
+
   private async hasStoredTier(tierId: TilawaModelTierId): Promise<boolean> {
     if (this.memoryModel?.tierId === tierId) return true;
-    const key = MODEL_SPECS[tierId].cacheKey;
+    const spec = MODEL_SPECS[tierId];
+    const sameOriginKey = getSameOriginCacheUrl(tierId);
+
     if (typeof caches !== "undefined") {
       try {
         const cache = await caches.open(CACHE_NAME);
-        if (await cache.match(key)) return true;
+        if (await cache.match(sameOriginKey)) return true;
+        const legacyCache = await caches.open(LEGACY_CACHE_NAME);
+        if (await legacyCache.match(spec.legacyCacheKey)) return true;
       } catch {
         // ignore
       }
     }
-    return idbHasKey(key);
+    if (await idbHasAnyKey([spec.idbKey, spec.legacyCacheKey])) {
+      return true;
+    }
+
+    const disk = await this.probeServerDiskModels();
+    return Boolean(disk[tierId]);
   }
 
   async refreshModelStatus(): Promise<boolean> {
     try {
-      const hasFull = await this.hasStoredTier("full");
-      const hasLite = hasFull ? false : await this.hasStoredTier("lite");
+      const [hasFull, hasLite] = await Promise.all([
+        this.hasStoredTier("full"),
+        this.hasStoredTier("lite"),
+      ]);
       const cachedTier: TilawaModelTierId | null = hasFull
         ? "full"
         : hasLite
           ? "lite"
           : null;
       const ready = cachedTier !== null;
-      this.updateState((s) => ({ ...s, isModelDownloaded: ready, cachedTier }));
+      this.updateState((s) => ({
+        ...s,
+        isModelDownloaded: ready,
+        cachedTier,
+        isWarmReady: Boolean(this.engine && this.referenceIndex),
+      }));
       return ready;
     } catch {
       return false;
     }
   }
 
-  private async persistModelBytes(
+  /**
+   * Silently preloads ONNX Runtime Web, the 77,429-word Quran ReferenceIndex, and the
+   * local/cached ONNX voice model during browser idle time so the user's VERY FIRST
+   * recitation session starts instantaneously without a multi-second cold boot.
+   */
+  preloadInBackground(): void {
+    if (typeof window === "undefined") return;
+    if (this.backgroundWarmupStarted || (this.engine && this.referenceIndex)) {
+      return;
+    }
+    this.backgroundWarmupStarted = true;
+
+    const runWarmup = async () => {
+      try {
+        const rt = await loadTilawaRuntime();
+        this.runtime = rt;
+        // Start decompressing & indexing ref-v3.bin right away
+        const refP = this.ensureReferenceLoaded(rt);
+        const ready = await this.refreshModelStatus();
+        await refP;
+        if (ready) {
+          await this.ensureEngineInitialized();
+        }
+      } catch {
+        this.backgroundWarmupStarted = false;
+      }
+    };
+
+    const ric = (
+      window as Window & {
+        requestIdleCallback?: (
+          cb: () => void,
+          opts?: { timeout: number }
+        ) => number;
+      }
+    ).requestIdleCallback;
+    if (typeof ric === "function") {
+      ric(() => void runWarmup(), { timeout: 900 });
+    } else {
+      window.setTimeout(() => void runWarmup(), 220);
+    }
+  }
+
+  private async mirrorModelToServerDisk(
     tierId: TilawaModelTierId,
     bytes: Uint8Array
   ): Promise<void> {
-    this.memoryModel = { bytes, tierId };
-    const key = MODEL_SPECS[tierId].cacheKey;
-    if (typeof caches !== "undefined") {
-      try {
-        const cache = await caches.open(CACHE_NAME);
-        await cache.put(
-          key,
-          new Response(bytes as unknown as BodyInit, {
-            headers: {
-              "content-type": "application/octet-stream",
-              "content-length": String(bytes.byteLength),
-            },
-          })
-        );
-        return;
-      } catch {
-        // fall through to IndexedDB
+    if (typeof window === "undefined" || typeof fetch === "undefined") return;
+    try {
+      const resp = await fetch(
+        `${import.meta.env.BASE_URL}__tilawa_disk_models/${tierId}`,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/octet-stream" },
+          body: bytes as unknown as BodyInit,
+        }
+      );
+      if (resp.ok && this.serverDiskModels) {
+        this.serverDiskModels[tierId] = true;
       }
+    } catch {
+      // Static production server won't accept PUT; safe no-op
     }
-    await idbPutBytes(key, bytes);
+  }
+
+  private async persistModelBytes(
+    tierId: TilawaModelTierId,
+    bytes: Uint8Array,
+    mirrorToDisk = false
+  ): Promise<void> {
+    this.memoryModel = { bytes, tierId };
+    const spec = MODEL_SPECS[tierId];
+    const sameOriginKey = getSameOriginCacheUrl(tierId);
+
+    // Store in BOTH same-origin Cache API and IndexedDB so refreshes, SW updates, or HTTP LAN contexts never lose it
+    const tasks: Promise<unknown>[] = [idbPutBytes(spec.idbKey, bytes)];
+
+    if (typeof caches !== "undefined") {
+      tasks.push(
+        (async () => {
+          try {
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(
+              sameOriginKey,
+              new Response(bytes as unknown as BodyInit, {
+                headers: {
+                  "content-type": "application/octet-stream",
+                  "content-length": String(bytes.byteLength),
+                  "cache-control": "public, max-age=31536000, immutable",
+                },
+              })
+            );
+          } catch {
+            // ignore
+          }
+        })()
+      );
+    }
+
+    if (mirrorToDisk) {
+      tasks.push(this.mirrorModelToServerDisk(tierId, bytes));
+    }
+
+    await Promise.allSettled(tasks);
   }
 
   private async readCachedModelBytes(): Promise<{
@@ -490,30 +738,58 @@ class TilawaWebEngine {
     if (this.memoryModel) return this.memoryModel;
 
     for (const tierId of ["full", "lite"] as const) {
-      const key = MODEL_SPECS[tierId].cacheKey;
+      const spec = MODEL_SPECS[tierId];
+      const sameOriginKey = getSameOriginCacheUrl(tierId);
+
       if (typeof caches !== "undefined") {
-        try {
-          const cache = await caches.open(CACHE_NAME);
-          const match = await cache.match(key);
-          if (match) {
-            const buf = await match.arrayBuffer();
-            if (buf.byteLength >= 10_000_000) {
-              const bytes = new Uint8Array(buf);
-              this.memoryModel = { bytes, tierId };
-              return this.memoryModel;
+        for (const [cName, cKey] of [
+          [CACHE_NAME, sameOriginKey],
+          [LEGACY_CACHE_NAME, spec.legacyCacheKey],
+        ] as const) {
+          try {
+            const cache = await caches.open(cName);
+            const match = await cache.match(cKey);
+            if (match) {
+              const buf = await match.arrayBuffer();
+              if (buf.byteLength >= 10_000_000) {
+                const bytes = new Uint8Array(buf);
+                this.memoryModel = { bytes, tierId };
+                return this.memoryModel;
+              }
             }
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
         }
       }
 
-      const idbBytes = await idbGetBytes(key);
+      const idbBytes = await idbGetBytes([spec.idbKey, spec.legacyCacheKey]);
       if (idbBytes) {
         this.memoryModel = { bytes: idbBytes, tierId };
         return this.memoryModel;
       }
     }
+
+    // Fast path: fetch directly from local host/machine disk if bundled or previously mirrored!
+    const disk = await this.probeServerDiskModels();
+    for (const tierId of ["full", "lite"] as const) {
+      if (!disk[tierId]) continue;
+      try {
+        const spec = MODEL_SPECS[tierId];
+        const resp = await fetch(spec.localUrl, { cache: "force-cache" });
+        if (!resp.ok) continue;
+        const ctype = (resp.headers.get("content-type") ?? "").toLowerCase();
+        if (ctype.includes("text/html")) continue;
+        const bytes = new Uint8Array(await resp.arrayBuffer());
+        if (bytes.byteLength === spec.bytes || bytes.byteLength >= 10_000_000) {
+          await this.persistModelBytes(tierId, bytes, false);
+          return { bytes, tierId };
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     return null;
   }
 
@@ -528,20 +804,14 @@ class TilawaWebEngine {
     if (this._state.isDownloadingModel) return false;
     const spec = MODEL_SPECS[tierId];
 
-    // Check if this exact tier is already in Cache API or IndexedDB
-    let alreadyStored = this.memoryModel?.tierId === tierId;
-    if (!alreadyStored && typeof caches !== "undefined") {
-      const cache = await caches.open(CACHE_NAME).catch(() => null);
-      alreadyStored = Boolean(await cache?.match(spec.cacheKey));
-    }
-    if (!alreadyStored) {
-      alreadyStored = await idbHasKey(spec.cacheKey);
-    }
+    // Check if this exact tier is already in memory, Cache API, IndexedDB, or local machine disk
+    const alreadyStored = await this.hasStoredTier(tierId);
     if (alreadyStored) {
       this.updateState((s) => ({
         ...s,
         isModelDownloaded: true,
-        cachedTier: tierId,
+        cachedTier:
+          tierId === "full" || s.cachedTier !== "full" ? tierId : "full",
         downloadProgress: 1,
         downloadError: null,
       }));
@@ -563,30 +833,44 @@ class TilawaWebEngine {
 
     try {
       let fullBytes: Uint8Array | null = null;
+      let loadedFromLocalOrigin = false;
       let lastErr: unknown = null;
 
       for (const url of spec.urls) {
+        const isLocalUrl = url === spec.localUrl;
         for (let attempt = 1; attempt <= 2 && !fullBytes; attempt++) {
           try {
             const resp = await fetch(url, { signal: abort.signal });
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             const ctype = (resp.headers.get("content-type") ?? "").toLowerCase();
             if (ctype.includes("text/html")) throw new Error("Not a model file");
-            const totalBytes = Number(resp.headers.get("content-length")) || spec.bytes;
+            const totalBytes =
+              Number(resp.headers.get("content-length")) || spec.bytes;
             const reader = resp.body?.getReader();
 
             let bytes: Uint8Array;
-            if (reader) {
+            if (reader && !isLocalUrl) {
               const chunks: Uint8Array[] = [];
               let received = 0;
+              let lastReportedPct = -1;
               while (true) {
                 const { done, value } = await reader.read();
                 if (done) break;
                 if (value) {
                   chunks.push(value);
                   received += value.byteLength;
-                  const fraction = Math.max(0, Math.min(1, received / totalBytes));
-                  this.updateState((s) => ({ ...s, downloadProgress: fraction }));
+                  const fraction = Math.max(
+                    0,
+                    Math.min(1, received / totalBytes)
+                  );
+                  const pct = Math.round(fraction * 100);
+                  if (pct !== lastReportedPct) {
+                    lastReportedPct = pct;
+                    this.updateState((s) => ({
+                      ...s,
+                      downloadProgress: fraction,
+                    }));
+                  }
                 }
               }
               bytes = new Uint8Array(received);
@@ -604,22 +888,27 @@ class TilawaWebEngine {
               throw new Error("Incomplete model file");
             }
 
-            const hex = await sha256Hex(bytes);
-            if (hex.toLowerCase() !== spec.sha256.toLowerCase()) {
-              lastErr = new Error("SHA-256 checksum mismatch");
-              break;
+            // Skip expensive pure-JS 25 MB SHA-256 loop when served from local disk with exact expected size
+            if (!(isLocalUrl && bytes.byteLength === spec.bytes)) {
+              const hex = await sha256Hex(bytes);
+              if (hex.toLowerCase() !== spec.sha256.toLowerCase()) {
+                lastErr = new Error("SHA-256 checksum mismatch");
+                break;
+              }
             }
             fullBytes = bytes;
+            loadedFromLocalOrigin = isLocalUrl;
           } catch (e) {
             if (e instanceof DOMException && e.name === "AbortError") throw e;
             lastErr = e;
             if (
               e instanceof Error &&
-              (e.message === "Not a model file" || e.message.startsWith("HTTP 404"))
+              (e.message === "Not a model file" ||
+                e.message.startsWith("HTTP 404"))
             ) {
               break;
             }
-            await new Promise((r) => setTimeout(r, 700 * attempt));
+            await new Promise((r) => setTimeout(r, 500 * attempt));
           }
         }
         if (fullBytes) break;
@@ -635,7 +924,7 @@ class TilawaWebEngine {
         this.initPromise = null;
       }
 
-      await this.persistModelBytes(tierId, fullBytes);
+      await this.persistModelBytes(tierId, fullBytes, !loadedFromLocalOrigin);
 
       this.downloadAbort = null;
       this.updateState((s) => ({
@@ -647,6 +936,8 @@ class TilawaWebEngine {
         downloadProgress: 1,
         downloadError: null,
       }));
+      // Kick off background engine warmup right away so first click is instant
+      void this.ensureEngineInitialized().catch(() => {});
       onComplete?.(true);
       return true;
     } catch (err: unknown) {
@@ -704,22 +995,23 @@ class TilawaWebEngine {
     try {
       if (typeof caches !== "undefined") {
         const cache = await caches.open(CACHE_NAME);
-        await cache.delete(MODEL_SPECS.full.cacheKey);
-        await cache.delete(MODEL_SPECS.lite.cacheKey);
+        await cache.delete(getSameOriginCacheUrl("full"));
+        await cache.delete(getSameOriginCacheUrl("lite"));
+        const legacy = await caches.open(LEGACY_CACHE_NAME);
+        await legacy.delete(MODEL_SPECS.full.legacyCacheKey);
+        await legacy.delete(MODEL_SPECS.lite.legacyCacheKey);
       }
     } catch {
       // ignore
     }
-    await idbDeleteKey(MODEL_SPECS.full.cacheKey);
-    await idbDeleteKey(MODEL_SPECS.lite.cacheKey);
+    await idbDeleteKeys([
+      MODEL_SPECS.full.idbKey,
+      MODEL_SPECS.lite.idbKey,
+      MODEL_SPECS.full.legacyCacheKey,
+      MODEL_SPECS.lite.legacyCacheKey,
+    ]);
 
-    this.updateState((s) => ({
-      ...s,
-      isModelDownloaded: false,
-      cachedTier: null,
-      downloadProgress: 0,
-      downloadError: null,
-    }));
+    await this.refreshModelStatus();
   }
 
   dismissLatestAlert(): void {
@@ -759,18 +1051,46 @@ class TilawaWebEngine {
     }
   }
 
+  private async ensureReferenceLoaded(
+    rt: TilawaRuntimeModules
+  ): Promise<ReferenceIndex> {
+    if (this.referenceIndex) return this.referenceIndex;
+    if (this.referenceLoadPromise) return this.referenceLoadPromise;
+
+    this.referenceLoadPromise = (async () => {
+      const baseUrl = import.meta.env.BASE_URL;
+      const resp = await fetch(`${baseUrl}assets/tilawa/ref-v3.bin`, {
+        cache: "force-cache",
+      });
+      if (!resp.ok || !resp.body) throw new Error("Failed to fetch ref-v3.bin");
+      const ds = new DecompressionStream("gzip");
+      const text = await new Response(resp.body.pipeThrough(ds)).text();
+      const refAsset = JSON.parse(text);
+      const index = rt.loadReferenceIndex(refAsset);
+      this.referenceIndex = index;
+      return index;
+    })().catch((err) => {
+      this.referenceLoadPromise = null;
+      throw err;
+    });
+
+    return this.referenceLoadPromise;
+  }
+
   private async ensureEngineInitialized(): Promise<void> {
     if (this.engine && this.referenceIndex) return;
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
-      const cached = await this.readCachedModelBytes();
+      const rtPromise = loadTilawaRuntime();
+      const cachedPromise = this.readCachedModelBytes();
+
+      const [rt, cached] = await Promise.all([rtPromise, cachedPromise]);
+      this.runtime = rt;
+
       if (!cached) {
         throw new Error("Model not downloaded");
       }
-
-      const rt = await loadTilawaRuntime();
-      this.runtime = rt;
 
       const tier =
         rt.MODEL_REGISTRY.tiers.find((t) => t.tier === cached.tierId) ??
@@ -779,34 +1099,32 @@ class TilawaWebEngine {
         throw new Error("Unknown Tilawa model tier");
       }
       const modelBytes = cached.bytes;
-
       const baseUrl = import.meta.env.BASE_URL;
-      const refPromise = (async () => {
-        if (this.referenceIndex) return this.referenceIndex;
-        const resp = await fetch(`${baseUrl}assets/tilawa/ref-v3.bin`);
-        if (!resp.ok || !resp.body) throw new Error("Failed to fetch ref-v3.bin");
-        const ds = new DecompressionStream("gzip");
-        const text = await new Response(resp.body.pipeThrough(ds)).text();
-        const refAsset = JSON.parse(text);
-        const index = rt.loadReferenceIndex(refAsset);
-        this.referenceIndex = index;
-        return index;
-      })();
+      const refPromise = this.ensureReferenceLoaded(rt);
 
       rt.ort.env.wasm.wasmPaths = `${window.location.origin}${baseUrl}ort/`;
-      rt.ort.env.wasm.numThreads = 1;
+      const canUseThreads =
+        typeof crossOriginIsolated !== "undefined" && crossOriginIsolated;
+      rt.ort.env.wasm.numThreads = canUseThreads
+        ? Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) >> 1))
+        : 1;
 
-      const backend = await rt.ortBackend(
-        rt.ort as unknown as OrtModule,
-        modelBytes,
-        "onnxruntime-web/wasm",
-        { executionProviders: ["wasm"] }
-      );
-      await warmupBackend(backend, tier.manifest);
+      const [backend, reference] = await Promise.all([
+        (async () => {
+          const b = await rt.ortBackend(
+            rt.ort as unknown as OrtModule,
+            modelBytes,
+            "onnxruntime-web/wasm",
+            { executionProviders: ["wasm"] }
+          );
+          await warmupBackend(b, tier.manifest);
+          return b;
+        })(),
+        refPromise,
+      ]);
+
       this.backend = backend;
       this.loadedEngineTier = cached.tierId;
-
-      const reference = await refPromise;
 
       const model: LoadedModel = {
         manifest: tier.manifest,
@@ -825,6 +1143,13 @@ class TilawaWebEngine {
           backend: "onnxruntime-web/wasm",
         },
       });
+
+      this.updateState((s) => ({
+        ...s,
+        isModelDownloaded: true,
+        cachedTier: cached.tierId,
+        isWarmReady: true,
+      }));
     })().catch((err) => {
       this.initPromise = null;
       throw err;
@@ -833,8 +1158,153 @@ class TilawaWebEngine {
     return this.initPromise;
   }
 
-  async startListening(surahId: number, fromAyah: number, toAyah: number): Promise<void> {
+  private buildSessionForContext(
+    rt: TilawaRuntimeModules,
+    ctx: TilawaListeningContext
+  ): { sess: TilawaSession; guard: RecitationGuardType } {
+    if (!this.engine || !this.referenceIndex) {
+      throw new Error("Engine not ready");
+    }
+
+    const surahId = Math.max(1, Math.min(114, ctx.surahId || 1));
+    const surahWords = this.referenceIndex.words.filter(
+      (w) => w.surah === surahId && w.end > w.start
+    );
+    const maxSurahAyah =
+      surahWords.length > 0 ? surahWords[surahWords.length - 1]!.ayah : 1;
+    const anchorAyah = Math.max(
+      1,
+      Math.min(maxSurahAyah, ctx.anchorAyah || ctx.fromAyah || 1)
+    );
+    const fromAyah = Math.max(
+      1,
+      Math.min(maxSurahAyah, ctx.fromAyah ?? Math.max(1, anchorAyah - 1))
+    );
+    const toAyah = Math.max(
+      fromAyah,
+      Math.min(maxSurahAyah, ctx.toAyah ?? maxSurahAyah)
+    );
+
+    const prior = { surah: surahId, ayah: anchorAyah, weight: 1 };
+    const ranges: TilawaPriorAyahRange[] =
+      ctx.priorRanges && ctx.priorRanges.length > 0
+        ? ctx.priorRanges
+        : [
+            {
+              from: { surah: surahId, ayah: fromAyah },
+              to: { surah: surahId, ayah: toAyah },
+            },
+          ];
+
+    const allowFreeJump = Boolean(ctx.allowFreeJump);
+    const allowedSet =
+      allowFreeJump || ctx.allowedSurahs === null
+        ? null
+        : new Set<number>(
+            ctx.allowedSurahs && ctx.allowedSurahs.length > 0
+              ? ctx.allowedSurahs
+              : surahId < 114
+                ? [surahId, surahId + 1]
+                : [surahId]
+          );
+
+    const useFreeTracker =
+      allowFreeJump || (allowedSet !== null && allowedSet.size > 1);
+
+    const policy = {
+      confirm: { after: "next-word" as const },
+      minConfidence: 0.3,
+      countSelfCorrections: false,
+      acquireMs: LIVE_ACQUIRE_MS,
+      prior,
+      priorRange: { ranges, weight: 0.9 },
+    };
+
+    const sess = useFreeTracker
+      ? this.engine.startFreeRecitation(policy)
+      : this.engine.startMemorization({ surah: surahId, fromAyah, toAyah }, policy);
+
+    const guard = new rt.RecitationGuard(this.referenceIndex.words, {
+      surah: allowedSet,
+    });
+
+    return { sess, guard };
+  }
+
+  private swapActiveSession(ctx: TilawaListeningContext): void {
+    if (!this.runtime || !this.engine || !this.referenceIndex) return;
+    if (this.unsubSession) {
+      this.unsubSession();
+      this.unsubSession = null;
+    }
+    if (this.session) {
+      const prev = this.session;
+      this.session = null;
+      try {
+        prev.dispose();
+      } catch {
+        // ignore
+      }
+    }
+
+    this.activeContext = ctx;
+    this.hasLockedInSession = false;
+    this.consecutiveAmbiguousRef = null;
+
+    const { sess, guard } = this.buildSessionForContext(this.runtime, ctx);
+    this.session = sess;
+    this.unsubSession = sess.subscribe((ev) =>
+      this.handleGuardedEvent(sess, guard, ev)
+    );
+
+    this.updateState((s) => ({
+      ...s,
+      isFreeMode: Boolean(ctx.allowFreeJump),
+      trackingState: "acquiring",
+      activeWord: null,
+      engineError: null,
+    }));
+  }
+
+  /**
+   * Seamlessly retargets an ALREADY ACTIVE microphone session to a new Surah, Ayah,
+   * page range, or Tadabbur/Mushaf view WITHOUT closing the microphone or re-calling getUserMedia!
+   */
+  retargetListening(ctx: TilawaListeningContext): boolean {
+    if (this._state.isInitializing && !this._state.isListening) {
+      this.pendingRetargetContext = ctx;
+      this.activeContext = ctx;
+      return true;
+    }
+    if (!this._state.isListening || !this.micStream || !this.audioCtx) {
+      return false;
+    }
+    const prev = this.activeContext;
+    if (
+      prev &&
+      prev.surahId === ctx.surahId &&
+      Math.abs(prev.anchorAyah - ctx.anchorAyah) <= 1 &&
+      Boolean(prev.allowFreeJump) === Boolean(ctx.allowFreeJump) &&
+      (prev.allowedSurahs?.join(",") ?? "") ===
+        (ctx.allowedSurahs?.join(",") ?? "")
+    ) {
+      this.activeContext = ctx;
+      return true;
+    }
+    this.swapActiveSession(ctx);
+    return true;
+  }
+
+  async startListeningWithContext(ctx: TilawaListeningContext): Promise<void> {
+    // If mic is already open & listening, retarget seamlessly without dropping audio!
+    if (this._state.isListening && this.micStream && this.audioCtx) {
+      this.swapActiveSession(ctx);
+      return;
+    }
+
     await this.stopListening();
+    this.pendingRetargetContext = null;
+    this.activeContext = ctx;
 
     // Acquire microphone inside user tap gesture FIRST (critical for iOS Safari & mobile Chrome!)
     let gestureMic: GestureMicHandle;
@@ -854,73 +1324,7 @@ class TilawaWebEngine {
       ...s,
       isInitializing: true,
       isListening: false,
-      isFreeMode: false,
-      trackingState: "acquiring",
-      activeWord: null,
-      engineError: null,
-      latestAlert: null,
-    }));
-
-    try {
-      const ready = await this.refreshModelStatus();
-      if (!ready) {
-        const ok = await this.downloadModel("lite");
-        if (!ok) throw new Error("Could not load voice model");
-      }
-      await this.ensureEngineInitialized();
-      const rt = this.runtime ?? (await loadTilawaRuntime());
-      this.runtime = rt;
-      if (!this.engine || !this.referenceIndex) throw new Error("Engine not ready");
-
-      const sess = this.engine.startMemorization(
-        { surah: surahId, fromAyah, toAyah },
-        {
-          confirm: { after: "next-word" },
-          minConfidence: 0.3,
-          countSelfCorrections: false,
-        }
-      );
-      this.session = sess;
-      const guard = new rt.RecitationGuard(this.referenceIndex.words, { surah: surahId });
-      this.unsubSession = sess.subscribe((ev) => this.handleGuardedEvent(guard, ev));
-
-      await this.attachMicToSession(sess, gestureMic);
-    } catch (err: unknown) {
-      gestureMic.stream.getTracks().forEach((t) => t.stop());
-      await gestureMic.ctx.close().catch(() => {});
-      await this.stopListening();
-      this.updateState((s) => ({
-        ...s,
-        isInitializing: false,
-        isListening: false,
-        isFreeMode: false,
-        trackingState: "idle",
-        engineError: err instanceof Error ? err.message : String(err),
-      }));
-    }
-  }
-
-  async startFreeListening(): Promise<void> {
-    await this.stopListening();
-
-    let gestureMic: GestureMicHandle;
-    try {
-      gestureMic = await this.acquireGestureMic();
-    } catch (err) {
-      this.updateState((s) => ({
-        ...s,
-        isInitializing: false,
-        isListening: false,
-        engineError: err instanceof Error ? err.message : String(err),
-      }));
-      throw err;
-    }
-
-    this.updateState((s) => ({
-      ...s,
-      isInitializing: true,
-      isListening: false,
-      isFreeMode: true,
+      isFreeMode: Boolean(ctx.allowFreeJump),
       trackingState: "acquiring",
       activeWord: null,
       mistakes: [],
@@ -937,18 +1341,23 @@ class TilawaWebEngine {
       await this.ensureEngineInitialized();
       const rt = this.runtime ?? (await loadTilawaRuntime());
       this.runtime = rt;
-      if (!this.engine || !this.referenceIndex) throw new Error("Engine not ready");
+      if (!this.engine || !this.referenceIndex) {
+        throw new Error("Engine not ready");
+      }
 
-      const sess = this.engine.startFreeRecitation({
-        confirm: { after: "next-word" },
-        minConfidence: 0.3,
-        countSelfCorrections: false,
-      });
+      const finalCtx = this.pendingRetargetContext ?? ctx;
+      this.pendingRetargetContext = null;
+      this.activeContext = finalCtx;
+      this.hasLockedInSession = false;
+      this.consecutiveAmbiguousRef = null;
+
+      const { sess, guard } = this.buildSessionForContext(rt, finalCtx);
       this.session = sess;
-      const guard = new rt.RecitationGuard(this.referenceIndex.words, { surah: null });
-      this.unsubSession = sess.subscribe((ev) => this.handleGuardedEvent(guard, ev));
+      this.unsubSession = sess.subscribe((ev) =>
+        this.handleGuardedEvent(sess, guard, ev)
+      );
 
-      await this.attachMicToSession(sess, gestureMic);
+      await this.attachMicToSession(gestureMic);
     } catch (err: unknown) {
       gestureMic.stream.getTracks().forEach((t) => t.stop());
       await gestureMic.ctx.close().catch(() => {});
@@ -964,8 +1373,38 @@ class TilawaWebEngine {
     }
   }
 
+  async startListening(
+    surahId: number,
+    fromAyah: number,
+    toAyah: number,
+    extra?: Partial<TilawaListeningContext>
+  ): Promise<void> {
+    return this.startListeningWithContext({
+      surahId,
+      anchorAyah: extra?.anchorAyah ?? fromAyah,
+      fromAyah,
+      toAyah,
+      allowedSurahs: extra?.allowedSurahs,
+      priorRanges: extra?.priorRanges,
+      allowFreeJump: extra?.allowFreeJump ?? false,
+    });
+  }
+
+  async startFreeListening(anchor?: {
+    surahId: number;
+    anchorAyah: number;
+    priorRanges?: TilawaPriorAyahRange[];
+  }): Promise<void> {
+    return this.startListeningWithContext({
+      surahId: anchor?.surahId ?? 1,
+      anchorAyah: anchor?.anchorAyah ?? 1,
+      priorRanges: anchor?.priorRanges,
+      allowedSurahs: null,
+      allowFreeJump: true,
+    });
+  }
+
   private async attachMicToSession(
-    sess: TilawaSession,
     gestureMic: GestureMicHandle
   ): Promise<void> {
     const { stream, ctx } = gestureMic;
@@ -983,7 +1422,7 @@ class TilawaWebEngine {
     this.pushQueue = Promise.resolve();
 
     const handleRawFrame = (raw: Float32Array) => {
-      if (this.session !== sess) return;
+      if (!this.session) return;
       const resampled = resampler.push(raw);
       if (!resampled.length) return;
 
@@ -1004,13 +1443,14 @@ class TilawaWebEngine {
         const level = Math.max(0, Math.min(1, rms * 5.0));
         this.updateState((s) => ({ ...s, micLevel: level }));
 
+        const targetSess = this.session;
         this.pushQueue = this.pushQueue
           .then(() => {
-            if (this.session !== sess) return;
-            return sess.pushAudio(chunk, TARGET_SAMPLE_RATE);
+            if (!targetSess || this.session !== targetSess) return;
+            return targetSess.pushAudio(chunk, TARGET_SAMPLE_RATE);
           })
-          .catch((err) => {
-            console.error("Tilawa pushAudio error:", err);
+          .catch(() => {
+            // Session ended or retargeted mid-chunk; safe to ignore
           });
       }
     };
@@ -1027,12 +1467,12 @@ class TilawaWebEngine {
       URL.revokeObjectURL(blobUrl);
 
       const tap = new AudioWorkletNode(ctx, "tilawa-tap");
-      tap.port.onmessage = (ev: MessageEvent<Float32Array>) => handleRawFrame(ev.data);
+      tap.port.onmessage = (ev: MessageEvent<Float32Array>) =>
+        handleRawFrame(ev.data);
       source.connect(tap);
       tap.connect(mute).connect(ctx.destination);
       this.tapNode = tap;
     } else {
-      // Fallback for older WebViews lacking AudioWorklet
       const proc = ctx.createScriptProcessor(2048, 1, 1);
       proc.onaudioprocess = (ev) => {
         const ch = ev.inputBuffer.getChannelData(0);
@@ -1047,11 +1487,17 @@ class TilawaWebEngine {
       ...s,
       isInitializing: false,
       isListening: true,
+      isFreeMode: Boolean(this.activeContext?.allowFreeJump),
       engineError: null,
     }));
   }
 
   async stopListening(): Promise<void> {
+    this.pendingRetargetContext = null;
+    this.activeContext = null;
+    this.hasLockedInSession = false;
+    this.consecutiveAmbiguousRef = null;
+
     if (this.tapNode) {
       if ("port" in this.tapNode && (this.tapNode as AudioWorkletNode).port) {
         (this.tapNode as AudioWorkletNode).port.onmessage = null;
@@ -1104,7 +1550,115 @@ class TilawaWebEngine {
     }));
   }
 
-  private handleGuardedEvent(guard: RecitationGuardType, rawEv: EngineEvent): void {
+  private pickProvisionalCandidate(
+    candidates: PositionCandidate[]
+  ): TilawaWordPosition | null {
+    if (!candidates || candidates.length === 0) return null;
+    const ctx = this.activeContext;
+    const nowMs = Date.now();
+
+    // 1. Before first lock, if a candidate matches the visible screen anchor (same Surah & near anchorAyah or inside visible page ranges), highlight immediately!
+    if (ctx) {
+      const onAnchor = candidates.find((c) => {
+        if (!c?.word) return false;
+        if (
+          c.word.surah === ctx.surahId &&
+          Math.abs(c.word.ayah - ctx.anchorAyah) <= 3
+        ) {
+          return true;
+        }
+        if (ctx.priorRanges) {
+          return ctx.priorRanges.some((r) => {
+            const afterStart =
+              c.word.surah > r.from.surah ||
+              (c.word.surah === r.from.surah && c.word.ayah >= r.from.ayah);
+            const beforeEnd =
+              c.word.surah < r.to.surah ||
+              (c.word.surah === r.to.surah && c.word.ayah <= r.to.ayah);
+            return afterStart && beforeEnd;
+          });
+        }
+        return false;
+      });
+
+      if (onAnchor?.word) {
+        const w = onAnchor.word;
+        return {
+          surah: w.surah,
+          ayah: w.ayah,
+          word: w.word,
+          confidence: Math.max(0.35, onAnchor.confidence ?? 0.35),
+          timestampMs: nowMs,
+          wordKey: `${w.surah}:${w.ayah}:${w.word}`,
+          provisional: true,
+        };
+      }
+    }
+
+    // 2. In Free-Jump mode (e.g. reciting a different Surah aloud), confirm if the top candidate holds steady for 2 checks
+    if (ctx?.allowFreeJump && candidates[0]?.word) {
+      const top = candidates[0];
+      const w = top.word;
+      const prev = this.consecutiveAmbiguousRef;
+      if (prev && prev.surah === w.surah && Math.abs(prev.ayah - w.ayah) <= 1) {
+        const nextCount = prev.count + 1;
+        this.consecutiveAmbiguousRef = {
+          surah: w.surah,
+          ayah: w.ayah,
+          word: w.word,
+          count: nextCount,
+        };
+        if (nextCount >= 2 && (top.confidence ?? 0) >= 0.18) {
+          return {
+            surah: w.surah,
+            ayah: w.ayah,
+            word: w.word,
+            confidence: Math.max(0.45, top.confidence ?? 0.45),
+            timestampMs: nowMs,
+            wordKey: `${w.surah}:${w.ayah}:${w.word}`,
+            provisional: true,
+          };
+        }
+      } else {
+        this.consecutiveAmbiguousRef = {
+          surah: w.surah,
+          ayah: w.ayah,
+          word: w.word,
+          count: 1,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  private handleGuardedEvent(
+    sourceSess: TilawaSession,
+    guard: RecitationGuardType,
+    rawEv: EngineEvent
+  ): void {
+    if (this.session !== sourceSess) return;
+
+    // Fast provisional highlighting before global lock finishes separating mutashabihat across 114 Surahs
+    if (
+      !this.hasLockedInSession &&
+      rawEv.type === "position" &&
+      rawEv.state !== "locked"
+    ) {
+      const pool = [
+        ...(rawEv.observed ?? []),
+        ...(rawEv.hypotheses ?? []),
+      ];
+      const prov = this.pickProvisionalCandidate(pool);
+      if (prov && prov.surah >= 1 && prov.surah <= 114 && prov.ayah > 0) {
+        this.updateState((current) => ({
+          ...current,
+          trackingState: rawEv.state ?? "acquiring",
+          activeWord: prov,
+        }));
+      }
+    }
+
     let events: EngineEvent[];
     try {
       events = guard.push(rawEv);
@@ -1124,6 +1678,8 @@ class TilawaWebEngine {
       let pos: TilawaWordPosition | null = null;
 
       if (trState === "locked") {
+        this.hasLockedInSession = true;
+        this.consecutiveAmbiguousRef = null;
         if (ev.observed && ev.observed.length > 0 && ev.observed[0]?.word) {
           const top = ev.observed[0];
           const w = top.word;
@@ -1229,7 +1785,14 @@ class TilawaWebEngine {
   }
 }
 
-export const tilawaEngine = new TilawaWebEngine();
+// Preserve singleton across Vite HMR so editing UI code never tears down the warm ONNX session
+const globalForTilawa = globalThis as unknown as {
+  __khatmTilawaEngineSingleton?: TilawaWebEngine;
+};
+
+export const tilawaEngine: TilawaWebEngine =
+  globalForTilawa.__khatmTilawaEngineSingleton ??
+  (globalForTilawa.__khatmTilawaEngineSingleton = new TilawaWebEngine());
 
 export function useTilawaState(): TilawaUiState {
   return useSyncExternalStore(tilawaEngine.subscribe, tilawaEngine.getState);

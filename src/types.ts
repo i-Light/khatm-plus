@@ -1,8 +1,20 @@
 export type PrayerId = "fajr" | "dhuhr" | "asr" | "maghrib" | "isha";
+export type KhatmTrackId = "tilawa" | "tadabbur";
 export type HomeSectionTab = "wird" | "surahs" | "schedule";
 export type ReaderTheme = "oled" | "dark" | "sepia" | "light";
 export type TilawaTier = "auto" | "lite" | "full";
 export type ConfirmMode = "next-word" | "delay";
+
+export interface KhatmTrackData {
+  cursorPage: number; // 1..604
+  completedKhatmas: number;
+  prayerPages: Record<PrayerId, number>; // Independent volume per prayer (0..20 pages)
+  extraPages: number; // Pre-Fajr Sahar optional volume (1..20 pages)
+  completedSlots: Record<string, PrayerId[]>; // 'YYYY-MM-DD' -> done slots
+  completedExtra: Record<string, boolean>; // 'YYYY-MM-DD' -> extra slot done
+  slotPagesRead: Record<string, Partial<Record<PrayerId | "extra", number[]>>>;
+  bonusPagesByDay: Record<string, number>;
+}
 
 export interface AppState {
   location: {
@@ -17,12 +29,19 @@ export interface AppState {
     offsetMin: number; // default -60 (Fajr - 60 min)
     locked: boolean;
   };
-  cursorPage: number; // 1..604, wraps +4 per completed slot
-  dailyPagesGoal: number; // default 20 (5 x 4)
+  activeKhatmTrack?: KhatmTrackId; // "tilawa" | "tadabbur"
+  // Primary Khatm Tilawa state (kept top-level for 100% backward compatibility)
+  cursorPage: number; // 1..604
+  completedKhatmas?: number;
+  dailyPagesGoal: number; // sum of tilawaPrayerPages (default 20 = 5 x 4)
+  tilawaPrayerPages?: Record<PrayerId, number>; // Per-prayer volume for Khatm Tilawa
+  tilawaExtraPages?: number; // Pre-Fajr volume for Khatm Tilawa
   completedSlots: Record<string, PrayerId[]>; // 'YYYY-MM-DD' -> done slots
   completedExtra: Record<string, boolean>; // 'YYYY-MM-DD' -> extra slot done
-  slotPagesRead?: Record<string, Partial<Record<PrayerId | "extra", number[]>>>; // 'YYYY-MM-DD' -> exact pages read per slot (including extra unlocked pages)
-  bonusPagesByDay?: Record<string, number>; // 'YYYY-MM-DD' -> standalone extra pages read today
+  slotPagesRead?: Record<string, Partial<Record<PrayerId | "extra", number[]>>>;
+  bonusPagesByDay?: Record<string, number>;
+  // Independent Khatm Tadabbur state (own timeline, expectations & per-prayer volume)
+  tadabburKhatm?: KhatmTrackData;
   reader: {
     theme: ReaderTheme;
     fontPx: number;
@@ -49,10 +68,11 @@ export interface ComputedPrayerSlot {
   readingTime: Date;
   spacingMin: number;
   done: boolean;
-  assignedPages: number[]; // Dynamic pages (default 4, reduced when extra pages read earlier today)
+  assignedPages: number[]; // Dynamic pages based on per-prayer volume & extra reading
   basePageCount?: number;
   reducedByExtra?: number;
   coveredByExtra?: boolean;
+  scheduledRest?: boolean; // True when user explicitly set 0 pages for this prayer on this track
 }
 
 export interface ComputedDaySchedule {
@@ -67,6 +87,7 @@ export interface ComputedDaySchedule {
     offsetMin: number;
     readingTime: Date;
     done: boolean;
+    volumePages?: number;
   };
   slots: ComputedPrayerSlot[];
 }

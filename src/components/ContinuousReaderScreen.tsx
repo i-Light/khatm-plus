@@ -10,7 +10,11 @@ import {
   type ThemeColors,
 } from "../data/themes";
 import { tilawaEngine, useTilawaState } from "../engine/tilawaWebEngine";
-import type { TilawaWordPosition } from "../engine/tilawaWebEngine";
+import type {
+  TilawaListeningContext,
+  TilawaPriorAyahRange,
+  TilawaWordPosition,
+} from "../engine/tilawaWebEngine";
 import { wrapMushafPage } from "../lib/prayers";
 import {
   BismillahOrnamentBanner,
@@ -51,13 +55,15 @@ import { MorphingWirdProgressBar } from "./MorphingWirdProgressBar";
 
 export interface ActiveWirdReaderSlot {
   slotKey: string;
+  trackId?: "tilawa" | "tadabbur";
   label: string;
   basePageCount: number;
   pages: number[];
   extraCount: number;
   done: boolean;
-  onToggleDone: () => void;
+  onToggleDone: (pagesOverride?: number[]) => void;
   onUnlockExtraPage: (nextPage: number) => void;
+  onUndoExtraPage?: (pageToUndo: number) => void;
   onJumpPage: (page: number) => void;
   onDismiss: () => void;
 }
@@ -65,6 +71,13 @@ export interface ActiveWirdReaderSlot {
 interface ContinuousReaderScreenProps {
   surahId: number;
   initialVerse: number;
+  requestedReaderMode?: ReaderStudyMode | null;
+  requestedReaderModeNonce?: number;
+  accidentalOpenUndo?: {
+    label: string;
+    onUndo: () => void;
+    onDismiss: () => void;
+  } | null;
   fontSizeSp: number;
   maxFontSize: number;
   onFontSizeChange: (size: number) => void;
@@ -94,7 +107,7 @@ interface ContinuousReaderScreenProps {
   activeWirdSlot?: ActiveWirdReaderSlot | null;
   pagesReadToday: number;
   dailyPagesGoal: number;
-  onLogFreeWirdPages: () => void;
+  onLogFreeWirdPages: (track?: "tilawa" | "tadabbur") => void;
 }
 
 interface LineStreamItem {
@@ -168,6 +181,7 @@ interface WirdPageBlockViewProps {
     fromSurahId: number,
     fromAyah: number
   ) => void;
+  onUndoExtraPage?: (pageToUndo: number) => void;
 }
 
 const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
@@ -196,6 +210,7 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
     onLongPressVerse,
     onJumpToAyah,
     onJumpWithReturn,
+    onUndoExtraPage,
   }) => {
     const isAr = strings.isArabic;
     const isLastWirdPage = blockIdx === totalWirdPages - 1;
@@ -203,6 +218,21 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
     const [isNearViewport, setIsNearViewport] = useState<boolean>(
       () => typeof IntersectionObserver === "undefined" || blockIdx < 2
     );
+
+    const blockHasActiveVoice = useMemo(() => {
+      if (!activeVoiceKey) return false;
+      const parts = activeVoiceKey.split(":");
+      const vSid = Number(parts[0]);
+      const vAy = Number(parts[1]);
+      if (!vSid || !vAy) return false;
+      return block.runs.some(
+        (r) =>
+          r.surahId === vSid &&
+          r.verses.some((v) => v.verseNumber === vAy)
+      );
+    }, [activeVoiceKey, block.runs]);
+
+    const shouldRenderLines = isNearViewport || blockHasActiveVoice;
 
     useEffect(() => {
       if (typeof IntersectionObserver === "undefined") return;
@@ -233,6 +263,53 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
           flexDirection: "column",
         }}
       >
+        {block.isExtraPage && (
+          <div
+            dir={isAr ? "rtl" : "ltr"}
+            style={{
+              margin: "4px auto 10px",
+              width: "100%",
+              maxWidth: 580,
+              padding: "7px 13px",
+              borderRadius: 12,
+              backgroundColor: `${colors.accentGold}18`,
+              border: `1px solid ${colors.accentGold}66`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              flexWrap: "wrap",
+              fontSize: 11.8,
+            }}
+          >
+            <span style={{ fontWeight: 800, color: colors.accentGold }}>
+              {isAr
+                ? `✦ صفحة إضافية مفتوحة • ص ${strings.formatNumber(block.page)}`
+                : `✦ Extra Unlocked Page • p. ${block.page}`}
+            </span>
+            {onUndoExtraPage && (
+              <button
+                type="button"
+                onClick={() => onUndoExtraPage(block.page)}
+                className="qt-tap-btn tnum"
+                style={{
+                  padding: "3px 9px",
+                  borderRadius: 999,
+                  backgroundColor: "rgba(239, 68, 68, 0.16)",
+                  border: "1px solid rgba(239, 68, 68, 0.48)",
+                  color: "#F87171",
+                  fontSize: 11.2,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                {isAr
+                  ? `↩ عدم احتساب ص ${strings.formatNumber(block.page)}`
+                  : `↩ Don't Record p. ${block.page}`}
+              </button>
+            )}
+          </div>
+        )}
         {!block.fontLoaded ? (
           <div
             style={{
@@ -330,7 +407,7 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
                   </div>
                 )}
 
-                {!isNearViewport ? (
+                {!shouldRenderLines ? (
                   <div
                     data-surah-id={run.surahId}
                     data-first-ayah={run.verses[0]?.verseNumber ?? 1}
@@ -348,12 +425,18 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
                         )
                       )
                     ).join("|")}|`;
+                    const wordKeyTagList = `|${ln.tokens
+                      .filter((t) => !t.isAyahEnd && t.wordIndex > 0)
+                      .map((t) => t.wordKey)
+                      .join("|")}|`;
                     return (
                       <div
                         key={`wline_${block.page}_s${run.surahId}_${ln.lineIndex}`}
+                        data-mushaf-line="1"
                         data-surah-id={run.surahId}
                         data-first-ayah={ln.firstVerseNumber}
                         data-line-verses={verseTagList}
+                        data-line-word-keys={wordKeyTagList}
                         style={{
                           width: "100%",
                           height: lineHeightPx,
@@ -505,6 +588,9 @@ function findLineIndexAtY(
 export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   surahId,
   initialVerse,
+  requestedReaderMode = null,
+  requestedReaderModeNonce = 0,
+  accidentalOpenUndo = null,
   fontSizeSp,
   maxFontSize,
   onFontSizeChange,
@@ -556,6 +642,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     () => (isWirdStream ? quranRepo.getVersesForPages(wirdPages) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [isWirdStream, wirdPagesKey]
+  );
+  const peekVerses = useMemo(
+    () => (isWirdStream ? quranRepo.getVersesForPage(nextPeekPage) : []),
+    [isWirdStream, nextPeekPage]
   );
   const activeStreamVerses = isWirdStream ? wirdVerses : verses;
   const hasBismillah = surahId !== 1 && surahId !== 9;
@@ -625,8 +715,14 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const [scrollTop, setScrollTop] = useState(0);
 
   const [readerMode, setReaderMode] = useState<ReaderStudyMode>(() =>
-    studyRepo.getReaderStudyMode()
+    requestedReaderMode ?? studyRepo.getReaderStudyMode()
   );
+
+  useEffect(() => {
+    if (requestedReaderMode) {
+      setReaderMode(requestedReaderMode);
+    }
+  }, [requestedReaderMode, requestedReaderModeNonce]);
   const [studyJumpTarget, setStudyJumpTarget] = useState<{
     surahId: number;
     verseNumber: number;
@@ -710,6 +806,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
   // Voice tracking refs & state
   const lastVoiceScrolledLineRef = useRef(-1);
+  const lastVoiceTargetScrollYRef = useRef<number>(-1);
+  const lastVoiceScrollIssuedAtRef = useRef<number>(0);
+  const lastAutoUnlockedPageRef = useRef<number>(-1);
   const lastLockedPosRef = useRef<TilawaWordPosition | null>(null);
   const [jumpedSkippedWords, setJumpedSkippedWords] = useState<
     Record<string, string>
@@ -720,27 +819,134 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const confirmedWordsRef = useRef<Set<string>>(new Set());
   const isFreeSurahLockedRef = useRef(false);
 
+  // Fast-scroll / skimming & verified-reading Khatm guard state
+  const lastScrollSampleRef = useRef<{ y: number; ms: number }>({
+    y: 0,
+    ms: 0,
+  });
+  const lastTadabburEmitSampleRef = useRef<{ ayah: number; ms: number }>({
+    ayah: initialVerse,
+    ms: 0,
+  });
+  const lastFastScrollMsRef = useRef<number>(0);
+  const hadFastJumpBeforeDwellRef = useRef<boolean>(false);
+  const pageDwellMsMapRef = useRef<Map<number, number>>(new Map());
+  const [verifiedReadPages, setVerifiedReadPages] = useState<number[]>([]);
+  const [skimConfirmBanner, setSkimConfirmBanner] = useState<{
+    verifiedPages: number[];
+    allPages: number[];
+  } | null>(null);
+
+  const markPageVerifiedRead = useCallback((pg: number) => {
+    if (!Number.isInteger(pg) || pg < 1 || pg > 604) return;
+    setVerifiedReadPages((prev) => (prev.includes(pg) ? prev : [...prev, pg]));
+  }, []);
+
   const initialScrollDoneRef = useRef(false);
   const prevFontSizeRef = useRef(fontSizeSp);
   const prevWidthRef = useRef(containerWidth);
   const isLayoutTransitioningRef = useRef(false);
 
-  useEffect(() => {
-    if (
-      (tilawaState.isListening || tilawaState.isInitializing) &&
-      !tilawaState.isFreeMode
-    ) {
-      const maxAyah = verses[verses.length - 1]?.verseNumber ?? surah.versesCount;
-      void tilawaEngine.startListening(
-        surahId,
-        Math.max(1, Math.min(maxAyah, initialVerse - 1)),
-        maxAyah
+  const buildListeningContext = useCallback(
+    (
+      overrideSid?: number,
+      overrideAyah?: number,
+      preserveFreeJump?: boolean
+    ): TilawaListeningContext => {
+      const targetSid = overrideSid ?? currentReadingSurahId ?? surahId;
+      const targetAy = Math.max(
+        1,
+        overrideAyah ?? currentReadingVerseNumber ?? initialVerse
       );
-    }
+
+      if (isWirdStream && wirdVerses.length > 0) {
+        const combined = [...wirdVerses, ...peekVerses];
+        const allowedSet = new Set<number>();
+        const rangesBySurah = new Map<
+          number,
+          { minAy: number; maxAy: number }
+        >();
+        for (const v of combined) {
+          allowedSet.add(v.surahId);
+          const cur = rangesBySurah.get(v.surahId);
+          if (!cur) {
+            rangesBySurah.set(v.surahId, {
+              minAy: v.verseNumber,
+              maxAy: v.verseNumber,
+            });
+          } else {
+            cur.minAy = Math.min(cur.minAy, v.verseNumber);
+            cur.maxAy = Math.max(cur.maxAy, v.verseNumber);
+          }
+        }
+        const priorRanges: TilawaPriorAyahRange[] = Array.from(
+          rangesBySurah.entries()
+        ).map(([sid, b]) => ({
+          from: { surah: sid, ayah: b.minAy },
+          to: { surah: sid, ayah: b.maxAy },
+        }));
+
+        return {
+          surahId: targetSid,
+          anchorAyah: targetAy,
+          allowedSurahs: preserveFreeJump ? null : Array.from(allowedSet),
+          priorRanges,
+          allowFreeJump: Boolean(preserveFreeJump),
+        };
+      }
+
+      const sInfo = quranRepo.getSurah(targetSid);
+      const sVerses = quranRepo.getVersesForSurah(targetSid);
+      const maxAyah =
+        sVerses[sVerses.length - 1]?.verseNumber ?? sInfo.versesCount;
+      const fromAyah = Math.max(1, Math.min(maxAyah, targetAy - 1));
+      const allowNext = quranRepo.isAutoNextSurahEnabled() && targetSid < 114;
+      const allowedSurahs = preserveFreeJump
+        ? null
+        : allowNext
+          ? [targetSid, targetSid + 1]
+          : [targetSid];
+      const priorRanges: TilawaPriorAyahRange[] = [
+        {
+          from: { surah: targetSid, ayah: fromAyah },
+          to: { surah: targetSid, ayah: maxAyah },
+        },
+      ];
+      if (allowNext) {
+        priorRanges.push({
+          from: { surah: targetSid + 1, ayah: 1 },
+          to: { surah: targetSid + 1, ayah: 6 },
+        });
+      }
+
+      return {
+        surahId: targetSid,
+        anchorAyah: targetAy,
+        fromAyah,
+        toAyah: maxAyah,
+        allowedSurahs,
+        priorRanges,
+        allowFreeJump: Boolean(preserveFreeJump),
+      };
+    },
+    [
+      currentReadingSurahId,
+      currentReadingVerseNumber,
+      surahId,
+      initialVerse,
+      isWirdStream,
+      wirdVerses,
+      peekVerses,
+    ]
+  );
+
+  // Reset per-navigation scroll & seamlessly retarget active voice session WITHOUT closing mic!
+  useEffect(() => {
     setSelectedVerse(null);
     setInspectedWord(null);
     setShowDisplayMenu(false);
     setAutoScrollActive(false);
+    setSkimConfirmBanner(null);
     setCurrentReadingSurahId(surahId);
     setCurrentReadingVerseNumber(initialVerse);
     setStudyJumpTarget({ surahId, verseNumber: initialVerse });
@@ -748,13 +954,100 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     pendingJumpVerseRef.current = null;
     initialScrollDoneRef.current = false;
     lastVoiceScrolledLineRef.current = -1;
+    lastVoiceTargetScrollYRef.current = -1;
     lastLockedPosRef.current = null;
     setJumpedSkippedWords({});
     vibratedMistakeIdsRef.current.clear();
     confirmedAyahsRef.current.clear();
     confirmedWordsRef.current.clear();
     isFreeSurahLockedRef.current = false;
-  }, [surahId]);
+
+    if (tilawaState.isListening || tilawaState.isInitializing) {
+      tilawaEngine.retargetListening(
+        buildListeningContext(surahId, initialVerse, tilawaState.isFreeMode)
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [surahId, initialVerse]);
+
+  // Keep multi-Surah Wird + nextPeekPage context updated in live voice tracker when pages unlock
+  useEffect(() => {
+    if (!isWirdStream) return;
+    if (tilawaState.isListening || tilawaState.isInitializing) {
+      tilawaEngine.retargetListening(
+        buildListeningContext(
+          currentReadingSurahId,
+          currentReadingVerseNumber,
+          tilawaState.isFreeMode
+        )
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWirdStream, wirdPagesKey, nextPeekPage]);
+
+  // Prevent sudden jump-to-bottom when opening a Wird slot or unlocking a new Extra Page!
+  const prevWirdSlotKeyRef = useRef<string | null>(
+    activeWirdSlot?.slotKey ?? null
+  );
+  const prevWirdPagesRef = useRef<number[]>(wirdPages);
+
+  useEffect(() => {
+    const currKey = activeWirdSlot?.slotKey ?? null;
+    const prevKey = prevWirdSlotKeyRef.current;
+    const prevPages = prevWirdPagesRef.current;
+    prevWirdSlotKeyRef.current = currKey;
+    prevWirdPagesRef.current = wirdPages;
+
+    if (!isWirdStream || wirdPages.length === 0) return;
+
+    // 1. Brand-new Wird slot opened -> always start cleanly at top (first line!)
+    if (currKey !== prevKey) {
+      lastAutoUnlockedPageRef.current = -1;
+      pageDwellMsMapRef.current.clear();
+      setVerifiedReadPages([]);
+      setSkimConfirmBanner(null);
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "auto" });
+      tadabburScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+      return;
+    }
+
+    // 2. Newly unlocked extra page appended -> frame the FIRST line of that newly opened page, NEVER its bottom!
+    if (
+      wirdPages.length === prevPages.length + 1 &&
+      prevPages.length > 0 &&
+      wirdPages[0] === prevPages[0]
+    ) {
+      const newlyOpenedPage = wirdPages[wirdPages.length - 1];
+      const alignToFirstLineOfNewPage = () => {
+        const container =
+          readerMode === "tadabbur"
+            ? tadabburScrollRef.current
+            : scrollContainerRef.current;
+        if (!container) return;
+        const pageEl =
+          container.querySelector<HTMLElement>(
+            `[data-wird-page="${newlyOpenedPage}"]`
+          ) ??
+          container.querySelector<HTMLElement>(
+            `[data-page="${newlyOpenedPage}"]`
+          );
+        if (!pageEl) return;
+        const cRect = container.getBoundingClientRect();
+        const pRect = pageEl.getBoundingClientRect();
+        const delta = pRect.top - cRect.top;
+        const desiredTop = Math.max(0, container.scrollTop + delta - 14);
+        // If browser scroll-anchoring ever pulled scroll PAST the top of the new page (delta < 0), snap immediately to first line!
+        container.scrollTo({
+          top: desiredTop,
+          behavior: delta < 0 || Math.abs(delta) > container.clientHeight ? "auto" : "smooth",
+        });
+      };
+      alignToFirstLineOfNewPage();
+      window.requestAnimationFrame(() => {
+        alignToFirstLineOfNewPage();
+      });
+    }
+  }, [isWirdStream, activeWirdSlot?.slotKey, wirdPages, readerMode]);
 
   // Preload all fonts for Wird pages + next 2 peek pages at once when in Wird Stream Mode
   useEffect(() => {
@@ -1061,7 +1354,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     }
   }, [isWirdStream, centeredLines, scrollToLineIndex]);
 
-  // Initial scroll in Free Surah Mode
+  // Initial scroll in Free Surah Mode (always lands at top / first line of target verse, never bottom)
   useEffect(() => {
     if (isWirdStream) return;
     if (!initialScrollDoneRef.current && centeredLines.length > 0) {
@@ -1071,9 +1364,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         const targetIdx = centeredLines.findIndex((l) =>
           l.tokens.some((t) => t.verse.verseNumber === initialVerse)
         );
-        scrollToLineIndex(Math.max(0, targetIdx), "auto", 0.12);
+        scrollToLineIndex(Math.max(0, targetIdx), "auto", 0.08);
       } else {
-        scrollToLineIndex(0, "auto", 0.36);
+        scrollContainerRef.current?.scrollTo({ top: 0, behavior: "auto" });
       }
     }
   }, [isWirdStream, centeredLines, initialVerse, scrollToLineIndex]);
@@ -1114,21 +1407,31 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     scrollToLineIndex,
   ]);
 
-  // Debounced persist of last read position
+  // Calm, skim-guarded persist of last read position (fast scrolling to search never overwrites lastRead!)
   useEffect(() => {
+    const sinceFastScroll = Date.now() - lastFastScrollMsRef.current;
+    const delayMs = tilawaState.isListening
+      ? 350
+      : sinceFastScroll < 2500
+        ? 4500
+        : 2400;
     const t = window.setTimeout(() => {
-      if (!isLayoutTransitioningRef.current) {
+      if (
+        !isLayoutTransitioningRef.current &&
+        Date.now() - lastFastScrollMsRef.current >= 2200
+      ) {
         onSaveReadingPosition(currentReadingSurahId, currentReadingVerseNumber);
       }
-    }, 200);
+    }, delayMs);
     return () => window.clearTimeout(t);
   }, [
     currentReadingSurahId,
     currentReadingVerseNumber,
+    tilawaState.isListening,
     onSaveReadingPosition,
   ]);
 
-  // Reading history tracking
+  // Reading history tracking (skim-guarded: fast scrolling never bridges or back-fills skipped verses!)
   const voiceActive = tilawaState.isListening;
   const userActedRef = useRef<boolean>(!tilawaState.isListening);
   const [userActedSinceVoice, setUserActedSinceVoice] = useState<boolean>(
@@ -1151,23 +1454,31 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   }, [autoScrollActive, markUserActed]);
 
   const topVerseRef = useRef<number | null>(null);
+  const INTENTIONAL_READING_DWELL_MS = Math.max(MIN_DWELL_MS, 6200);
   useEffect(() => {
     if (voiceActive || !userActedSinceVoice) return;
     const t = window.setTimeout(() => {
-      if (!isLayoutTransitioningRef.current) {
+      if (
+        !isLayoutTransitioningRef.current &&
+        Date.now() - lastFastScrollMsRef.current >= 4500
+      ) {
+        const allowContinuity = !hadFastJumpBeforeDwellRef.current;
+        hadFastJumpBeforeDwellRef.current = false;
         quranRepo.recordReading(
           currentReadingSurahId,
           currentReadingVerseNumber,
-          topVerseRef.current
+          topVerseRef.current,
+          allowContinuity
         );
       }
-    }, MIN_DWELL_MS);
+    }, INTENTIONAL_READING_DWELL_MS);
     return () => window.clearTimeout(t);
   }, [
     currentReadingSurahId,
     currentReadingVerseNumber,
     voiceActive,
     userActedSinceVoice,
+    INTENTIONAL_READING_DWELL_MS,
   ]);
 
   const voiceAyah = tilawaState.activeWord?.ayah ?? 0;
@@ -1181,7 +1492,19 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     )
       return;
     quranRepo.recordReading(voiceSurah, voiceAyah);
-  }, [voiceActive, tilawaState.trackingState, voiceSurah, voiceAyah]);
+    const vFound = quranRepo
+      .getVersesForSurah(voiceSurah)
+      .find((v) => v.verseNumber === voiceAyah);
+    if (vFound) {
+      markPageVerifiedRead(vFound.page);
+    }
+  }, [
+    voiceActive,
+    tilawaState.trackingState,
+    voiceSurah,
+    voiceAyah,
+    markPageVerifiedRead,
+  ]);
 
   // Smooth 60/120fps auto-scroll loop (works in both Mushaf and Tadabbur modes!)
   useEffect(() => {
@@ -1274,55 +1597,195 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     triggerAlertVibrationIfEnabled,
   ]);
 
-  // Voice-driven scrolling
+  const issueDedupedVoiceScroll = useCallback(
+    (container: HTMLElement, desiredTop: number) => {
+      const clamped = Math.max(
+        0,
+        Math.min(container.scrollHeight - container.clientHeight, desiredTop)
+      );
+      const now = performance.now();
+      if (
+        Math.abs(clamped - container.scrollTop) < 8 ||
+        (Math.abs(clamped - lastVoiceTargetScrollYRef.current) < 12 &&
+          now - lastVoiceScrollIssuedAtRef.current < 280)
+      ) {
+        return;
+      }
+      lastVoiceTargetScrollYRef.current = clamped;
+      lastVoiceScrollIssuedAtRef.current = now;
+      container.scrollTo({ top: clamped, behavior: "smooth" });
+    },
+    []
+  );
+
+  // Unified Voice-Driven Viewport Framing + Auto-Open Next Page (Works across Wird, Free Surah, Mushaf & Tadabbur!)
   useEffect(() => {
     if (!tilawaState.isListening) return;
     const pos = tilawaState.activeWord;
     if (!pos) return;
 
+    if (tilawaState.trackingState === "locked" && !pos.provisional) {
+      lastLockedPosRef.current = pos;
+      if (pos.surah === surahId) {
+        isFreeSurahLockedRef.current = true;
+      }
+    }
+
+    // 1. WIRD STREAM MODE (Multi-Surah Mushaf OR Multi-Surah Tadabbur + Auto-Unlock Next Page!)
     if (isWirdStream) {
+      const inCurrentWird = wirdVerses.some(
+        (v) => v.surahId === pos.surah && v.verseNumber === pos.ayah
+      );
+      const inNextPeekPage =
+        !inCurrentWird &&
+        peekVerses.some(
+          (v) => v.surahId === pos.surah && v.verseNumber === pos.ayah
+        );
+
+      // Issue #6: Automatically open/unlock the next page when reciting into its first line!
+      if (
+        inNextPeekPage &&
+        activeWirdSlot &&
+        lastAutoUnlockedPageRef.current !== nextPeekPage &&
+        (tilawaState.trackingState === "locked" || !pos.provisional)
+      ) {
+        lastAutoUnlockedPageRef.current = nextPeekPage;
+        setCurrentReadingSurahId(pos.surah);
+        setCurrentReadingVerseNumber(pos.ayah);
+        markPageVerifiedRead(nextPeekPage);
+        activeWirdSlot.onUnlockExtraPage(nextPeekPage);
+        return;
+      }
+
+      if (!inCurrentWird) {
+        // If user recited a completely different Surah in Free-Jump mode (e.g. from Home screen mic), exit Wird filter & follow them!
+        if (
+          tilawaState.isFreeMode &&
+          (tilawaState.trackingState === "locked" || pos.confidence >= 0.42) &&
+          pos.surah >= 1 &&
+          pos.surah <= 114
+        ) {
+          activeWirdSlot?.onDismiss();
+          onNavigateToSurah(pos.surah, pos.ayah);
+        }
+        return;
+      }
+
+      setCurrentReadingSurahId(pos.surah);
+      setCurrentReadingVerseNumber(pos.ayah);
+      onSaveReadingPosition(pos.surah, pos.ayah);
+
       const container =
         readerMode === "tadabbur"
           ? tadabburScrollRef.current
           : scrollContainerRef.current;
       if (!container) return;
-      const verseMatch = wirdVerses.some(
-        (v) => v.surahId === pos.surah && v.verseNumber === pos.ayah
-      );
-      if (verseMatch) {
-        setCurrentReadingSurahId(pos.surah);
-        setCurrentReadingVerseNumber(pos.ayah);
-        const rowEl = container.querySelector<HTMLElement>(
-          readerMode === "tadabbur"
-            ? `[data-verse-key="${pos.surah}:${pos.ayah}"]`
-            : `[data-line-verses*="|${pos.surah}:${pos.ayah}|"]`
+
+      if (readerMode === "tadabbur") {
+        const activeWordBtn = container.querySelector<HTMLElement>(
+          '[data-voice-word-active="1"]'
         );
+        const cardEl = container.querySelector<HTMLElement>(
+          `[data-verse-key="${pos.surah}:${pos.ayah}"]`
+        );
+        const anchorEl = activeWordBtn ?? cardEl;
+        if (anchorEl) {
+          const cRect = container.getBoundingClientRect();
+          const aRect = anchorEl.getBoundingClientRect();
+          const topSafe = cRect.top + Math.max(24, container.clientHeight * 0.14);
+          // Reserve clear visibility below for the next line / next verse card
+          const bottomSafe =
+            cRect.bottom - Math.max(155, container.clientHeight * 0.36);
+          if (aRect.top < topSafe || aRect.bottom > bottomSafe) {
+            const desiredTop =
+              container.scrollTop +
+              (aRect.top - cRect.top) -
+              container.clientHeight * 0.24;
+            issueDedupedVoiceScroll(container, desiredTop);
+          }
+        }
+      } else {
+        const exactWordRow = container.querySelector<HTMLElement>(
+          `[data-line-word-keys*="|${pos.surah}:${pos.ayah}:${pos.word}|"]`
+        );
+        const fallbackAyahRow = container.querySelector<HTMLElement>(
+          `[data-line-verses*="|${pos.surah}:${pos.ayah}|"]`
+        );
+        const rowEl = exactWordRow ?? fallbackAyahRow;
         if (rowEl) {
-          rowEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          const cRect = container.getBoundingClientRect();
+          const rRect = rowEl.getBoundingClientRect();
+          const topSafe = cRect.top + Math.max(18, lineHeightPx * 0.35);
+          // Guarantee active line AND entire next line + breathing margin are clearly visible!
+          const bottomSafe =
+            cRect.bottom - Math.max(lineHeightPx * 1.55, container.clientHeight * 0.32);
+          if (rRect.top < topSafe || rRect.bottom > bottomSafe) {
+            const desiredTop =
+              container.scrollTop +
+              (rRect.top - cRect.top) -
+              container.clientHeight * 0.26;
+            issueDedupedVoiceScroll(container, desiredTop);
+          }
         }
       }
       return;
     }
 
+    // 2. CROSS-SURAH NAVIGATION IN FREE SURAH MODE (Home Mic Free-Jump OR Auto-Advance to Next Surah!)
     if (pos.surah >= 1 && pos.surah <= 114 && pos.surah !== surahId) {
-      if (
-        tilawaState.isFreeMode &&
-        tilawaState.trackingState === "locked" &&
-        pos.ayah > 0
-      ) {
+      if (pos.ayah > 0) {
         const prev = lastLockedPosRef.current;
         const finishedCurrentSurah =
-          prev !== null &&
-          prev.ayah >= verses.length &&
+          quranRepo.isAutoNextSurahEnabled() &&
           pos.surah === surahId + 1 &&
-          pos.ayah === 1;
-        if (!isFreeSurahLockedRef.current || finishedCurrentSurah) {
+          pos.ayah <= 2 &&
+          (prev === null || prev.ayah >= Math.max(1, verses.length - 2));
+        const freeJumpAllowed =
+          tilawaState.isFreeMode &&
+          (!isFreeSurahLockedRef.current || finishedCurrentSurah);
+        if (
+          (finishedCurrentSurah && tilawaState.trackingState === "locked") ||
+          freeJumpAllowed
+        ) {
           onNavigateToSurah(pos.surah, pos.ayah);
         }
       }
       return;
     }
 
+    setCurrentReadingSurahId(surahId);
+    setCurrentReadingVerseNumber(pos.ayah);
+    onSaveReadingPosition(surahId, pos.ayah);
+
+    // 3. FREE SURAH + TADABBUR STUDY MODE (Previously broken because scrollContainerRef was null!)
+    if (readerMode === "tadabbur") {
+      const container = tadabburScrollRef.current;
+      if (!container) return;
+      const activeWordBtn = container.querySelector<HTMLElement>(
+        '[data-voice-word-active="1"]'
+      );
+      const cardEl = container.querySelector<HTMLElement>(
+        `[data-verse-key="${surahId}:${pos.ayah}"]`
+      );
+      const anchorEl = activeWordBtn ?? cardEl;
+      if (anchorEl) {
+        const cRect = container.getBoundingClientRect();
+        const aRect = anchorEl.getBoundingClientRect();
+        const topSafe = cRect.top + Math.max(24, container.clientHeight * 0.14);
+        const bottomSafe =
+          cRect.bottom - Math.max(155, container.clientHeight * 0.36);
+        if (aRect.top < topSafe || aRect.bottom > bottomSafe) {
+          const desiredTop =
+            container.scrollTop +
+            (aRect.top - cRect.top) -
+            container.clientHeight * 0.24;
+          issueDedupedVoiceScroll(container, desiredTop);
+        }
+      }
+      return;
+    }
+
+    // 4. FREE SURAH + MUSHAF MODE (Keep current line + next line always in frame & preload next chunk early!)
     if (centeredLines.length === 0) return;
 
     const neededChunk = getChunkForVerse(pos.ayah);
@@ -1344,14 +1807,39 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       );
     }
 
-    if (
-      targetLineIdx >= 0 &&
-      targetLineIdx !== lastVoiceScrolledLineRef.current
-    ) {
+    if (targetLineIdx >= 0) {
+      // Proactively preload the next chunk when within 5 lines of the chunk boundary!
+      if (
+        requestedChunks < totalChunks &&
+        targetLineIdx >= centeredLines.length - 5
+      ) {
+        setRequestedChunks((curr) => Math.min(totalChunks, curr + 1));
+      }
+
       lastVoiceScrolledLineRef.current = targetLineIdx;
-      setCurrentReadingVerseNumber(pos.ayah);
-      onSaveReadingPosition(surahId, pos.ayah);
-      scrollToLineIndex(targetLineIdx, "smooth", 0.28);
+      const el = scrollContainerRef.current;
+      if (el) {
+        const lineOffset =
+          streamData.lineTopOffsets[
+            Math.max(
+              0,
+              Math.min(streamData.lineTopOffsets.length - 1, targetLineIdx)
+            )
+          ] ?? targetLineIdx * lineHeightPx;
+        const lineTop = headerHeightPx + lineOffset;
+        const lineBottom = lineTop + lineHeightPx;
+        const viewTop = el.scrollTop;
+        const viewBottom = viewTop + el.clientHeight;
+        const topSafe = viewTop + Math.max(18, lineHeightPx * 0.35);
+        // Ensure active line AND entire next line + divider clearance stay comfortably visible!
+        const bottomSafe =
+          viewBottom - Math.max(lineHeightPx * 1.65, el.clientHeight * 0.32);
+
+        if (lineTop < topSafe || lineBottom > bottomSafe) {
+          const desiredTop = Math.max(0, lineTop - el.clientHeight * 0.26);
+          issueDedupedVoiceScroll(el, desiredTop);
+        }
+      }
     }
   }, [
     tilawaState.activeWord,
@@ -1361,14 +1849,22 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     isWirdStream,
     readerMode,
     wirdVerses,
+    peekVerses,
+    nextPeekPage,
+    activeWirdSlot,
     surahId,
     verses,
     centeredLines,
     getChunkForVerse,
     requestedChunks,
+    totalChunks,
+    streamData.lineTopOffsets,
+    headerHeightPx,
+    lineHeightPx,
+    markPageVerifiedRead,
+    issueDedupedVoiceScroll,
     onNavigateToSurah,
     onSaveReadingPosition,
-    scrollToLineIndex,
   ]);
 
   useEffect(() => {
@@ -1437,6 +1933,23 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     const el = scrollContainerRef.current;
     if (!el) return;
     markUserActed();
+
+    // Detect fast skimming / searching scrolls so they never count toward Khatm or bridge unread verses
+    const nowWall = Date.now();
+    const prevSample = lastScrollSampleRef.current;
+    const dtMs = nowWall - prevSample.ms;
+    const dyPx = Math.abs(el.scrollTop - prevSample.y);
+    if (dtMs > 16 && dtMs < 900) {
+      const pxPerSec = (dyPx / dtMs) * 1000;
+      if (pxPerSec > 1080 && !tilawaState.isListening) {
+        lastFastScrollMsRef.current = nowWall;
+        hadFastJumpBeforeDwellRef.current = true;
+        quranRepo.breakReadingSession();
+      }
+    }
+    if (dtMs >= 48 || prevSample.ms === 0) {
+      lastScrollSampleRef.current = { y: el.scrollTop, ms: nowWall };
+    }
 
     if (scrollRafRef.current !== null) return;
     scrollRafRef.current = window.requestAnimationFrame(() => {
@@ -1528,6 +2041,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     });
   }, [
     markUserActed,
+    tilawaState.isListening,
     isWirdStream,
     requestedChunks,
     totalChunks,
@@ -1614,6 +2128,71 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
   const currentPage = currentVisibleVerse?.page ?? initialAnchorPage;
   const currentJuz = currentVisibleVerse?.juz ?? 1;
+
+  // Track genuine active reading dwell per page (>= 7.5s calm non-skimming presence)
+  const PAGE_VERIFIED_DWELL_MS = 7500;
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      if (Date.now() - lastFastScrollMsRef.current < 2200) {
+        return;
+      }
+      const map = pageDwellMsMapRef.current;
+      const nextMs = (map.get(currentPage) ?? 0) + 1000;
+      map.set(currentPage, nextMs);
+      if (nextMs >= PAGE_VERIFIED_DWELL_MS) {
+        markPageVerifiedRead(currentPage);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [currentPage, markPageVerifiedRead]);
+
+  const handleRequestCompleteWird = useCallback(() => {
+    if (!activeWirdSlot) return;
+    if (activeWirdSlot.done) {
+      activeWirdSlot.onToggleDone();
+      return;
+    }
+    const verifiedInWird = wirdPages.filter((p) =>
+      verifiedReadPages.includes(p)
+    );
+    // Single-page Tadabbur Wirds with >= 4s calm presence or fully verified Wirds complete directly
+    const curDwell = pageDwellMsMapRef.current.get(currentPage) ?? 0;
+    const singlePageReady =
+      wirdPages.length === 1 &&
+      (verifiedInWird.length === 1 ||
+        (curDwell >= 4000 && Date.now() - lastFastScrollMsRef.current >= 2200));
+
+    if (verifiedInWird.length >= wirdPages.length || singlePageReady) {
+      setSkimConfirmBanner(null);
+      activeWirdSlot.onToggleDone(wirdPages);
+      return;
+    }
+
+    setSkimConfirmBanner({
+      verifiedPages: verifiedInWird,
+      allPages: wirdPages,
+    });
+  }, [activeWirdSlot, wirdPages, verifiedReadPages, currentPage]);
+
+  const handleSafeLogFreePages = useCallback(() => {
+    const activeTrack: "tilawa" | "tadabbur" =
+      readerMode === "tadabbur" ? "tadabbur" : "tilawa";
+    const isSkimmingNow =
+      Date.now() - lastFastScrollMsRef.current < 2800 &&
+      verifiedReadPages.length === 0;
+    if (isSkimmingNow) {
+      onShowToast(
+        isAr
+          ? "التمرير السريع للتصفح والبحث لا يُحسب في الختمة — تمهّل في القراءة أولاً"
+          : "Fast scrolling/searching isn't counted toward Khatm — read steadily first"
+      );
+      return;
+    }
+    onLogFreeWirdPages(activeTrack);
+  }, [readerMode, verifiedReadPages.length, onShowToast, isAr, onLogFreeWirdPages]);
 
   const currentWirdStep = useMemo(() => {
     if (!activeWirdSlot) return null;
@@ -1733,6 +2312,15 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           surahId: targetSurahId,
           verseNumber: targetVerseNum,
         });
+        if (tilawaState.isListening || tilawaState.isInitializing) {
+          tilawaEngine.retargetListening(
+            buildListeningContext(
+              targetSurahId,
+              targetVerseNum,
+              tilawaState.isFreeMode
+            )
+          );
+        }
         if (readerMode === "mushaf") {
           if (targetVerseNum <= 1) {
             scrollToLineIndex(0, "smooth", 0.36);
@@ -1763,6 +2351,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       getChunkForVerse,
       readyChunks,
       centeredLines,
+      tilawaState.isListening,
+      tilawaState.isInitializing,
+      tilawaState.isFreeMode,
+      buildListeningContext,
       onNavigateToSurah,
     ]
   );
@@ -1881,19 +2473,12 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     }
     setAutoScrollActive(false);
     setShowDisplayMenu(false);
-    const targetSurahInfo = quranRepo.getSurah(currentReadingSurahId);
-    const surahVerses = quranRepo.getVersesForSurah(currentReadingSurahId);
-    const maxAyah =
-      surahVerses[surahVerses.length - 1]?.verseNumber ??
-      targetSurahInfo.versesCount;
-    const startAyah = Math.max(
-      1,
-      Math.min(maxAyah, currentReadingVerseNumber - 1)
-    );
-    await tilawaEngine.startListening(
-      currentReadingSurahId,
-      startAyah,
-      maxAyah
+    await tilawaEngine.startListeningWithContext(
+      buildListeningContext(
+        currentReadingSurahId,
+        currentReadingVerseNumber,
+        false
+      )
     );
   };
 
@@ -2324,7 +2909,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             effectiveWirdPages={wirdPages}
             pagesReadToday={pagesReadToday}
             dailyPagesGoal={dailyPagesGoal}
-            onLogFreeWirdPages={onLogFreeWirdPages}
+            onLogFreeWirdPages={handleSafeLogFreePages}
             onOpenPage={scrollToWirdPageInStream}
             onToggleBookmark={(sid, vid) => {
               onToggleBookmark(sid, vid);
@@ -2333,6 +2918,20 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             onJumpToConnectedVerse={handleJumpWithReturn}
             onCurrentVerseChange={(vNum, vSid) => {
               markUserActed();
+              const nowWall = Date.now();
+              const prevTad = lastTadabburEmitSampleRef.current;
+              const dt = nowWall - prevTad.ms;
+              if (
+                dt > 0 &&
+                dt < 1100 &&
+                Math.abs(vNum - prevTad.ayah) >= 6 &&
+                !tilawaState.isListening
+              ) {
+                lastFastScrollMsRef.current = nowWall;
+                hadFastJumpBeforeDwellRef.current = true;
+                quranRepo.breakReadingSession();
+              }
+              lastTadabburEmitSampleRef.current = { ayah: vNum, ms: nowWall };
               if (vSid) setCurrentReadingSurahId(vSid);
               setCurrentReadingVerseNumber(vNum);
             }}
@@ -2409,8 +3008,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                   isTajweedEnabled={isTajweedEnabled}
                   strings={strings}
                   colors={colors}
-                  onCompleteWird={activeWirdSlot.onToggleDone}
+                  onCompleteWird={handleRequestCompleteWird}
                   onUnlockExtraPage={activeWirdSlot.onUnlockExtraPage}
+                  onUndoExtraPage={activeWirdSlot.onUndoExtraPage}
                 />
               ) : (
                 <div
@@ -2507,6 +3107,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               overflowY: "auto",
               overflowX: "hidden",
               overscrollBehaviorY: "contain",
+              overflowAnchor: "none",
               paddingTop: 12,
               paddingLeft: "calc(12px + env(safe-area-inset-left, 0px))",
               paddingRight: "calc(12px + env(safe-area-inset-right, 0px))",
@@ -2566,6 +3167,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                         onLongPressVerse={handleLongPressVerse}
                         onJumpToAyah={jumpToVerseDirect}
                         onJumpWithReturn={handleJumpWithReturn}
+                        onUndoExtraPage={activeWirdSlot?.onUndoExtraPage}
                       />
                     ))
                   )}
@@ -2586,8 +3188,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                       isTajweedEnabled={isTajweedEnabled}
                       strings={strings}
                       colors={colors}
-                      onCompleteWird={activeWirdSlot.onToggleDone}
+                      onCompleteWird={handleRequestCompleteWird}
                       onUnlockExtraPage={activeWirdSlot.onUnlockExtraPage}
+                      onUndoExtraPage={activeWirdSlot.onUndoExtraPage}
                     />
                   )}
                 </>
@@ -2982,7 +3585,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             {activeWirdSlot ? (
               <button
                 type="button"
-                onClick={activeWirdSlot.onToggleDone}
+                onClick={handleRequestCompleteWird}
                 className="qt-tap-btn tnum"
                 style={{
                   flex: 1.05,
@@ -2991,19 +3594,25 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                   borderRadius: 13,
                   backgroundColor: activeWirdSlot.done
                     ? `${colors.accentEmerald}24`
-                    : (currentWirdStep ?? 1) >= activeWirdSlot.pages.length
+                    : verifiedReadPages.filter((p) =>
+                          activeWirdSlot.pages.includes(p)
+                        ).length >= activeWirdSlot.pages.length
                       ? colors.accentGold
                       : colors.pillBackground,
                   border: `1.5px solid ${
                     activeWirdSlot.done
                       ? colors.accentEmerald
-                      : (currentWirdStep ?? 1) >= activeWirdSlot.pages.length
+                      : verifiedReadPages.filter((p) =>
+                            activeWirdSlot.pages.includes(p)
+                          ).length >= activeWirdSlot.pages.length
                         ? colors.accentGold
                         : colors.pillBorder
                   }`,
                   color: activeWirdSlot.done
                     ? colors.accentEmerald
-                    : (currentWirdStep ?? 1) >= activeWirdSlot.pages.length
+                    : verifiedReadPages.filter((p) =>
+                          activeWirdSlot.pages.includes(p)
+                        ).length >= activeWirdSlot.pages.length
                       ? "#111827"
                       : colors.textPrimary,
                   padding: "0 10px",
@@ -3035,11 +3644,15 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={onLogFreeWirdPages}
+                onClick={handleSafeLogFreePages}
                 title={
-                  isAr
-                    ? "تسجيل 4 صفحات مكتملة في ورد اليوم"
-                    : "Log +4 pages toward today's prayer Wird"
+                  readerMode === "tadabbur"
+                    ? isAr
+                      ? "تسجيل ورد في ختمة التدبر"
+                      : "Log pages toward Khatm Tadabbur"
+                    : isAr
+                      ? "تسجيل ورد في ختمة التلاوة"
+                      : "Log pages toward Khatm Tilawa"
                 }
                 className="qt-tap-btn tnum"
                 style={{
@@ -3048,19 +3661,19 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                   height: 42,
                   borderRadius: 13,
                   backgroundColor:
-                    freeSessionPageNumber >= 4 &&
-                    freeSessionPageNumber % 4 === 0
+                    verifiedReadPages.length >=
+                    (readerMode === "tadabbur" ? 1 : 4)
                       ? `${colors.accentGold}28`
                       : colors.pillBackground,
                   border: `1.2px solid ${
-                    freeSessionPageNumber >= 4 &&
-                    freeSessionPageNumber % 4 === 0
+                    verifiedReadPages.length >=
+                    (readerMode === "tadabbur" ? 1 : 4)
                       ? colors.accentGold
                       : colors.pillBorder
                   }`,
                   color:
-                    freeSessionPageNumber >= 4 &&
-                    freeSessionPageNumber % 4 === 0
+                    verifiedReadPages.length >=
+                    (readerMode === "tadabbur" ? 1 : 4)
                       ? colors.accentGold
                       : colors.textPrimary,
                   padding: "0 10px",
@@ -3080,7 +3693,13 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                     textOverflow: "ellipsis",
                   }}
                 >
-                  {isAr ? "تسجيل +4 ص" : "Log +4p"}
+                  {readerMode === "tadabbur"
+                    ? isAr
+                      ? "تسجيل تدبر"
+                      : "Log Tadabbur"
+                    : isAr
+                      ? "تسجيل تلاوة"
+                      : "Log Tilawa"}
                 </span>
               </button>
             )}
@@ -3572,6 +4191,191 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           >
             ✕
           </button>
+        </div>
+      )}
+
+      {/* Accidental Page-Open Undo Pill (Issue #7: 1-tap don't record / undo accidental page open) */}
+      {accidentalOpenUndo && !skimConfirmBanner && (
+        <div
+          dir={isAr ? "rtl" : "ltr"}
+          data-testid="accidental-open-undo-pill"
+          style={{
+            position: "fixed",
+            bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
+            left: 12,
+            right: 12,
+            margin: "0 auto",
+            width: "fit-content",
+            maxWidth: "calc(100vw - 24px)",
+            zIndex: 49,
+            borderRadius: 999,
+            backgroundColor: colors.cardSurface,
+            border: `1.5px solid ${colors.accentGold}`,
+            padding: "6px 12px",
+            display: "flex",
+            alignItems: "center",
+            gap: 9,
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 12,
+              fontWeight: 700,
+              color: colors.textPrimary,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {accidentalOpenUndo.label}
+          </span>
+          <button
+            type="button"
+            onClick={accidentalOpenUndo.onUndo}
+            className="qt-tap-btn"
+            style={{
+              padding: "4px 10px",
+              borderRadius: 999,
+              backgroundColor: "rgba(239, 68, 68, 0.16)",
+              border: "1px solid rgba(239, 68, 68, 0.5)",
+              color: "#F87171",
+              fontSize: 11.5,
+              fontWeight: 850,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {isAr ? "↩ عدم الاحتساب / تراجع" : "↩ Don't Record / Undo"}
+          </button>
+          <button
+            type="button"
+            onClick={accidentalOpenUndo.onDismiss}
+            style={{
+              color: colors.textSubtle,
+              fontSize: 11.5,
+              padding: "2px 4px",
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Fast-Scroll / Skim Guard Prompt when Completing Wird with Unread Skimmed Pages (Issue #8) */}
+      {skimConfirmBanner && activeWirdSlot && (
+        <div
+          dir={isAr ? "rtl" : "ltr"}
+          data-testid="skim-guard-banner"
+          style={{
+            position: "fixed",
+            bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
+            left: 12,
+            right: 12,
+            margin: "0 auto",
+            maxWidth: 480,
+            zIndex: 50,
+            borderRadius: 18,
+            backgroundColor: colors.cardSurface,
+            border: `1.5px solid ${colors.accentGold}`,
+            padding: "12px 14px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 9,
+            boxShadow: "0 14px 34px rgba(0, 0, 0, 0.5)",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 12.4,
+              fontWeight: 750,
+              color: colors.textPrimary,
+              lineHeight: 1.45,
+            }}
+          >
+            {skimConfirmBanner.verifiedPages.length > 0
+              ? isAr
+                ? `تمت قراءة ${strings.formatNumber(skimConfirmBanner.verifiedPages.length)} من ${strings.formatNumber(skimConfirmBanner.allPages.length)} صفحات بتأنٍّ (التمرير السريع لا يُحسب تلقائياً). كيف تود التسجيل؟`
+                : `You read ${skimConfirmBanner.verifiedPages.length} of ${skimConfirmBanner.allPages.length} pages steadily (fast scrolling isn't auto-counted). What would you like to record?`
+              : isAr
+                ? "يبدو أنك مررت سريعاً على الصفحات للتصفح أو البحث — هل تريد متابعة القراءة أم تسجيل الورد؟"
+                : "It looks like you scrolled quickly through these pages — continue reading or record this Wird anyway?"}
+          </div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 7,
+              flexWrap: "wrap",
+            }}
+          >
+            {skimConfirmBanner.verifiedPages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const pages = skimConfirmBanner.verifiedPages;
+                  setSkimConfirmBanner(null);
+                  activeWirdSlot.onToggleDone(pages);
+                }}
+                className="qt-tap-btn tnum"
+                style={{
+                  flex: 1,
+                  minHeight: 36,
+                  padding: "0 11px",
+                  borderRadius: 11,
+                  backgroundColor: colors.accentEmerald,
+                  color: "#FFFFFF",
+                  fontSize: 11.8,
+                  fontWeight: 850,
+                }}
+              >
+                {isAr
+                  ? `تسجيل المقروء فقط (${strings.formatNumber(skimConfirmBanner.verifiedPages.length)} ص)`
+                  : `Record Read Only (${skimConfirmBanner.verifiedPages.length}p)`}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const pages = skimConfirmBanner.allPages;
+                setSkimConfirmBanner(null);
+                activeWirdSlot.onToggleDone(pages);
+              }}
+              className="qt-tap-btn tnum"
+              style={{
+                flex: 1,
+                minHeight: 36,
+                padding: "0 11px",
+                borderRadius: 11,
+                backgroundColor: `${colors.accentGold}24`,
+                border: `1px solid ${colors.accentGold}`,
+                color: colors.accentGold,
+                fontSize: 11.8,
+                fontWeight: 800,
+              }}
+            >
+              {isAr
+                ? `تسجيل الكل (${strings.formatNumber(skimConfirmBanner.allPages.length)} ص)`
+                : `Record All (${skimConfirmBanner.allPages.length}p)`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSkimConfirmBanner(null)}
+              className="qt-tap-btn"
+              style={{
+                minHeight: 36,
+                padding: "0 11px",
+                borderRadius: 11,
+                backgroundColor: colors.pillBackground,
+                border: `1px solid ${colors.pillBorder}`,
+                color: colors.textSubtle,
+                fontSize: 11.8,
+                fontWeight: 750,
+              }}
+            >
+              {isAr ? "متابعة القراءة" : "Keep Reading"}
+            </button>
+          </div>
         </div>
       )}
 

@@ -11,8 +11,11 @@ import {
   computeStreakAndTodayStats,
   getFourPageRange,
   getNextSlotCountdown,
+  projectStateForTrack,
+  sumPrayerVolumes,
   wrapMushafPage,
 } from "../lib/prayers";
+import { RecitationGuard } from "../engine/recitation-guard";
 import { build48HourAlarmPlan } from "../lib/notifications";
 import {
   DEFAULT_TAFSIR_EDITIONS,
@@ -467,5 +470,138 @@ describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
     expect(
       baqarahInsights.verses["255"].lifeToday.reflectionsAr.length
     ).toBeGreaterThanOrEqual(3);
+  });
+
+  it("supports independent Khatm Tilawa & Khatm Tadabbur timelines and custom per-prayer page volumes (including 0-page rest slots)", () => {
+    const now = new Date("2026-12-16T08:00:00Z");
+    const dualState = sanitizeState({
+      ...DEFAULT_STATE,
+      cursorPage: 41,
+      tilawaPrayerPages: {
+        fajr: 6,
+        dhuhr: 2,
+        asr: 4,
+        maghrib: 4,
+        isha: 4,
+      },
+      tadabburKhatm: {
+        cursorPage: 11,
+        completedKhatmas: 0,
+        prayerPages: {
+          fajr: 2,
+          dhuhr: 0,
+          asr: 0,
+          maghrib: 1,
+          isha: 2,
+        },
+        extraPages: 1,
+        completedSlots: {},
+        completedExtra: {},
+        slotPagesRead: {},
+        bonusPagesByDay: {},
+      },
+    });
+
+    const tilawaProj = projectStateForTrack(dualState, "tilawa");
+    const tadabburProj = projectStateForTrack(dualState, "tadabbur");
+
+    expect(sumPrayerVolumes(tilawaProj.tilawaPrayerPages!)).toBe(20);
+    expect(sumPrayerVolumes(tadabburProj.tilawaPrayerPages!)).toBe(5);
+
+    const tilawaStats = computeStreakAndTodayStats(tilawaProj, now);
+    const tadabburStats = computeStreakAndTodayStats(tadabburProj, now);
+
+    // Tilawa: (604 - 41 + 1 = 564) / 20p/day = 29 days; Tadabbur: (604 - 11 + 1 = 594) / 5p/day = 119 days
+    expect(tilawaStats.daysRemainingForKhatma).toBe(29);
+    expect(tadabburStats.daysRemainingForKhatma).toBe(119);
+
+    const tilawaDay = buildDaySchedule(tilawaProj, now, tilawaProj.cursorPage, now);
+    expect(tilawaDay.schedule.slots[0].assignedPages).toEqual([41, 42, 43, 44, 45, 46]);
+    expect(tilawaDay.schedule.slots[1].assignedPages).toEqual([47, 48]);
+    expect(tilawaDay.nextCursorPage).toBe(61);
+
+    const tadabburDay = buildDaySchedule(tadabburProj, now, tadabburProj.cursorPage, now);
+    expect(tadabburDay.schedule.slots[0].assignedPages).toEqual([11, 12]);
+    expect(tadabburDay.schedule.slots[1].assignedPages).toEqual([]);
+    expect(tadabburDay.schedule.slots[1].scheduledRest).toBe(true);
+    expect(tadabburDay.schedule.slots[1].coveredByExtra).toBe(false);
+    expect(tadabburDay.schedule.slots[2].scheduledRest).toBe(true);
+    expect(tadabburDay.schedule.slots[3].assignedPages).toEqual([13]);
+    expect(tadabburDay.schedule.slots[4].assignedPages).toEqual([14, 15]);
+    expect(tadabburDay.nextCursorPage).toBe(16);
+  });
+
+  it("allows multi-Surah RecitationGuard tracking across consecutive Surahs on the same page while blocking unrelated Surahs", () => {
+    const sampleWords = [
+      { surah: 112, ayah: 4, word: 4, start: 0, end: 1 },
+      { surah: 112, ayah: 4, word: 5, start: 1, end: 2 },
+      { surah: 113, ayah: 1, word: 1, start: 2, end: 3 },
+      { surah: 113, ayah: 1, word: 2, start: 3, end: 4 },
+      { surah: 2, ayah: 1, word: 1, start: 4, end: 5 },
+    ];
+    const guard = new RecitationGuard(sampleWords, {
+      surah: new Set([112, 113]),
+    });
+
+    const mkPos = (
+      surah: number,
+      ayah: number,
+      word: number,
+      timeMs: number
+    ) => ({
+      type: "position" as const,
+      v: 1 as const,
+      timeMs,
+      referenceVersion: "v3",
+      expected: { surah, ayah, word },
+      observed: [
+        {
+          word: { surah, ayah, word },
+          span: {
+            start: { surah, ayah, word },
+            end: { surah, ayah, word },
+          },
+          confidence: 0.92,
+          cost: 0,
+          per: 0,
+        },
+      ],
+      state: "locked" as const,
+    });
+
+    const ev1 = guard.push(mkPos(112, 4, 5, 100));
+    expect(ev1).toHaveLength(1);
+
+    // Seamless transition from end of Surah 112 into Surah 113 word 1
+    const ev2 = guard.push(mkPos(113, 1, 1, 300));
+    expect(ev2).toHaveLength(1);
+    const ev2Pos = ev2[0] as ReturnType<typeof mkPos>;
+    expect(ev2Pos.observed[0].word.surah).toBe(113);
+
+    // Out-of-set Surah 2 is rejected cleanly
+    const evBlocked = guard.push(mkPos(2, 1, 1, 500));
+    expect(evBlocked).toHaveLength(0);
+  });
+
+  it("breaks reading log session continuity on accidental/manual page jumps and allows deleting transient sessions", () => {
+    quranRepo.clearReadingLog();
+    const t0 = 1_700_000_000_000;
+    const s1 = quranRepo.recordReading(2, 1, t0, true);
+    expect(s1).toBeTruthy();
+    const s1Cont = quranRepo.recordReading(2, 2, t0 + 4_000, true);
+    expect(s1Cont).toBe(s1);
+
+    // Manual jump / breakReadingSession prevents merging into s1, and deleting s2 leaves only s1
+    quranRepo.breakReadingSession();
+    const s2 = quranRepo.recordReading(18, 1, t0 + 6_000, false);
+    expect(s2).toBeTruthy();
+    expect(s2).not.toBe(s1);
+    expect(quranRepo.getReadingSessions()).toHaveLength(2);
+
+    quranRepo.deleteReadingSession(s2!);
+    const remaining = quranRepo.getReadingSessions();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].surah).toBe(2);
+    expect(remaining[0].to).toBe(2);
   });
 });

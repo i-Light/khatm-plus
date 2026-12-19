@@ -704,9 +704,22 @@ class QuranRepository {
     return readingLog.live(this.readReadingLog());
   }
 
+  /** Breaks active continuity (e.g. after fast scrolling / skimming) so skipped intermediate verses are never bridged as read. */
+  breakReadingSession(): void {
+    this.activeReadingSessionId = null;
+  }
+
   /** `verse` of `surahId` was read (it stayed in front of the reader long enough). `startHint`: the topmost verse on screen. */
-  recordReading(surahId: number, verse: number, startHint: number | null = null): void {
-    if (surahId < 1 || surahId > 114 || verse < 1) return;
+  recordReading(
+    surahId: number,
+    verse: number,
+    startHint: number | null = null,
+    allowContinuity = true
+  ): string | null {
+    if (surahId < 1 || surahId > 114 || verse < 1) return null;
+    if (!allowContinuity) {
+      this.activeReadingSessionId = null;
+    }
     const now = Date.now();
     const r = readingLog.credit(
       this.readReadingLog(),
@@ -714,14 +727,19 @@ class QuranRepository {
       surahId,
       verse,
       now,
-      () => now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0"),
-      startHint,
+      () =>
+        now.toString(36) +
+        Math.floor(Math.random() * 1296)
+          .toString(36)
+          .padStart(2, "0"),
+      allowContinuity ? startHint : null,
       SRC_WEB
     );
     this.activeReadingSessionId = r.id;
     this.writeReadingLog(readingLog.prune(r.list, now));
     this.markDirty(`s:${r.id}`);
     this.notifyLocalChange();
+    return r.id;
   }
 
   deleteReadingSession(id: string): void {

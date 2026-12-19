@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-export const OFFLINE_CACHE_NAME = "quran-tajweed-offline-v3";
+export const OFFLINE_CACHE_NAME = "quran-tajweed-offline-v5";
 const COMPLETE_MARKER_KEY = "quran_tajweed_offline_complete_v1";
 
 export interface OfflineState {

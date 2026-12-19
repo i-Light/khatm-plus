@@ -50,9 +50,11 @@ export interface TadabburStudyViewProps {
   colors: ThemeColors;
   activeWirdSlot?: {
     label: string;
+    basePageCount?: number;
     pages: number[];
     done: boolean;
     onToggleDone: () => void;
+    onUndoExtraPage?: (page: number) => void;
   } | null;
   effectiveWirdPages?: number[];
   pagesReadToday: number;
@@ -80,6 +82,7 @@ type ActiveAyahStudyTab = "tafsir" | "connections" | "prophetic" | "life";
 
 interface AlignedTadabburWord {
   index: number;
+  endIndex: number;
   text: string;
   arGloss: string;
   enGloss: string;
@@ -91,7 +94,11 @@ function buildAlignedVerseWords(
   rawWords: Array<{ index: number; text: string; arGloss: string; enGloss: string }>
 ): AlignedTadabburWord[] {
   if (v.words.length === rawWords.length) {
-    return rawWords.map((w, i) => ({ ...w, glyphText: v.words[i] }));
+    return rawWords.map((w, i) => ({
+      ...w,
+      endIndex: w.index,
+      glyphText: v.words[i],
+    }));
   }
   if (rawWords.length === v.words.length + 1 && rawWords.length >= 2) {
     let mergeAt = rawWords.findIndex(
@@ -108,6 +115,7 @@ function buildAlignedVerseWords(
         const next = rawWords[i + 1];
         merged.push({
           index: rawWords[i].index,
+          endIndex: next.index,
           text: `${rawWords[i].text} ${next.text}`,
           arGloss: [rawWords[i].arGloss, next.arGloss].filter(Boolean).join(" "),
           enGloss: [rawWords[i].enGloss, next.enGloss].filter(Boolean).join(" "),
@@ -118,6 +126,7 @@ function buildAlignedVerseWords(
       } else {
         merged.push({
           ...rawWords[i],
+          endIndex: rawWords[i].index,
           glyphText: v.words[gIdx],
         });
         gIdx += 1;
@@ -127,6 +136,7 @@ function buildAlignedVerseWords(
   }
   return rawWords.map((w, i) => ({
     ...w,
+    endIndex: w.index,
     glyphText: i < v.words.length ? v.words[i] : undefined,
   }));
 }
@@ -238,6 +248,7 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
       <article
         data-ayah={v.verseNumber}
         data-surah={vSid}
+        data-page={v.page}
         data-verse-key={v.verseKey}
         style={{
           marginBottom: 14,
@@ -250,7 +261,8 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
           boxShadow: colors.isDark
             ? "0 3px 14px rgba(0, 0, 0, 0.22)"
             : "0 2px 10px rgba(0, 0, 0, 0.04)",
-          contentVisibility: activeTab === null ? "auto" : "visible",
+          contentVisibility:
+            activeTab === null && !isVoiceActiveAyah ? "auto" : "visible",
           containIntrinsicSize: "auto 210px",
         }}
       >
@@ -385,14 +397,21 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
           }}
         >
           {uthmaniWords.map((w) => {
-            const isTilawaWord = activeVoiceWordIndex === w.index;
-            const isWbwPlaying = playingWordIndex === w.index;
+            const isTilawaWord =
+              activeVoiceWordIndex !== null &&
+              activeVoiceWordIndex >= w.index &&
+              activeVoiceWordIndex <= w.endIndex;
+            const isWbwPlaying =
+              playingWordIndex !== null &&
+              playingWordIndex >= w.index &&
+              playingWordIndex <= w.endIndex;
             const gloss = isAr ? w.arGloss || w.enGloss : w.enGloss;
 
             return (
               <button
                 key={w.index}
                 type="button"
+                data-voice-word-active={isTilawaWord ? "1" : undefined}
                 onClick={() =>
                   onWordTap({
                     surahId: vSid,
@@ -828,6 +847,27 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
     }));
   }, [surahId, initialVerse, verses.length, isWirdStream]);
 
+  // Automatically expand rendered Tadabbur cards ahead of live voice recitation
+  useEffect(() => {
+    if (isWirdStream || !activeVoiceAyah) return;
+    if (
+      (activeVoiceSurah === null || activeVoiceSurah === surahId) &&
+      activeVoiceAyah + 10 > visibleLimit &&
+      visibleLimit < verses.length
+    ) {
+      setVisibleLimit((prev) =>
+        Math.min(verses.length, Math.max(prev + 24, activeVoiceAyah + 16))
+      );
+    }
+  }, [
+    isWirdStream,
+    activeVoiceAyah,
+    activeVoiceSurah,
+    surahId,
+    visibleLimit,
+    verses.length,
+  ]);
+
   const distinctSurahIds = useMemo(() => {
     const s = new Set<number>();
     s.add(surahId);
@@ -1114,6 +1154,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
         overflowY: "auto",
         overflowX: "hidden",
         overscrollBehaviorY: "contain",
+        overflowAnchor: "none",
         padding: "10px 12px 24px",
         WebkitOverflowScrolling: "touch",
       }}
@@ -1254,9 +1295,60 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
           const wirdStepIdx = wirdPages.indexOf(v.page);
           const stepInWird = wirdStepIdx >= 0 ? wirdStepIdx + 1 : null;
           const totalWirdPages = wirdPages.length;
+          const baseCount = activeWirdSlot?.basePageCount ?? totalWirdPages;
+          const isFirstVerseOfExtraWirdPage =
+            isWirdStream &&
+            wirdStepIdx >= baseCount &&
+            (idx === 0 || renderedVerses[idx - 1].page !== v.page);
 
           return (
             <React.Fragment key={`${v.verseKey}_p${v.page}_${idx}`}>
+              {isFirstVerseOfExtraWirdPage && (
+                <div
+                  data-wird-page={v.page}
+                  dir={isAr ? "rtl" : "ltr"}
+                  style={{
+                    margin: "8px 0 10px",
+                    padding: "7px 12px",
+                    borderRadius: 12,
+                    backgroundColor: `${colors.accentGold}18`,
+                    border: `1px solid ${colors.accentGold}66`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    flexWrap: "wrap",
+                    fontSize: 11.8,
+                  }}
+                >
+                  <span style={{ fontWeight: 800, color: colors.accentGold }}>
+                    {isAr
+                      ? `✦ صفحة إضافية مفتوحة • ص ${strings.formatNumber(v.page)}`
+                      : `✦ Extra Unlocked Page • p. ${v.page}`}
+                  </span>
+                  {activeWirdSlot?.onUndoExtraPage && (
+                    <button
+                      type="button"
+                      onClick={() => activeWirdSlot.onUndoExtraPage?.(v.page)}
+                      className="qt-tap-btn tnum"
+                      style={{
+                        padding: "3px 9px",
+                        borderRadius: 999,
+                        backgroundColor: "rgba(239, 68, 68, 0.16)",
+                        border: "1px solid rgba(239, 68, 68, 0.45)",
+                        color: "#F87171",
+                        fontSize: 11.2,
+                        fontWeight: 800,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {isAr
+                        ? `↩ عدم احتساب ص ${strings.formatNumber(v.page)}`
+                        : `↩ Don't Record p. ${v.page}`}
+                    </button>
+                  )}
+                </div>
+              )}
               {showSurahStartHeader && (
                 <div style={{ margin: idx === 0 ? "0 0 10px" : "20px 0 10px" }}>
                   <SurahOrnamentHeaderBanner

@@ -12,6 +12,7 @@ import type {
   AppState,
   ComputedDaySchedule,
   HomeSectionTab,
+  KhatmTrackId,
   PrayerId,
 } from "../types";
 import {
@@ -19,6 +20,8 @@ import {
   formatCairoTime,
   formatPageRange,
   getCairoDateParts,
+  PRAYER_META,
+  resolvePrayerVolumes,
   type NextSlotCountdown,
 } from "../lib/prayers";
 import { hasRenewedNiyyahToday } from "../data/niyyahRewardsData";
@@ -50,8 +53,40 @@ import {
   VoiceWaveIcon,
 } from "./AppIcons";
 
+export interface DualKhatmTrackBundle {
+  track: KhatmTrackId;
+  state: AppState;
+  todaySchedule: ComputedDaySchedule;
+  sevenDays: ComputedDaySchedule[];
+  countdown: NextSlotCountdown;
+  stats: {
+    pagesReadToday: number;
+    slotsDoneToday: number;
+    streakDays: number;
+    yesterdayMissedSlots: number;
+    projectedFinishDateLabel: string;
+    daysRemainingForKhatma: number;
+  };
+}
+
+export interface DualKhatmOverview {
+  activeTrack: KhatmTrackId;
+  tilawa: DualKhatmTrackBundle;
+  tadabbur: DualKhatmTrackBundle;
+}
+
 interface UnifiedHomeScreenProps {
   state: AppState;
+  rawState: AppState;
+  dualKhatm: DualKhatmOverview;
+  onSelectKhatmTrack: (track: KhatmTrackId) => void;
+  onUpdatePrayerVolume: (
+    track: KhatmTrackId,
+    slot: PrayerId | "extra",
+    pages: number
+  ) => void;
+  onApplyVolumeToAllPrayers: (track: KhatmTrackId, pagesEach: number) => void;
+  onStartVoiceFromHome: () => void;
   strings: AppStrings;
   colors: ThemeColors;
   todaySchedule: ComputedDaySchedule;
@@ -75,10 +110,14 @@ interface UnifiedHomeScreenProps {
   onToggleSimPlay: () => void;
   onSetSimSpeed: (speed: number) => void;
   onResetSimLive: () => void;
-  onOpenWirdSlot: (pages: number[], slotId: PrayerId | "extra") => void;
-  onToggleSlotDone: (slotId: PrayerId) => void;
-  onToggleExtraDone: () => void;
-  onAdvanceCatchUp: (pagesCount: number) => void;
+  onOpenWirdSlot: (
+    pages: number[],
+    slotId: PrayerId | "extra",
+    track?: KhatmTrackId
+  ) => void;
+  onToggleSlotDone: (slotId: PrayerId, track?: KhatmTrackId) => void;
+  onToggleExtraDone: (track?: KhatmTrackId) => void;
+  onAdvanceCatchUp: (pagesCount: number, track?: KhatmTrackId) => void;
   onOpenSurah: (surahId: number, initialVerse: number) => void;
   onOpenSurahFromVoice: (surahId: number, initialVerse: number) => void;
   onOpenPage: (page: number) => void;
@@ -137,6 +176,12 @@ const LiveCountdownText: React.FC<{
 
 export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   state,
+  rawState: _rawState,
+  dualKhatm,
+  onSelectKhatmTrack,
+  onUpdatePrayerVolume,
+  onApplyVolumeToAllPrayers,
+  onStartVoiceFromHome,
   strings,
   colors,
   todaySchedule,
@@ -214,20 +259,13 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     tilawaState.isFreeMode &&
     (tilawaState.isListening || tilawaState.isInitializing);
 
-  const handleDirectVoiceTap = async () => {
-    if (isDirectActive) {
-      await tilawaEngine.stopListening();
-      return;
-    }
-    try {
-      await tilawaEngine.startFreeListening();
-    } catch (err) {
-      onShowToast(
-        err instanceof Error && err.message
-          ? err.message
-          : strings.voiceMicPermissionRequired
-      );
-    }
+  const activeTrack = dualKhatm.activeTrack;
+  const companionTrack: KhatmTrackId =
+    activeTrack === "tadabbur" ? "tilawa" : "tadabbur";
+  const companionBundle = dualKhatm[companionTrack];
+
+  const handleDirectVoiceTap = () => {
+    onStartVoiceFromHome();
   };
 
   const isFriday = useMemo(() => new Date().getDay() === 5, []);
@@ -289,7 +327,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
       isha: false,
     };
     for (const s of todaySchedule.slots) {
-      rec[s.id] = Boolean(s.done || s.coveredByExtra);
+      rec[s.id] = Boolean(s.done || s.coveredByExtra || s.scheduledRest);
     }
     return rec;
   }, [todaySchedule.slots]);
@@ -384,8 +422,11 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     );
   }, [isAr, countdown.sublabel]);
 
-  const formatRangeLocalized = (pages: number[]) => {
+  const formatRangeLocalized = (pages: number[], scheduledRest = false) => {
     if (!pages.length) {
+      if (scheduledRest) {
+        return isAr ? "راحة مجدولة (0 ص)" : "Scheduled rest (0p)";
+      }
       return isAr ? "0 ص (مُغطّى بالزيادة)" : "0p (Covered by extra)";
     }
     const first = pages[0] ?? 1;
@@ -396,6 +437,150 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     return isAr
       ? `ص ${strings.formatNumber(first)}–${strings.formatNumber(last)}`
       : formatPageRange(pages);
+  };
+
+  const renderDualKhatmSwitcher = () => {
+    const tracks: Array<{
+      id: KhatmTrackId;
+      icon: string;
+      titleAr: string;
+      titleEn: string;
+      accent: string;
+      bundle: DualKhatmTrackBundle;
+    }> = [
+      {
+        id: "tilawa",
+        icon: "📖",
+        titleAr: "ختمة التلاوة",
+        titleEn: "Khatm Tilawa",
+        accent: colors.accentEmerald,
+        bundle: dualKhatm.tilawa,
+      },
+      {
+        id: "tadabbur",
+        icon: "🌱",
+        titleAr: "ختمة التدبر",
+        titleEn: "Khatm Tadabbur",
+        accent: colors.accentGold,
+        bundle: dualKhatm.tadabbur,
+      },
+    ];
+
+    return (
+      <div
+        role="tablist"
+        aria-label={isAr ? "مسارا الختمة" : "Dual Khatm Tracks"}
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: 8,
+        }}
+      >
+        {tracks.map((tr) => {
+          const selected = activeTrack === tr.id;
+          const dailyGoal = tr.bundle.state.dailyPagesGoal || 1;
+          const cursor = tr.bundle.state.cursorPage;
+          const daysLeft = tr.bundle.stats.daysRemainingForKhatma;
+          const pct = Math.min(100, Math.round(((cursor - 1) / 604) * 100));
+          return (
+            <button
+              key={tr.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              data-khatm-track={tr.id}
+              onClick={() => onSelectKhatmTrack(tr.id)}
+              className="qt-tap-btn tnum"
+              style={{
+                borderRadius: 17,
+                padding: "10px 12px",
+                textAlign: "start",
+                backgroundColor: selected
+                  ? `${tr.accent}1d`
+                  : colors.cardSurface,
+                border: `${selected ? "1.6px" : "1px"} solid ${
+                  selected ? tr.accent : colors.cardBorder
+                }`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 5,
+                boxShadow: selected ? `0 6px 18px ${tr.accent}24` : "none",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 6,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 850,
+                    color: selected ? tr.accent : colors.textPrimary,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                  }}
+                >
+                  <span>{tr.icon}</span>
+                  <span>{isAr ? tr.titleAr : tr.titleEn}</span>
+                </span>
+                <span
+                  style={{
+                    fontSize: 10.4,
+                    fontWeight: 800,
+                    padding: "1px 7px",
+                    borderRadius: 999,
+                    backgroundColor: `${tr.accent}22`,
+                    color: tr.accent,
+                  }}
+                >
+                  {isAr ? `${dailyGoal} ص/يوم` : `${dailyGoal}p/d`}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  fontSize: 11.2,
+                  color: colors.textSubtle,
+                  gap: 6,
+                }}
+              >
+                <span>
+                  {isAr ? `ص ${cursor}/604 (${pct}%)` : `p. ${cursor}/604 (${pct}%)`}
+                </span>
+                <span style={{ fontWeight: 750, color: tr.accent }}>
+                  {isAr ? `~${daysLeft} يوم` : `~${daysLeft}d`}
+                </span>
+              </div>
+              <div
+                style={{
+                  width: "100%",
+                  height: 4,
+                  borderRadius: 999,
+                  backgroundColor: colors.pillBackground,
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.max(3, pct)}%`,
+                    height: "100%",
+                    borderRadius: 999,
+                    backgroundColor: tr.accent,
+                  }}
+                />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    );
   };
 
   return (
@@ -675,6 +860,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               className="qt-section-enter"
               style={{ display: "flex", flexDirection: "column", gap: 12 }}
             >
+              {/* Dual Khatm Track Switcher: Khatm Tilawa vs Khatm Tadabbur */}
+              {renderDualKhatmSwitcher()}
+
               {/* Editorial Gouache Sanctuary Hero Card with Asymmetric Scenic White Space */}
               <section
                 className="qt-sacred-card"
@@ -906,7 +1094,11 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       type="button"
                       className="qt-tap-btn"
                       onClick={() =>
-                        onOpenWirdSlot(countdown.pages, countdown.slotId)
+                        onOpenWirdSlot(
+                          countdown.pages,
+                          countdown.slotId,
+                          activeTrack
+                        )
                       }
                       style={{
                         minHeight: 44,
@@ -938,8 +1130,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       className={`qt-tap-btn ${isDirectActive ? "qt-pulse" : ""}`}
                       title={
                         isAr
-                          ? "اقرأ بصوتك للانتقال التلقائي للآية"
-                          : "Recite aloud to jump straight to your verse"
+                          ? "افتح المصحف وابدأ التلاوة والمتابعة الصوتية فوراً"
+                          : "Open Quran & start live recitation follow-along immediately"
                       }
                       aria-label="Voice direct recitation"
                       style={{
@@ -1373,14 +1565,18 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                           <button
                             type="button"
                             className="qt-tap-btn"
-                            onClick={() =>
-                              onOpenWirdSlot(
-                                todaySchedule.slots[0]?.assignedPages ?? [
-                                  state.cursorPage,
-                                ],
-                                "extra"
-                              )
-                            }
+                            onClick={() => {
+                              const extraVol = Math.max(
+                                1,
+                                todaySchedule.extraSlot.volumePages ?? 1
+                              );
+                              const extraPages = Array.from(
+                                { length: extraVol },
+                                (_, idx) =>
+                                  ((state.cursorPage - 1 + idx) % 604) + 1
+                              );
+                              onOpenWirdSlot(extraPages, "extra", activeTrack);
+                            }}
                             style={{
                               height: 36,
                               padding: "0 11px",
@@ -1402,7 +1598,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                           <button
                             type="button"
                             className="qt-tap-btn"
-                            onClick={onToggleExtraDone}
+                            onClick={() => onToggleExtraDone(activeTrack)}
                             style={{
                               height: 36,
                               padding: "0 11px",
@@ -1445,9 +1641,16 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 {/* 5 Obligatory Daily Prayer Timeline Cards */}
                 {todaySchedule.slots.map((slot, slotIdx) => {
                   const vis = PRAYER_VISUALS[slot.id];
-                  const isNext = countdown.slotId === slot.id && !slot.done;
-                  const isCompleted = Boolean(slot.done || slot.coveredByExtra);
+                  const isNext =
+                    countdown.slotId === slot.id &&
+                    !slot.done &&
+                    !slot.scheduledRest;
+                  const isCompleted = Boolean(
+                    slot.done || slot.coveredByExtra || slot.scheduledRest
+                  );
                   const isLastSlot = slotIdx === todaySchedule.slots.length - 1;
+                  const companionSlot =
+                    companionBundle.todaySchedule.slots[slotIdx];
                   const ctx = quranRepo.getPageRangeContext(slot.assignedPages);
                   const firstSurah: SurahInfo | null = ctx.firstSurah;
                   const lastSurah: SurahInfo | null = ctx.lastSurah;
@@ -1708,7 +1911,10 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                                 }}
                               >
                                 <span>
-                                  {formatRangeLocalized(slot.assignedPages)}
+                                  {formatRangeLocalized(
+                                    slot.assignedPages,
+                                    Boolean(slot.scheduledRest)
+                                  )}
                                 </span>
                                 {!slot.coveredByExtra &&
                                   slot.assignedPages.length > 0 && (
@@ -1765,7 +1971,18 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                                   )}
                               </div>
 
-                              {slot.coveredByExtra ? (
+                              {slot.scheduledRest ? (
+                                <div
+                                  style={{
+                                    fontSize: 11.6,
+                                    color: colors.textSubtle,
+                                  }}
+                                >
+                                  {isAr
+                                    ? "مُعيّن كوقت راحة (0 صفحات لهذه الصلاة)"
+                                    : "Set to 0 pages on this Khatm track"}
+                                </div>
+                              ) : slot.coveredByExtra ? (
                                 <div
                                   style={{
                                     fontSize: 11.6,
@@ -1808,7 +2025,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                                     slot.assignedPages.length > 0
                                       ? slot.assignedPages
                                       : [state.cursorPage],
-                                    slot.id
+                                    slot.id,
+                                    activeTrack
                                   )
                                 }
                                 style={{
@@ -1835,17 +2053,38 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                               >
                                 <OpenMushafIcon size={14} />
                                 <span>
-                                  {slot.coveredByExtra
+                                  {slot.coveredByExtra || slot.scheduledRest
                                     ? isAr
                                       ? "+ زيادة"
                                       : "+ Extra"
-                                    : isAr
-                                      ? "قراءة"
-                                      : "Read"}
+                                    : activeTrack === "tadabbur"
+                                      ? isAr
+                                        ? "تدبر"
+                                        : "Study"
+                                      : isAr
+                                        ? "قراءة"
+                                        : "Read"}
                                 </span>
                               </button>
 
-                              {slot.coveredByExtra && !slot.done ? (
+                              {slot.scheduledRest && !slot.done ? (
+                                <span
+                                  style={{
+                                    height: 36,
+                                    padding: "0 11px",
+                                    borderRadius: 11,
+                                    backgroundColor: colors.pillBackground,
+                                    border: `1px solid ${colors.pillBorder}`,
+                                    color: colors.textSubtle,
+                                    fontSize: 11.4,
+                                    fontWeight: 750,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                  }}
+                                >
+                                  {isAr ? "0 ص" : "0p"}
+                                </span>
+                              ) : slot.coveredByExtra && !slot.done ? (
                                 <span
                                   style={{
                                     height: 36,
@@ -1868,7 +2107,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                                 <button
                                   type="button"
                                   className="qt-tap-btn"
-                                  onClick={() => onToggleSlotDone(slot.id)}
+                                  onClick={() =>
+                                    onToggleSlotDone(slot.id, activeTrack)
+                                  }
                                   aria-pressed={slot.done}
                                   style={{
                                     height: 36,
@@ -1895,13 +2136,151 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                                         ? "مكتمل"
                                         : "Done"
                                       : isAr
-                                        ? `+${strings.formatNumber(slot.assignedPages.length || 4)} ص`
-                                        : `+${slot.assignedPages.length || 4}p`}
+                                        ? `+${strings.formatNumber(slot.assignedPages.length || 1)} ص`
+                                        : `+${slot.assignedPages.length || 1}p`}
                                   </span>
                                 </button>
                               )}
                             </div>
                           </div>
+
+                          {/* Companion Track Inline Bar (shows BOTH Tilawa & Tadabbur expectations on every prayer!) */}
+                          {companionSlot && (
+                            <div
+                              className="tnum"
+                              style={{
+                                borderRadius: 12,
+                                padding: "7px 10px",
+                                backgroundColor:
+                                  companionTrack === "tadabbur"
+                                    ? `${colors.accentGold}12`
+                                    : `${colors.accentEmerald}12`,
+                                border: `1px dashed ${
+                                  companionTrack === "tadabbur"
+                                    ? `${colors.accentGold}55`
+                                    : `${colors.accentEmerald}55`
+                                }`,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  fontSize: 11.6,
+                                  fontWeight: 750,
+                                  color:
+                                    companionTrack === "tadabbur"
+                                      ? colors.accentGold
+                                      : colors.accentEmerald,
+                                }}
+                              >
+                                <span>
+                                  {companionTrack === "tadabbur" ? "🌱" : "📖"}
+                                </span>
+                                <span>
+                                  {companionTrack === "tadabbur"
+                                    ? isAr
+                                      ? "ورد التدبر:"
+                                      : "Tadabbur:"
+                                    : isAr
+                                      ? "ورد التلاوة:"
+                                      : "Tilawa:"}
+                                </span>
+                                <strong style={{ color: colors.textPrimary }}>
+                                  {formatRangeLocalized(
+                                    companionSlot.assignedPages,
+                                    Boolean(companionSlot.scheduledRest)
+                                  )}
+                                </strong>
+                                {companionSlot.assignedPages.length > 0 && (
+                                  <span style={{ color: colors.textSubtle }}>
+                                    ({companionSlot.assignedPages.length}{
+                                    isAr ? " ص" : "p"})
+                                  </span>
+                                )}
+                              </div>
+
+                              <div style={{ display: "flex", gap: 5 }}>
+                                <button
+                                  type="button"
+                                  className="qt-tap-btn"
+                                  onClick={() =>
+                                    onOpenWirdSlot(
+                                      companionSlot.assignedPages.length > 0
+                                        ? companionSlot.assignedPages
+                                        : [companionBundle.state.cursorPage],
+                                      companionSlot.id,
+                                      companionTrack
+                                    )
+                                  }
+                                  style={{
+                                    height: 28,
+                                    padding: "0 9px",
+                                    borderRadius: 8,
+                                    backgroundColor: colors.cardSurface,
+                                    border: `1px solid ${colors.cardBorder}`,
+                                    color: colors.textPrimary,
+                                    fontSize: 11.2,
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  {companionTrack === "tadabbur"
+                                    ? isAr
+                                      ? "تدبر"
+                                      : "Study"
+                                    : isAr
+                                      ? "تلاوة"
+                                      : "Read"}
+                                </button>
+                                {!companionSlot.scheduledRest && (
+                                  <button
+                                    type="button"
+                                    className="qt-tap-btn"
+                                    onClick={() =>
+                                      onToggleSlotDone(
+                                        companionSlot.id,
+                                        companionTrack
+                                      )
+                                    }
+                                    style={{
+                                      height: 28,
+                                      padding: "0 9px",
+                                      borderRadius: 8,
+                                      backgroundColor: companionSlot.done
+                                        ? companionTrack === "tadabbur"
+                                          ? colors.accentGold
+                                          : colors.accentEmerald
+                                        : "transparent",
+                                      border: `1px solid ${
+                                        companionTrack === "tadabbur"
+                                          ? colors.accentGold
+                                          : colors.accentEmerald
+                                      }`,
+                                      color: companionSlot.done
+                                        ? "#FFFFFF"
+                                        : companionTrack === "tadabbur"
+                                          ? colors.accentGold
+                                          : colors.accentEmerald,
+                                      fontSize: 11.2,
+                                      fontWeight: 800,
+                                    }}
+                                  >
+                                    {companionSlot.done
+                                      ? "✓"
+                                      : isAr
+                                        ? "إتمام"
+                                        : "Done"}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
                         </article>
                       </div>
 
@@ -2377,6 +2756,274 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               className="qt-section-enter"
               style={{ display: "flex", flexDirection: "column", gap: 12 }}
             >
+              {/* Dual Khatm Switcher (Tilawa vs Tadabbur Timelines) */}
+              {renderDualKhatmSwitcher()}
+
+              {/* Per-Prayer Volume & Expectations Customizer for Active Track (Tilawa or Tadabbur) */}
+              {(() => {
+                const trackVols = resolvePrayerVolumes(state);
+                const trackAccent =
+                  activeTrack === "tadabbur"
+                    ? colors.accentGold
+                    : colors.accentEmerald;
+                const extraVol = Math.max(
+                  1,
+                  todaySchedule.extraSlot.volumePages ??
+                    (activeTrack === "tadabbur" ? 1 : 4)
+                );
+                const presets =
+                  activeTrack === "tadabbur"
+                    ? [
+                        { pages: 1, ar: "1 ص/صلاة (5/يوم)", en: "1p/prayer (5/d)" },
+                        { pages: 2, ar: "2 ص/صلاة (10/يوم)", en: "2p/prayer (10/d)" },
+                        { pages: 3, ar: "3 ص/صلاة (15/يوم)", en: "3p/prayer (15/d)" },
+                      ]
+                    : [
+                        { pages: 2, ar: "2 ص/صلاة (شهران)", en: "2p/prayer (2 mo)" },
+                        { pages: 4, ar: "4 ص/صلاة (شهر)", en: "4p/prayer (30d)" },
+                        { pages: 8, ar: "8 ص/صلاة (15 يوم)", en: "8p/prayer (15d)" },
+                      ];
+                return (
+                  <div
+                    className="qt-sacred-card tnum"
+                    style={{
+                      borderRadius: 20,
+                      backgroundColor: colors.cardSurface,
+                      border: `1.2px solid ${trackAccent}66`,
+                      padding: "14px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 10,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 13.8, fontWeight: 850 }}>
+                          {activeTrack === "tadabbur"
+                            ? isAr
+                              ? "🌱 مقدار ختمة التدبر لكل صلاة"
+                              : "🌱 Khatm Tadabbur Volume per Prayer"
+                            : isAr
+                              ? "📖 مقدار ختمة التلاوة لكل صلاة"
+                              : "📖 Khatm Tilawa Volume per Prayer"}
+                        </div>
+                        <div style={{ fontSize: 11.4, color: colors.textSubtle }}>
+                          {isAr
+                            ? `الإجمالي اليومي: ${goalPages} ص/يوم • الختم المتوقع خلال ~${daysRemainingForKhatma} يوم`
+                            : `Daily expectation: ${goalPages}p/day • Finishes in ~${daysRemainingForKhatma} days`}
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                        {presets.map((pr) => (
+                          <button
+                            key={pr.pages}
+                            type="button"
+                            className="qt-tap-btn"
+                            onClick={() =>
+                              onApplyVolumeToAllPrayers(activeTrack, pr.pages)
+                            }
+                            style={{
+                              padding: "4px 9px",
+                              borderRadius: 999,
+                              backgroundColor: `${trackAccent}18`,
+                              border: `1px solid ${trackAccent}66`,
+                              color: trackAccent,
+                              fontSize: 11,
+                              fontWeight: 800,
+                            }}
+                          >
+                            {isAr ? pr.ar : pr.en}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                        gap: 7,
+                      }}
+                    >
+                      {PRAYER_META.map((pm) => {
+                        const val = trackVols[pm.id] ?? 1;
+                        return (
+                          <div
+                            key={pm.id}
+                            style={{
+                              borderRadius: 13,
+                              padding: "8px 10px",
+                              backgroundColor: colors.pillBackground,
+                              border: `1px solid ${colors.pillBorder}`,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 6,
+                            }}
+                          >
+                            <span style={{ fontSize: 12.4, fontWeight: 800 }}>
+                              {isAr ? pm.nameAr : pm.nameEn}
+                            </span>
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 5,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className="qt-tap-btn"
+                                aria-label={`Decrease ${pm.nameEn} pages`}
+                                onClick={() =>
+                                  onUpdatePrayerVolume(
+                                    activeTrack,
+                                    pm.id,
+                                    Math.max(0, val - 1)
+                                  )
+                                }
+                                style={{
+                                  width: 26,
+                                  height: 26,
+                                  borderRadius: 8,
+                                  backgroundColor: colors.cardSurface,
+                                  border: `1px solid ${colors.cardBorder}`,
+                                  fontWeight: 850,
+                                }}
+                              >
+                                −
+                              </button>
+                              <span
+                                style={{
+                                  minWidth: 34,
+                                  textAlign: "center",
+                                  fontSize: 12.2,
+                                  fontWeight: 850,
+                                  color: val === 0 ? colors.textSubtle : trackAccent,
+                                }}
+                              >
+                                {val} {isAr ? "ص" : "p"}
+                              </span>
+                              <button
+                                type="button"
+                                className="qt-tap-btn"
+                                aria-label={`Increase ${pm.nameEn} pages`}
+                                onClick={() =>
+                                  onUpdatePrayerVolume(
+                                    activeTrack,
+                                    pm.id,
+                                    Math.min(25, val + 1)
+                                  )
+                                }
+                                style={{
+                                  width: 26,
+                                  height: 26,
+                                  borderRadius: 8,
+                                  backgroundColor: colors.cardSurface,
+                                  border: `1px solid ${colors.cardBorder}`,
+                                  fontWeight: 850,
+                                }}
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* Sahar / Pre-Fajr Optional Volume */}
+                      <div
+                        style={{
+                          borderRadius: 13,
+                          padding: "8px 10px",
+                          backgroundColor: `${PRAYER_VISUALS.extra.accent}14`,
+                          border: `1px solid ${PRAYER_VISUALS.extra.accent}44`,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 6,
+                        }}
+                      >
+                        <span style={{ fontSize: 12.2, fontWeight: 800 }}>
+                          {isAr ? "قيام السحر" : "Sahar"}
+                        </span>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 5,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="qt-tap-btn"
+                            aria-label="Decrease Sahar pages"
+                            onClick={() =>
+                              onUpdatePrayerVolume(
+                                activeTrack,
+                                "extra",
+                                Math.max(1, extraVol - 1)
+                              )
+                            }
+                            style={{
+                              width: 26,
+                              height: 26,
+                              borderRadius: 8,
+                              backgroundColor: colors.cardSurface,
+                              border: `1px solid ${colors.cardBorder}`,
+                              fontWeight: 850,
+                            }}
+                          >
+                            −
+                          </button>
+                          <span
+                            style={{
+                              minWidth: 34,
+                              textAlign: "center",
+                              fontSize: 12.2,
+                              fontWeight: 850,
+                              color: PRAYER_VISUALS.extra.accent,
+                            }}
+                          >
+                            {extraVol} {isAr ? "ص" : "p"}
+                          </span>
+                          <button
+                            type="button"
+                            className="qt-tap-btn"
+                            aria-label="Increase Sahar pages"
+                            onClick={() =>
+                              onUpdatePrayerVolume(
+                                activeTrack,
+                                "extra",
+                                Math.min(20, extraVol + 1)
+                              )
+                            }
+                            style={{
+                              width: 26,
+                              height: 26,
+                              borderRadius: 8,
+                              backgroundColor: colors.cardSurface,
+                              border: `1px solid ${colors.cardBorder}`,
+                              fontWeight: 850,
+                            }}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* 2x2 KPI Tiles */}
               <div
                 style={{
@@ -2899,10 +3546,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     </thead>
                     <tbody>
                       {sevenDays.map((day, dIdx) => {
-                        const dayRange = [
-                          day.slots[0].assignedPages[0],
-                          day.slots[4].assignedPages[3],
-                        ];
+                        const dayRange = day.slots.flatMap(
+                          (s) => s.assignedPages
+                        );
                         return (
                           <tr key={day.dateKey}>
                             <td
@@ -2973,7 +3619,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                             >
                               <button
                                 type="button"
-                                onClick={() => onOpenPage(dayRange[0])}
+                                onClick={() =>
+                                  onOpenPage(dayRange[0] ?? state.cursorPage)
+                                }
                                 style={{
                                   padding: "3px 8px",
                                   borderRadius: 8,

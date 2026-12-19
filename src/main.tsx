@@ -22,7 +22,9 @@ if ("serviceWorker" in navigator) {
             .filter(
               (k) =>
                 k === "quran-tajweed-offline-v1" ||
-                k === "quran-tajweed-offline-v2"
+                k === "quran-tajweed-offline-v2" ||
+                k === "quran-tajweed-offline-v3" ||
+                k === "quran-tajweed-offline-v4"
             )
             .map((k) => caches.delete(k))
         )
