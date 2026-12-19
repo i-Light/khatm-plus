@@ -31,13 +31,30 @@ export function resolvePrayerSkyPhase(
 }
 
 interface SkyPalette {
-  gradStart: string;
-  gradMid: string;
-  gradEnd: string;
-  horizonGlow: string;
+  skyDeep: string;
+  skyMid: string;
+  skyVista: string;
+  quietScrim: string;
+  quietScrimMid: string;
+  horizonCore: string;
+  horizonAmber: string;
+  wallCobaltDark: string;
+  wallCobaltMid: string;
+  wallCobaltLight: string;
+  litGoldBright: string;
+  litGoldMid: string;
+  litGoldShadow: string;
+  duneFar: string;
+  duneNear: string;
+  tileDark: string;
+  tileMid: string;
+  tileLineCool: string;
+  tileLineWarm: string;
+  beamStart: string;
+  beamEnd: string;
   celestialGold: string;
-  archStroke: string;
   showStars: boolean;
+  starOpacity: number;
   showCrescent: boolean;
   showSunOrb: boolean;
   sunCy: number;
@@ -50,186 +67,382 @@ function getSkyPalette(phase: PrayerSkyPhase, isDark: boolean): SkyPalette {
     switch (phase) {
       case "sahar":
         return {
-          gradStart: "#070B1A",
-          gradMid: "#0E1A30",
-          gradEnd: "#132928",
-          horizonGlow: "rgba(226, 176, 74, 0.24)",
-          celestialGold: "#F3C969",
-          archStroke: "rgba(226, 176, 74, 0.22)",
+          skyDeep: "#03091C",
+          skyMid: "#071B46",
+          skyVista: "#0E3678",
+          quietScrim: "rgba(3, 9, 28, 0.92)",
+          quietScrimMid: "rgba(5, 16, 44, 0.68)",
+          horizonCore: "#FFF1BE",
+          horizonAmber: "#F2BC52",
+          wallCobaltDark: "#051436",
+          wallCobaltMid: "#0A2864",
+          wallCobaltLight: "#134594",
+          litGoldBright: "#FFF2C2",
+          litGoldMid: "#F5C458",
+          litGoldShadow: "#D6932A",
+          duneFar: "#103A7C",
+          duneNear: "#092354",
+          tileDark: "#030B22",
+          tileMid: "#0A2760",
+          tileLineCool: "rgba(96, 165, 250, 0.22)",
+          tileLineWarm: "rgba(255, 232, 163, 0.44)",
+          beamStart: "rgba(247, 200, 96, 0.56)",
+          beamEnd: "rgba(247, 200, 96, 0.03)",
+          celestialGold: "#FCE29A",
           showStars: true,
+          starOpacity: 0.95,
           showCrescent: true,
           showSunOrb: false,
-          sunCy: 96,
-          labelAr: "ثلث الليل الآخر • وقت السَّحَر",
-          labelEn: "Last Third of Night • Sahar",
+          sunCy: 176,
+          labelAr: "وقت السَّحَر",
+          labelEn: "Sahar • Last Third",
         };
       case "fajr":
         return {
-          gradStart: "#0B1628",
-          gradMid: "#153243",
-          gradEnd: "#2B3A3B",
-          horizonGlow: "rgba(242, 184, 102, 0.30)",
-          celestialGold: "#F6C97B",
-          archStroke: "rgba(16, 185, 129, 0.28)",
+          skyDeep: "#05122C",
+          skyMid: "#0C2B5E",
+          skyVista: "#1B538A",
+          quietScrim: "rgba(5, 17, 42, 0.90)",
+          quietScrimMid: "rgba(9, 30, 66, 0.66)",
+          horizonCore: "#FFF0CA",
+          horizonAmber: "#F5A864",
+          wallCobaltDark: "#071B44",
+          wallCobaltMid: "#0F3472",
+          wallCobaltLight: "#1B549C",
+          litGoldBright: "#FFF1CE",
+          litGoldMid: "#F7C06D",
+          litGoldShadow: "#D98A3C",
+          duneFar: "#1A4C82",
+          duneNear: "#0D2D60",
+          tileDark: "#05132E",
+          tileMid: "#0D316B",
+          tileLineCool: "rgba(125, 185, 252, 0.22)",
+          tileLineWarm: "rgba(255, 226, 168, 0.45)",
+          beamStart: "rgba(248, 193, 110, 0.56)",
+          beamEnd: "rgba(248, 193, 110, 0.04)",
+          celestialGold: "#FDE0A6",
           showStars: true,
+          starOpacity: 0.55,
           showCrescent: false,
           showSunOrb: true,
-          sunCy: 132,
-          labelAr: "مطلع الفجر • قرآن الفجر كان مشهودًا",
-          labelEn: "Fajr Dawn • Witnessed Recitation",
+          sunCy: 204,
+          labelAr: "مطلع الفجر",
+          labelEn: "Fajr Dawn",
         };
       case "dhuhr":
         return {
-          gradStart: "#0B1F22",
-          gradMid: "#113332",
-          gradEnd: "#1C3B2F",
-          horizonGlow: "rgba(232, 185, 84, 0.32)",
-          celestialGold: "#F9D67A",
-          archStroke: "rgba(232, 185, 84, 0.26)",
+          skyDeep: "#051A3B",
+          skyMid: "#0B376E",
+          skyVista: "#16629E",
+          quietScrim: "rgba(5, 24, 54, 0.90)",
+          quietScrimMid: "rgba(9, 41, 84, 0.64)",
+          horizonCore: "#FFF9DC",
+          horizonAmber: "#F7CC65",
+          wallCobaltDark: "#07224C",
+          wallCobaltMid: "#0E3F82",
+          wallCobaltLight: "#1A61AB",
+          litGoldBright: "#FFF8DA",
+          litGoldMid: "#F8CE67",
+          litGoldShadow: "#DDA032",
+          duneFar: "#175894",
+          duneNear: "#0D3970",
+          tileDark: "#051A3C",
+          tileMid: "#0E3C7A",
+          tileLineCool: "rgba(125, 200, 255, 0.24)",
+          tileLineWarm: "rgba(255, 241, 184, 0.48)",
+          beamStart: "rgba(250, 212, 108, 0.62)",
+          beamEnd: "rgba(250, 212, 108, 0.05)",
+          celestialGold: "#FFF0B3",
           showStars: false,
-          showCrescent: false,
-          showSunOrb: true,
-          sunCy: 48,
-          labelAr: "ظهيرة النور • استراحة القلب بالقرآن",
-          labelEn: "Dhuhr Zenith • Midday Sanctuary",
-        };
-      case "asr":
-        return {
-          gradStart: "#141D24",
-          gradMid: "#242D29",
-          gradEnd: "#382F21",
-          horizonGlow: "rgba(238, 168, 73, 0.34)",
-          celestialGold: "#F4B956",
-          archStroke: "rgba(238, 168, 73, 0.26)",
-          showStars: false,
-          showCrescent: false,
-          showSunOrb: true,
-          sunCy: 86,
-          labelAr: "أصيل العصر • سكينة آخر النهار",
-          labelEn: "Asr Golden Hour • Afternoon Calm",
-        };
-      case "maghrib":
-        return {
-          gradStart: "#151226",
-          gradMid: "#2D1E33",
-          gradEnd: "#462729",
-          horizonGlow: "rgba(244, 143, 98, 0.34)",
-          celestialGold: "#F6AD6D",
-          archStroke: "rgba(244, 162, 97, 0.26)",
-          showStars: true,
+          starOpacity: 0,
           showCrescent: false,
           showSunOrb: true,
           sunCy: 138,
-          labelAr: "شفق المغرب • إقبال الليل بالآيات",
-          labelEn: "Maghrib Dusk • Evening Horizon",
+          labelAr: "ظهيرة النور",
+          labelEn: "Dhuhr Zenith",
+        };
+      case "asr":
+        return {
+          skyDeep: "#071633",
+          skyMid: "#103164",
+          skyVista: "#1E5588",
+          quietScrim: "rgba(7, 21, 49, 0.90)",
+          quietScrimMid: "rgba(13, 37, 76, 0.66)",
+          horizonCore: "#FFF0BD",
+          horizonAmber: "#F3AC42",
+          wallCobaltDark: "#081E46",
+          wallCobaltMid: "#113875",
+          wallCobaltLight: "#1D569A",
+          litGoldBright: "#FFF0BE",
+          litGoldMid: "#F5B94C",
+          litGoldShadow: "#D48422",
+          duneFar: "#1B4B80",
+          duneNear: "#0E2F62",
+          tileDark: "#061634",
+          tileMid: "#0F3570",
+          tileLineCool: "rgba(116, 178, 248, 0.22)",
+          tileLineWarm: "rgba(255, 224, 150, 0.48)",
+          beamStart: "rgba(246, 185, 78, 0.62)",
+          beamEnd: "rgba(246, 185, 78, 0.05)",
+          celestialGold: "#FCD782",
+          showStars: false,
+          starOpacity: 0,
+          showCrescent: false,
+          showSunOrb: true,
+          sunCy: 168,
+          labelAr: "أصيل العصر",
+          labelEn: "Asr Golden Hour",
+        };
+      case "maghrib":
+        return {
+          skyDeep: "#060E29",
+          skyMid: "#10245B",
+          skyVista: "#224386",
+          quietScrim: "rgba(6, 14, 41, 0.91)",
+          quietScrimMid: "rgba(12, 26, 68, 0.68)",
+          horizonCore: "#FFEAB8",
+          horizonAmber: "#F49446",
+          wallCobaltDark: "#07163E",
+          wallCobaltMid: "#102D6E",
+          wallCobaltLight: "#1C4996",
+          litGoldBright: "#FFEEC2",
+          litGoldMid: "#F7B552",
+          litGoldShadow: "#D67B29",
+          duneFar: "#1B3D7A",
+          duneNear: "#0D2458",
+          tileDark: "#050F2B",
+          tileMid: "#0E2B68",
+          tileLineCool: "rgba(110, 168, 250, 0.23)",
+          tileLineWarm: "rgba(255, 220, 148, 0.48)",
+          beamStart: "rgba(247, 176, 82, 0.60)",
+          beamEnd: "rgba(247, 176, 82, 0.04)",
+          celestialGold: "#FCD283",
+          showStars: true,
+          starOpacity: 0.72,
+          showCrescent: false,
+          showSunOrb: true,
+          sunCy: 208,
+          labelAr: "شفق المغرب",
+          labelEn: "Maghrib Dusk",
         };
       case "isha":
       default:
         return {
-          gradStart: "#060B16",
-          gradMid: "#0D1A2B",
-          gradEnd: "#0E2625",
-          horizonGlow: "rgba(16, 185, 129, 0.24)",
-          celestialGold: "#E8B954",
-          archStroke: "rgba(16, 185, 129, 0.24)",
+          skyDeep: "#030A20",
+          skyMid: "#081E50",
+          skyVista: "#113D84",
+          quietScrim: "rgba(3, 10, 32, 0.92)",
+          quietScrimMid: "rgba(6, 20, 54, 0.68)",
+          horizonCore: "#FFF2C2",
+          horizonAmber: "#F3B948",
+          wallCobaltDark: "#05143A",
+          wallCobaltMid: "#0B2A6B",
+          wallCobaltLight: "#14499B",
+          litGoldBright: "#FFF3C6",
+          litGoldMid: "#F6C354",
+          litGoldShadow: "#D69028",
+          duneFar: "#113D82",
+          duneNear: "#09255A",
+          tileDark: "#030B24",
+          tileMid: "#0B2966",
+          tileLineCool: "rgba(99, 170, 255, 0.23)",
+          tileLineWarm: "rgba(255, 232, 164, 0.46)",
+          beamStart: "rgba(246, 195, 84, 0.58)",
+          beamEnd: "rgba(246, 195, 84, 0.03)",
+          celestialGold: "#FCE397",
           showStars: true,
+          starOpacity: 0.95,
           showCrescent: true,
           showSunOrb: false,
-          sunCy: 90,
-          labelAr: "سكون العشاء • خلوة التلاوة والتدبر",
-          labelEn: "Isha Night • Quiet Reflection",
+          sunCy: 170,
+          labelAr: "سكون العشاء",
+          labelEn: "Isha Sanctuary",
         };
     }
   }
 
-  // Light / Sepia Illuminated Manuscript Palettes
-  switch (phase) {
-    case "fajr":
-      return {
-        gradStart: "#E6F2EE",
-        gradMid: "#F3EFE2",
-        gradEnd: "#F9E7CB",
-        horizonGlow: "rgba(180, 105, 14, 0.16)",
-        celestialGold: "#B4690E",
-        archStroke: "rgba(13, 122, 95, 0.22)",
-        showStars: false,
-        showCrescent: false,
-        showSunOrb: true,
-        sunCy: 126,
-        labelAr: "مطلع الفجر • قرآن الفجر كان مشهودًا",
-        labelEn: "Fajr Dawn • Witnessed Recitation",
-      };
-    case "dhuhr":
-    case "asr":
-      return {
-        gradStart: "#EFE6CE",
-        gradMid: "#F6EDD9",
-        gradEnd: "#E6F0EA",
-        horizonGlow: "rgba(163, 106, 10, 0.16)",
-        celestialGold: "#A36A0A",
-        archStroke: "rgba(13, 122, 95, 0.20)",
-        showStars: false,
-        showCrescent: false,
-        showSunOrb: true,
-        sunCy: phase === "dhuhr" ? 48 : 84,
-        labelAr:
-          phase === "dhuhr"
-            ? "ظهيرة النور • استراحة القلب بالقرآن"
-            : "أصيل العصر • سكينة آخر النهار",
-        labelEn:
-          phase === "dhuhr"
-            ? "Dhuhr Zenith • Midday Sanctuary"
-            : "Asr Golden Hour • Afternoon Calm",
-      };
-    case "maghrib":
-      return {
-        gradStart: "#F2E2D4",
-        gradMid: "#F5E9D6",
-        gradEnd: "#E9DFD5",
-        horizonGlow: "rgba(180, 83, 9, 0.16)",
-        celestialGold: "#B45309",
-        archStroke: "rgba(163, 106, 10, 0.22)",
-        showStars: false,
-        showCrescent: false,
-        showSunOrb: true,
-        sunCy: 132,
-        labelAr: "شفق المغرب • إقبال الليل بالآيات",
-        labelEn: "Maghrib Dusk • Evening Horizon",
-      };
-    case "sahar":
-    case "isha":
-    default:
-      return {
-        gradStart: "#E4ECE9",
-        gradMid: "#EFE9D8",
-        gradEnd: "#EAE2CC",
-        horizonGlow: "rgba(13, 122, 95, 0.14)",
-        celestialGold: "#A36A0A",
-        archStroke: "rgba(13, 122, 95, 0.20)",
-        showStars: true,
-        showCrescent: true,
-        showSunOrb: false,
-        sunCy: 80,
-        labelAr:
-          phase === "sahar"
-            ? "ثلث الليل الآخر • وقت السَّحَر"
-            : "سكون العشاء • خلوة التلاوة والتدبر",
-        labelEn:
-          phase === "sahar"
-            ? "Last Third of Night • Sahar"
-            : "Isha Night • Quiet Reflection",
-      };
-  }
+  // Light / Sepia Daylight & Illuminated Gouache Palettes:
+  // Preserves crisp dark-ink readability in the quiet reading zone while rendering
+  // cobalt-lapis and warm ochre-gold gouache architecture in the open scenic vista.
+  const labelMap: Record<
+    PrayerSkyPhase,
+    { ar: string; en: string; sunCy: number; crescent: boolean; stars: boolean }
+  > = {
+    sahar: {
+      ar: "وقت السَّحَر",
+      en: "Sahar • Last Third",
+      sunCy: 174,
+      crescent: true,
+      stars: true,
+    },
+    fajr: {
+      ar: "مطلع الفجر",
+      en: "Fajr Dawn",
+      sunCy: 202,
+      crescent: false,
+      stars: false,
+    },
+    dhuhr: {
+      ar: "ظهيرة النور",
+      en: "Dhuhr Zenith",
+      sunCy: 138,
+      crescent: false,
+      stars: false,
+    },
+    asr: {
+      ar: "أصيل العصر",
+      en: "Asr Golden Hour",
+      sunCy: 168,
+      crescent: false,
+      stars: false,
+    },
+    maghrib: {
+      ar: "شفق المغرب",
+      en: "Maghrib Dusk",
+      sunCy: 206,
+      crescent: false,
+      stars: true,
+    },
+    isha: {
+      ar: "سكون العشاء",
+      en: "Isha Sanctuary",
+      sunCy: 170,
+      crescent: true,
+      stars: true,
+    },
+  };
+  const meta = labelMap[phase];
+
+  return {
+    skyDeep: "#EEF3F8",
+    skyMid: "#D8E6F3",
+    skyVista: "#9CC0E3",
+    quietScrim: "rgba(247, 244, 235, 0.95)",
+    quietScrimMid: "rgba(245, 241, 230, 0.78)",
+    horizonCore: "#FFF8DE",
+    horizonAmber: "#F5C663",
+    wallCobaltDark: "#1B4275",
+    wallCobaltMid: "#275996",
+    wallCobaltLight: "#3B75B5",
+    litGoldBright: "#FFF7DA",
+    litGoldMid: "#F5C65D",
+    litGoldShadow: "#D49632",
+    duneFar: "#5889BE",
+    duneNear: "#37679E",
+    tileDark: "#DCE7F2",
+    tileMid: "#2A5B96",
+    tileLineCool: "rgba(255, 255, 255, 0.34)",
+    tileLineWarm: "rgba(255, 245, 205, 0.65)",
+    beamStart: "rgba(248, 204, 102, 0.64)",
+    beamEnd: "rgba(248, 204, 102, 0.06)",
+    celestialGold: "#D9921E",
+    showStars: meta.stars,
+    starOpacity: 0.75,
+    showCrescent: meta.crescent,
+    showSunOrb: !meta.crescent,
+    sunCy: meta.sunCy,
+    labelAr: meta.ar,
+    labelEn: meta.en,
+  };
 }
 
+// Sparse, organic celestial starlight pinpoints placed in the open upper sky vista
+const SCENIC_STARS: ReadonlyArray<{
+  cx: number;
+  cy: number;
+  r: number;
+  delay: string;
+}> = [
+  { cx: 256, cy: 28, r: 0.85, delay: "0.9s" },
+  { cx: 298, cy: 20, r: 1.1, delay: "0.2s" },
+  { cx: 330, cy: 46, r: 0.8, delay: "1.4s" },
+  { cx: 358, cy: 16, r: 1.35, delay: "0.7s" },
+  { cx: 386, cy: 36, r: 0.95, delay: "2.0s" },
+  { cx: 416, cy: 15, r: 1.45, delay: "0.1s" },
+  { cx: 446, cy: 30, r: 0.9, delay: "1.8s" },
+  { cx: 478, cy: 14, r: 1.25, delay: "1.1s" },
+  { cx: 512, cy: 22, r: 1.35, delay: "0.5s" },
+  { cx: 346, cy: 72, r: 0.85, delay: "2.3s" },
+  { cx: 310, cy: 62, r: 0.75, delay: "1.6s" },
+  { cx: 432, cy: 52, r: 0.9, delay: "1.2s" },
+];
+
 /**
- * 1. Dynamic 6-Phase Celestial Mihrab & Islamic Girih Horizon SVG Illustration
+ * 1. Editorial Gouache & Risograph Sanctuary Riwaq Illustration (`CelestialMihrabBackdrop`)
+ *
+ * Composed specifically as an overlay-ready architectural backdrop:
+ * - `inline-start` (~58%): Serene, low-frequency celestial negative space for high-contrast UI typography.
+ * - `inline-end` (~42%, anchored via `xMaxYMid slice` so arches never clip on narrow screens):
+ *   Receding perspective Mamluk courtyard arcade (riwaq) crowned with stepped crenellations in deep royal
+ *   cobalt & luminous saffron-gold gouache, 3D sunlit inner arch soffits, stippled halftone light transitions,
+ *   rolling twilight horizon ridges, and long diagonal shafts of warm light across cobalt courtyard tiles.
  */
 export const CelestialMihrabBackdrop: React.FC<{
   phase: PrayerSkyPhase;
   isDark: boolean;
-}> = ({ phase, isDark }) => {
+  isArabic?: boolean;
+}> = ({ phase, isDark, isArabic = true }) => {
   const sky = getSkyPalette(phase, isDark);
+  const uid = `sacred-${phase}-${isDark ? "d" : "l"}`;
+
+  // Sculpted cusped Mamluk / Andalusian pointed ogee arch cutout
+  const buildCuspedOgeeArchHole = (
+    xL: number,
+    xR: number,
+    yBase: number,
+    yImpost: number,
+    yApex: number
+  ): string => {
+    const xM = (xL + xR) / 2;
+    const w = xR - xL;
+    const pinch = Math.min(3.8, w * 0.054);
+    const swell = Math.min(3.2, w * 0.044);
+    const yLobe = yImpost - w * 0.14;
+    const yHaunch = yImpost - w * 0.45;
+    return [
+      `M ${xL} ${yBase}`,
+      `L ${xL} ${yImpost}`,
+      `C ${xL + pinch} ${yImpost - 3}, ${xL + pinch} ${yLobe + 3}, ${xL} ${yLobe}`,
+      `C ${xL - swell} ${yHaunch + 9}, ${xM - w * 0.23} ${yApex + 11}, ${xM} ${yApex}`,
+      `C ${xM + w * 0.23} ${yApex + 11}, ${xR + swell} ${yHaunch + 9}, ${xR} ${yLobe}`,
+      `C ${xR - pinch} ${yLobe + 3}, ${xR - pinch} ${yImpost - 3}, ${xR} ${yImpost}`,
+      `L ${xR} ${yBase}`,
+      "Z",
+    ].join(" ");
+  };
+
+  const yFloor = 236;
+
+  // Three perspective-receding colonnade arch bays anchored to xMax (x = 384..600)
+  // Lowered roofline (y = 68..122) keeps y = 0..52 pure starry sky so top pills never collide with merlons!
+  const bay1Hole = buildCuspedOgeeArchHole(398, 438, yFloor + 1, 188, 148);
+  const bay2Hole = buildCuspedOgeeArchHole(452, 508, yFloor + 1, 178, 126);
+  const bay3Hole = buildCuspedOgeeArchHole(526, 590, yFloor + 1, 166, 102);
+
+  // Diagonal perspective colonnade roofline receding from foreground right (606, 68)
+  // down to a sculpted freestanding Mamluk corner pier & cornice at (384, 122)
+  const colonnadeWall = [
+    `M 384 ${yFloor + 1}`,
+    "L 384 127",
+    "L 379 123",
+    "L 379 119",
+    "L 606 66",
+    `L 606 ${yFloor + 1}`,
+    "Z",
+  ].join(" ");
+
+  const compoundColonnadePath = `${colonnadeWall} ${bay1Hole} ${bay2Hole} ${bay3Hole}`;
+
+  // Stepped Mamluk roofline crenellations (shurfat) receding along the diagonal cornice (y peaks at 52..106)
+  const roofSlope = (66 - 119) / (606 - 379);
+  const corniceYAt = (x: number) => 119 + (x - 379) * roofSlope;
+  const merlonCenters = [400, 428, 460, 496, 536, 580];
+
+  // Perspective courtyard tile courses & radial joints fanning across y = 236..340
+  const tileCoursesY = [246, 258, 273, 291, 313, 337];
+  const vpX = 420;
+  const vpY = 180;
+  const radialTargetsX = [170, 232, 292, 350, 406, 462, 520, 580, 646, 720];
 
   return (
     <div
@@ -239,139 +452,507 @@ export const CelestialMihrabBackdrop: React.FC<{
         inset: 0,
         pointerEvents: "none",
         overflow: "hidden",
-        backgroundImage: `radial-gradient(circle at 18% 72%, ${sky.horizonGlow} 0%, transparent 66%), linear-gradient(170deg, ${sky.gradStart} 0%, ${sky.gradMid} 56%, ${sky.gradEnd} 100%)`,
+        backgroundColor: sky.skyDeep,
       }}
     >
       <svg
-        viewBox="0 0 420 175"
-        preserveAspectRatio="xMidYMid meet"
+        viewBox="0 0 600 340"
+        preserveAspectRatio="xMaxYMid slice"
         style={{
           position: "absolute",
           inset: 0,
           width: "100%",
           height: "100%",
+          transform: isArabic ? "scaleX(-1)" : undefined,
+          transformOrigin: "center",
         }}
       >
-        {/* Subtle Mamluk 8-Fold Girih Rosette Watermark on Left Horizon */}
-        <g
-          transform="translate(74, 88)"
-          stroke={sky.archStroke}
-          strokeWidth="0.9"
-          fill="none"
-          opacity={isDark ? 0.65 : 0.55}
-        >
-          <circle r="68" strokeDasharray="3 4" />
-          <circle r="48" />
-          <rect x="-34" y="-34" width="68" height="68" />
+        <defs>
+          {/* 1. Deep Atmospheric Gouache Sky Vault */}
+          <linearGradient id={`${uid}-sky`} x1="0.1" y1="0" x2="0.85" y2="0.95">
+            <stop offset="0%" stopColor={sky.skyDeep} />
+            <stop offset="52%" stopColor={sky.skyMid} />
+            <stop offset="100%" stopColor={sky.skyVista} />
+          </linearGradient>
+
+          {/* 2. Radiant Vertical Cerulean-to-Butter-Gold Sky Seen Inside the Open Arches */}
+          <linearGradient id={`${uid}-arch-vista`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={sky.wallCobaltLight} />
+            <stop offset="44%" stopColor={sky.skyVista} />
+            <stop offset="74%" stopColor={sky.horizonAmber} />
+            <stop offset="100%" stopColor={sky.horizonCore} />
+          </linearGradient>
+
+          {/* Soft ambient golden bloom spreading outward from the arch horizon */}
+          <radialGradient
+            id={`${uid}-horizon-glow`}
+            cx="492"
+            cy="226"
+            r="175"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop offset="0%" stopColor={sky.horizonCore} stopOpacity="0.95" />
+            <stop offset="42%" stopColor={sky.horizonAmber} stopOpacity="0.62" />
+            <stop offset="76%" stopColor={sky.skyVista} stopOpacity="0.18" />
+            <stop offset="100%" stopColor={sky.skyMid} stopOpacity="0" />
+          </radialGradient>
+
+          {/* 3. Sunlit Butter-Gold Gouache Inner Vaults & Soffits */}
+          <linearGradient id={`${uid}-lit-gold`} x1="0" y1="0" x2="0.25" y2="1">
+            <stop offset="0%" stopColor={sky.litGoldBright} />
+            <stop offset="54%" stopColor={sky.litGoldMid} />
+            <stop offset="100%" stopColor={sky.litGoldShadow} />
+          </linearGradient>
+
+          {/* 4. Rich Royal Ultramarine / Cobalt Perspective Colonnade Wall */}
+          <linearGradient id={`${uid}-cobalt-wall`} x1="0" y1="0" x2="0.92" y2="1">
+            <stop offset="0%" stopColor={sky.wallCobaltLight} />
+            <stop offset="52%" stopColor={sky.wallCobaltMid} />
+            <stop offset="100%" stopColor={sky.wallCobaltDark} />
+          </linearGradient>
+
+          {/* Warm Stippled Rim-Light Wash Across Upper Sunward Colonnade Spandrels */}
+          <linearGradient id={`${uid}-spandrel-rim`} x1="0" y1="0" x2="0.65" y2="0.85">
+            <stop offset="0%" stopColor={sky.litGoldBright} stopOpacity="0.58" />
+            <stop offset="38%" stopColor={sky.litGoldMid} stopOpacity="0.26" />
+            <stop offset="75%" stopColor={sky.litGoldMid} stopOpacity="0" />
+          </linearGradient>
+
+          {/* 6. Perspective Cobalt Courtyard Tile Floor */}
+          <linearGradient id={`${uid}-courtyard`} x1="0" y1="0" x2="1" y2="0.25">
+            <stop offset="0%" stopColor={sky.tileDark} />
+            <stop offset="34%" stopColor={sky.tileDark} />
+            <stop offset="68%" stopColor={sky.tileMid} />
+            <stop offset="100%" stopColor={sky.wallCobaltDark} />
+          </linearGradient>
+
+          {/* 7. Smooth Horizontal Fade Mask for Courtyard Tile Grid */}
+          <linearGradient id={`${uid}-tile-fade`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#000000" stopOpacity="0" />
+            <stop offset="32%" stopColor="#000000" stopOpacity="0" />
+            <stop offset="58%" stopColor="#FFFFFF" stopOpacity="0.78" />
+            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="1" />
+          </linearGradient>
+          <mask id={`${uid}-tile-mask`}>
+            <rect x="0" y={yFloor} width="600" height="106" fill={`url(#${uid}-tile-fade)`} />
+          </mask>
+
+          {/* 8. Long Warm Diagonal Light Shafts Cast Across the Blue Courtyard Tiles */}
+          <linearGradient id={`${uid}-light-beam`} x1="0.75" y1="0" x2="0.15" y2="1">
+            <stop
+              offset="0%"
+              stopColor={sky.litGoldBright}
+              stopOpacity={isDark ? "0.88" : "0.80"}
+            />
+            <stop
+              offset="48%"
+              stopColor={sky.litGoldMid}
+              stopOpacity={isDark ? "0.58" : "0.52"}
+            />
+            <stop offset="100%" stopColor={sky.beamEnd} />
+          </linearGradient>
+
+          {/* 9. Copy-Safe Directional Sanctuary Scrim (Protects Typography on inline-start) */}
+          <linearGradient id={`${uid}-copy-scrim`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor={sky.quietScrim} />
+            <stop offset="44%" stopColor={sky.quietScrimMid} />
+            <stop offset="59%" stopColor={sky.quietScrimMid} stopOpacity="0.08" />
+            <stop offset="70%" stopColor={sky.quietScrimMid} stopOpacity="0" />
+          </linearGradient>
+
+          {/* 10. Discrete Halftone Gouache / Risograph Stipple Filter for Rim Transitions */}
+          <filter id={`${uid}-stipple-rim`} x="-5%" y="-5%" width="110%" height="110%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.68"
+              numOctaves="3"
+              seed="23"
+              stitchTiles="stitch"
+              result="dots"
+            />
+            <feComponentTransfer in="dots" result="discreteDots">
+              <feFuncA type="discrete" tableValues="0 0 0.35 0.75 1" />
+            </feComponentTransfer>
+            <feComposite in="SourceGraphic" in2="discreteDots" operator="in" />
+          </filter>
+
+          {/* 11. Subtle Gouache Chalk Texture on Solid Architectural Volumes */}
+          <filter id={`${uid}-gouache-grain`} x="-5%" y="-5%" width="110%" height="110%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.76"
+              numOctaves="3"
+              seed="11"
+              stitchTiles="stitch"
+              result="noise"
+            />
+            <feColorMatrix
+              in="noise"
+              type="matrix"
+              values="0 0 0 0 1
+                      0 0 0 0 0.88
+                      0 0 0 0 0.60
+                      0 0 0 0.26 -0.04"
+              result="warmDots"
+            />
+            <feComposite
+              in="warmDots"
+              in2="SourceGraphic"
+              operator="in"
+              result="clippedDots"
+            />
+            <feBlend in="SourceGraphic" in2="clippedDots" mode="soft-light" />
+          </filter>
+
+          {/* 12. Fine Full-Card Paper Grain */}
+          <filter id={`${uid}-paper-grain`} x="0%" y="0%" width="100%" height="100%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.86"
+              numOctaves="2"
+              seed="5"
+              stitchTiles="stitch"
+              result="paper"
+            />
+            <feColorMatrix
+              in="paper"
+              type="matrix"
+              values="0 0 0 0 1
+                      0 0 0 0 0.96
+                      0 0 0 0 0.88
+                      0 0 0 0.05 0"
+            />
+          </filter>
+
+          <clipPath id={`${uid}-courtyard-clip`}>
+            <rect x="0" y={yFloor} width="600" height="106" />
+          </clipPath>
+          <clipPath id={`${uid}-arch-interior-clip`}>
+            <rect x="384" y="70" width="222" height={yFloor - 69} />
+          </clipPath>
+        </defs>
+
+        {/* LAYER 1: Deep Atmospheric Gouache Sky Vault */}
+        <rect x="0" y="0" width="600" height={yFloor + 2} fill={`url(#${uid}-sky)`} />
+
+        {/* Ambient Golden Horizon Bloom */}
+        <ellipse
+          cx="492"
+          cy="222"
+          rx="178"
+          ry="124"
+          fill={`url(#${uid}-horizon-glow)`}
+        />
+
+        {/* Radiant Cerulean-to-Butter-Gold Sky Window Directly Inside the Three Open Arches */}
+        <g clipPath={`url(#${uid}-arch-interior-clip)`}>
           <rect
-            x="-34"
-            y="-34"
-            width="68"
-            height="68"
-            transform="rotate(45)"
+            x="384"
+            y="88"
+            width="222"
+            height={yFloor - 87}
+            fill={`url(#${uid}-arch-vista)`}
           />
-          <circle r="18" />
+          {/* Stippled Gouache Halftone Shimmer Across the Mid-Arch Twilight Band */}
+          <rect
+            x="384"
+            y="128"
+            width="222"
+            height="86"
+            fill={sky.litGoldBright}
+            opacity="0.28"
+            filter={`url(#${uid}-stipple-rim)`}
+          />
+          {/* Celestial Sun / Dawn / Dusk Luminous Orb Framed Cleanly Inside Principal Arch */}
+          {sky.showSunOrb && (
+            <g>
+              <circle
+                cx="480"
+                cy={Math.min(Math.max(sky.sunCy - 6, 152), 208)}
+                r="26"
+                fill={sky.horizonCore}
+                opacity="0.45"
+              />
+              <circle
+                cx="480"
+                cy={Math.min(Math.max(sky.sunCy - 6, 152), 208)}
+                r="12.5"
+                fill="#FFFDF2"
+                opacity="0.94"
+              />
+            </g>
+          )}
+          {/* Subtle Distant Horizon Parapet Line Inside the Arches */}
+          <path
+            d={`M 384 ${yFloor - 14} Q 456 ${yFloor - 22} 524 ${yFloor - 17} Q 568 ${yFloor - 13} 606 ${yFloor - 20} L 606 ${yFloor + 1} L 384 ${yFloor + 1} Z`}
+            fill={sky.horizonAmber}
+            opacity="0.34"
+          />
         </g>
 
-        {/* Pointed Mosque Mihrab Arch Silhouette */}
-        <path
-          d="M 18 175 L 18 98 Q 18 42 74 22 Q 130 42 130 98 L 130 175"
-          fill="none"
-          stroke={sky.archStroke}
-          strokeWidth="1.25"
-          opacity="0.72"
-        />
-        <path
-          d="M 28 175 L 28 102 Q 28 52 74 34 Q 120 52 120 102 L 120 175"
-          fill="none"
-          stroke={sky.archStroke}
-          strokeWidth="0.75"
-          strokeDasharray="2.5 3.5"
-          opacity="0.55"
-        />
-
-        {/* Sun / Dawn Horizon Orb */}
-        {sky.showSunOrb && (
-          <g opacity={isDark ? 0.55 : 0.35}>
-            <circle cx="74" cy={sky.sunCy} r="28" fill={sky.horizonGlow} />
-            <circle cx="74" cy={sky.sunCy} r="13" fill={sky.celestialGold} />
-          </g>
-        )}
-
-        {/* Crescent Moon */}
-        {sky.showCrescent && (
-          <g transform="translate(66, 46)" opacity={isDark ? 0.85 : 0.45}>
-            <path
-              d="M 10 -11 A 13 13 0 1 0 21 9 A 10.5 10.5 0 1 1 10 -11 Z"
-              fill={sky.celestialGold}
-            />
-          </g>
-        )}
-
-        {/* Twinkling 8-Pointed Stars */}
+        {/* LAYER 2: Sparse, Crisp Starlight Pinpoints in the Open Upper Sky */}
         {sky.showStars && (
-          <g fill={sky.celestialGold}>
-            <circle
-              cx="38"
-              cy="34"
-              r="1.4"
-              className="qt-star-twinkle"
-              style={{ animationDelay: "0s" }}
-            />
-            <circle
-              cx="116"
-              cy="28"
-              r="1.6"
-              className="qt-star-twinkle"
-              style={{ animationDelay: "0.9s" }}
-            />
-            <circle
-              cx="162"
-              cy="42"
-              r="1.2"
-              className="qt-star-twinkle"
-              style={{ animationDelay: "1.7s" }}
-            />
-            <circle
-              cx="236"
-              cy="24"
-              r="1.5"
-              className="qt-star-twinkle"
-              style={{ animationDelay: "0.4s" }}
-            />
-            <circle
-              cx="310"
-              cy="36"
-              r="1.2"
-              className="qt-star-twinkle"
-              style={{ animationDelay: "2.1s" }}
-            />
+          <g fill={sky.celestialGold} opacity={sky.starOpacity}>
+            {SCENIC_STARS.map((st, idx) => (
+              <circle
+                key={idx}
+                cx={st.cx}
+                cy={st.cy}
+                r={st.r}
+                className="qt-star-twinkle"
+                style={{ animationDelay: st.delay }}
+              />
+            ))}
+          </g>
+        )}
+
+        {/* Crisp Celestial Crescent Moon in the Open Upper Scenic Sky (Clear of Pills & Merlons) */}
+        {sky.showCrescent && (
+          <g transform="translate(344, 54)" opacity={isDark ? 0.94 : 0.80}>
             <path
-              d="M 145 20 L 146.5 23.5 L 150 25 L 146.5 26.5 L 145 30 L 143.5 26.5 L 140 25 L 143.5 23.5 Z"
-              opacity="0.7"
-              className="qt-star-twinkle"
-              style={{ animationDelay: "1.2s" }}
+              d="M 7.5 -8.5 A 10 10 0 1 0 16.5 7.2 A 8 8 0 1 1 7.5 -8.5 Z"
+              fill={sky.litGoldBright}
             />
           </g>
         )}
-      </svg>
 
-      {/* Distant Mosque Horizon Skyline Strip anchored cleanly to card bottom */}
-      <svg
-        viewBox="0 0 420 28"
-        preserveAspectRatio="none"
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          bottom: 0,
-          width: "100%",
-          height: 28,
-        }}
-      >
+        {/* Subtle Distant Horizon Terrace Extending Gently Past the Corner Column */}
         <path
-          d="M 0 28 L 0 15 Q 35 11 56 15 Q 74 0 92 15 Q 150 19 220 17 Q 310 13 420 19 L 420 28 Z"
-          fill={isDark ? "rgba(0,0,0,0.28)" : "rgba(13, 122, 95, 0.06)"}
+          d={`M 290 ${yFloor + 1} Q 338 ${yFloor - 9} 386 ${yFloor - 6} L 386 ${yFloor + 1} Z`}
+          fill={sky.duneNear}
+          opacity={isDark ? 0.72 : 0.45}
+        />
+
+        {/* LAYER 4: 3D Volumetric Perspective Mamluk Riwaq Colonnade */}
+        {/* 4A. Stepped Mamluk Roofline Merlons (Shurfat) with Sunlit Gold Bevels */}
+        {merlonCenters.map((mx, idx) => {
+          const scale = 0.74 + idx * 0.065;
+          const baseW = 13 * scale;
+          const stepW = 7.6 * scale;
+          const topW = 3.6 * scale;
+          const h1 = 6 * scale;
+          const h2 = 11 * scale;
+          const h3 = 14.8 * scale;
+          const yL = corniceYAt(mx - baseW / 2);
+          const yR = corniceYAt(mx + baseW / 2);
+          const yMid = corniceYAt(mx);
+          const merlonPts = [
+            `${mx - baseW / 2},${yL + 2}`,
+            `${mx - baseW / 2},${yL - h1}`,
+            `${mx - stepW / 2},${yMid - h1}`,
+            `${mx - stepW / 2},${yMid - h2}`,
+            `${mx - topW / 2},${yMid - h2}`,
+            `${mx},${yMid - h3}`,
+            `${mx + topW / 2},${yMid - h2}`,
+            `${mx + stepW / 2},${yMid - h2}`,
+            `${mx + stepW / 2},${yMid - h1}`,
+            `${mx + baseW / 2},${yR - h1}`,
+            `${mx + baseW / 2},${yR + 2}`,
+          ].join(" ");
+          return (
+            <g key={mx}>
+              <polygon
+                points={merlonPts}
+                transform="translate(-2.4, 0.5)"
+                fill={sky.litGoldBright}
+              />
+              <polygon points={merlonPts} fill={sky.wallCobaltMid} />
+            </g>
+          );
+        })}
+
+        {/* 4B. Deep Sunlit Golden Inner Vaults & 3D Arch Soffit Thickness (Offset Back Plane) */}
+        <g transform="translate(-11.5, 2.5)" filter={`url(#${uid}-gouache-grain)`}>
+          <path
+            d={compoundColonnadePath}
+            fill={`url(#${uid}-lit-gold)`}
+            fillRule="evenodd"
+          />
+        </g>
+
+        {/* 4C. Sunlit Outer Corner Reveal of the Freestanding End Pier (x = 376..385) */}
+        <polygon
+          points={`376,${yFloor + 1} 376,121 385,119 385,${yFloor + 1}`}
+          fill={`url(#${uid}-lit-gold)`}
+        />
+
+        {/* 4D. Primary Royal Cobalt Shaded Perspective Colonnade Spandrel Wall */}
+        <path
+          d={compoundColonnadePath}
+          fill={`url(#${uid}-cobalt-wall)`}
+          fillRule="evenodd"
+          filter={`url(#${uid}-gouache-grain)`}
+        />
+
+        {/* 4E. Chalky Stippled Golden Rim-Wash Across the Sunward Spandrel Edge */}
+        <path
+          d={compoundColonnadePath}
+          fill={`url(#${uid}-spandrel-rim)`}
+          fillRule="evenodd"
+          filter={`url(#${uid}-stipple-rim)`}
+        />
+
+        {/* 4F. Perspective Diagonal Sunlit Cornice Moulding & Frieze Band */}
+        <polygon
+          points="376,119 606,64.5 606,70 376,123.5"
+          fill={sky.litGoldBright}
+        />
+        <polygon
+          points="384,126.5 606,75 606,79.5 384,130.5"
+          fill={sky.litGoldMid}
+          opacity="0.62"
+        />
+
+        {/* 4G. Sculpted Two-Tone Perspective Columns (Muqarnas Capitals, Tapered Shafts & Plinths) */}
+        {[
+          { cx: 393, yTop: 188, w: 8.8 },
+          { cx: 445, yTop: 178, w: 10.4 },
+          { cx: 517, yTop: 166, w: 12.2 },
+        ].map((col, idx) => {
+          const half = col.w / 2;
+          const capH = 10.5 + idx * 1.1;
+          return (
+            <g key={idx}>
+              {/* Flared Muqarnas Bell Capital — Sunlit Facet */}
+              <polygon
+                points={`${col.cx - half - 3.6},${col.yTop} ${col.cx + half + 3.6},${col.yTop} ${col.cx + half},${col.yTop + capH} ${col.cx - half},${col.yTop + capH}`}
+                fill={sky.litGoldBright}
+              />
+              {/* Capital Shaded Facet */}
+              <polygon
+                points={`${col.cx + 0.5},${col.yTop} ${col.cx + half + 3.6},${col.yTop} ${col.cx + half},${col.yTop + capH} ${col.cx + 0.5},${col.yTop + capH}`}
+                fill={sky.wallCobaltMid}
+                opacity="0.46"
+              />
+              {/* Astragal Necking Ring */}
+              <rect
+                x={col.cx - half - 0.8}
+                y={col.yTop + capH}
+                width={col.w + 1.6}
+                height={2.2}
+                rx={1}
+                fill={sky.litGoldShadow}
+              />
+              {/* Cylindrical Column Shaft — Sunlit Gold-Cream Edge */}
+              <rect
+                x={col.cx - half}
+                y={col.yTop + capH + 2}
+                width={col.w * 0.64}
+                height={yFloor - (col.yTop + capH + 8.5)}
+                fill={sky.litGoldBright}
+              />
+              {/* Cylindrical Column Shaft — Shaded Core */}
+              <rect
+                x={col.cx - half + col.w * 0.6}
+                y={col.yTop + capH + 2}
+                width={col.w * 0.4}
+                height={yFloor - (col.yTop + capH + 8.5)}
+                fill={sky.litGoldShadow}
+              />
+              {/* Stepped Stone Plinth Base */}
+              <rect
+                x={col.cx - half - 2}
+                y={yFloor - 6.5}
+                width={col.w + 4}
+                height={3.2}
+                rx={0.8}
+                fill={sky.litGoldBright}
+              />
+              <rect
+                x={col.cx - half - 3.6}
+                y={yFloor - 3.3}
+                width={col.w + 7.2}
+                height={3.8}
+                rx={0.8}
+                fill={sky.litGoldMid}
+              />
+            </g>
+          );
+        })}
+
+        {/* LAYER 5: Perspective Royal Cobalt Courtyard Tile Floor & Warm Diagonal Light Beams */}
+        <g clipPath={`url(#${uid}-courtyard-clip)`}>
+          <rect
+            x="0"
+            y={yFloor}
+            width="600"
+            height="106"
+            fill={`url(#${uid}-courtyard)`}
+          />
+
+          {/* Three Dramatic Diagonal Shafts of Warm Golden Light Streaming Through the Arches */}
+          <polygon
+            points={`398,${yFloor} 438,${yFloor} 330,342 244,342`}
+            fill={`url(#${uid}-light-beam)`}
+            filter={`url(#${uid}-gouache-grain)`}
+          />
+          <polygon
+            points={`452,${yFloor} 508,${yFloor} 434,342 340,342`}
+            fill={`url(#${uid}-light-beam)`}
+            filter={`url(#${uid}-gouache-grain)`}
+          />
+          <polygon
+            points={`526,${yFloor} 592,${yFloor} 562,342 458,342`}
+            fill={`url(#${uid}-light-beam)`}
+            filter={`url(#${uid}-gouache-grain)`}
+          />
+
+          {/* Perspective Courtyard Tile Grid (Fades Smoothly Before the Copy Zone) */}
+          <g mask={`url(#${uid}-tile-mask)`}>
+            {tileCoursesY.map((ty) => (
+              <line
+                key={ty}
+                x1="180"
+                y1={ty}
+                x2="606"
+                y2={ty}
+                stroke={sky.tileLineCool}
+                strokeWidth="0.95"
+              />
+            ))}
+            {radialTargetsX.map((tx, i) => (
+              <line
+                key={i}
+                x1={vpX}
+                y1={vpY}
+                x2={tx}
+                y2="342"
+                stroke={sky.tileLineWarm}
+                strokeWidth="0.9"
+                opacity="0.56"
+              />
+            ))}
+          </g>
+
+          {/* Sunlit Threshold Lip Along the Colonnade Floor */}
+          <line
+            x1="374"
+            y1={yFloor + 0.5}
+            x2="606"
+            y2={yFloor + 0.5}
+            stroke={sky.litGoldBright}
+            strokeWidth="1.2"
+            opacity="0.62"
+          />
+        </g>
+
+        {/* LAYER 6: Copy-Safe Directional Sanctuary Scrim on inline-start Only */}
+        <rect
+          x="0"
+          y="0"
+          width="600"
+          height="340"
+          fill={`url(#${uid}-copy-scrim)`}
+        />
+
+        {/* LAYER 7: Subtle Full-Canvas Gouache / Risograph Paper Chalk Texture */}
+        <rect
+          x="0"
+          y="0"
+          width="600"
+          height="340"
+          filter={`url(#${uid}-paper-grain)`}
+          opacity={isDark ? 0.85 : 0.45}
         />
       </svg>
     </div>
@@ -493,12 +1074,12 @@ export const FivePrayerSegmentedRing: React.FC<{
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          lineHeight: 1.08,
+          lineHeight: 1.06,
         }}
       >
         <span
           style={{
-            fontSize: 9.5,
+            fontSize: size <= 72 ? 8.5 : 9.5,
             color: colors.accentGold,
             marginBottom: 1,
           }}
@@ -507,7 +1088,7 @@ export const FivePrayerSegmentedRing: React.FC<{
         </span>
         <span
           style={{
-            fontSize: 17,
+            fontSize: size <= 72 ? 14.8 : 17,
             fontWeight: 900,
             color: colors.textPrimary,
           }}
@@ -516,7 +1097,7 @@ export const FivePrayerSegmentedRing: React.FC<{
         </span>
         <span
           style={{
-            fontSize: 10,
+            fontSize: size <= 72 ? 9.2 : 10,
             fontWeight: 750,
             color: colors.textSubtle,
           }}

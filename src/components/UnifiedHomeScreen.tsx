@@ -573,33 +573,33 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               className="qt-section-enter"
               style={{ display: "flex", flexDirection: "column", gap: 12 }}
             >
-              {/* Living Celestial Mihrab Hero Card with Dynamic Time-of-Day SVG Artwork */}
+              {/* Editorial Gouache Sanctuary Hero Card with Asymmetric Scenic White Space */}
               <section
                 className="qt-sacred-card"
                 style={{
                   position: "relative",
-                  borderRadius: 24,
+                  borderRadius: 26,
                   overflow: "hidden",
                   border: `1.2px solid ${
                     colors.isDark
-                      ? `${colors.accentGold}4D`
-                      : `${colors.accentEmerald}44`
+                      ? "rgba(246, 195, 84, 0.34)"
+                      : "rgba(39, 89, 150, 0.22)"
                   }`,
-                  padding: "15px",
+                  padding: "20px 20px 18px",
                   display: "flex",
                   flexDirection: "column",
-                  gap: 12,
                   boxShadow: colors.isDark
-                    ? "0 16px 38px rgba(0, 0, 0, 0.48)"
-                    : "0 12px 28px rgba(15, 28, 23, 0.08)",
+                    ? "0 18px 42px rgba(2, 6, 20, 0.56), inset 0 1px 0 rgba(255, 246, 214, 0.12)"
+                    : "0 14px 32px rgba(20, 46, 82, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.85)",
                 }}
               >
                 <CelestialMihrabBackdrop
                   phase={skyPhase}
                   isDark={colors.isDark}
+                  isArabic={isAr}
                 />
 
-                {/* Top Date + Hijri + Streak Row */}
+                {/* 1. Top Floating Metadata Chips (Date + Streak) */}
                 <div
                   style={{
                     position: "relative",
@@ -616,13 +616,19 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 6,
-                      padding: "4px 10px",
+                      padding: "4px 11px",
                       borderRadius: 999,
                       backgroundColor: colors.isDark
-                        ? "rgba(8, 14, 20, 0.72)"
-                        : "rgba(255, 255, 255, 0.84)",
-                      border: `1px solid ${colors.cardBorder}`,
-                      fontSize: 11.2,
+                        ? "rgba(4, 11, 28, 0.62)"
+                        : "rgba(255, 253, 248, 0.82)",
+                      backdropFilter: "blur(10px)",
+                      WebkitBackdropFilter: "blur(10px)",
+                      border: `1px solid ${
+                        colors.isDark
+                          ? "rgba(255, 255, 255, 0.13)"
+                          : "rgba(27, 66, 117, 0.15)"
+                      }`,
+                      fontSize: 11.1,
                       fontWeight: 700,
                       color: colors.textPrimary,
                     }}
@@ -643,15 +649,21 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 5,
-                      padding: "4px 10px",
+                      padding: "4px 11px",
                       borderRadius: 999,
                       backgroundColor: colors.isDark
-                        ? "rgba(226, 176, 74, 0.18)"
-                        : "rgba(163, 106, 10, 0.14)",
-                      border: `1px solid ${colors.accentGold}66`,
-                      fontSize: 11.2,
+                        ? "rgba(7, 17, 42, 0.58)"
+                        : "rgba(255, 250, 238, 0.84)",
+                      backdropFilter: "blur(10px)",
+                      WebkitBackdropFilter: "blur(10px)",
+                      border: `1px solid ${
+                        colors.isDark
+                          ? "rgba(246, 195, 84, 0.48)"
+                          : `${colors.accentGold}55`
+                      }`,
+                      fontSize: 11.1,
                       fontWeight: 800,
-                      color: colors.accentGold,
+                      color: colors.isDark ? "#FCE397" : colors.accentGold,
                     }}
                   >
                     <FlameStreakIcon size={13} />
@@ -663,227 +675,249 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   </div>
                 </div>
 
-                {/* Center: 5-Arc Segmented Prayer Ring + Next Prayer Countdown */}
+                {/* 2. Asymmetric Copy-Safe Sanctuary Block (Leaves inline-end Riwaq Vista Open) */}
                 <div
                   style={{
                     position: "relative",
                     zIndex: 1,
-                    display: "grid",
-                    gridTemplateColumns: "88px minmax(0, 1fr)",
-                    gap: 13,
-                    alignItems: "center",
+                    marginTop: 26,
+                    marginBottom: 20,
+                    maxWidth: "63%",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
                   }}
                 >
-                  <FivePrayerSegmentedRing
-                    completedPrayers={completedPrayersMap}
-                    activePrayerId={countdown.slotId}
-                    pagesReadToday={pagesReadToday}
-                    dailyPagesGoal={goalPages}
-                    colors={colors}
-                    size={88}
-                  />
+                  {/* Atmosphere Eyebrow */}
+                  <div
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      color: colors.isDark ? "#FCE08D" : colors.accentGold,
+                      fontSize: 11.4,
+                      fontWeight: 800,
+                      letterSpacing: isAr ? 0 : "0.01em",
+                    }}
+                  >
+                    {nextVisual.renderIcon(13)}
+                    <span>{getPrayerAtmosphereCaption(skyPhase, isAr)}</span>
+                  </div>
 
-                  <div style={{ minWidth: 0 }}>
-                    <div
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        color: colors.accentGold,
-                        fontSize: 11.2,
-                        fontWeight: 800,
-                        marginBottom: 2,
-                      }}
-                    >
-                      {nextVisual.renderIcon(14)}
-                      <span>{getPrayerAtmosphereCaption(skyPhase, isAr)}</span>
-                    </div>
+                  {/* Compact 5-Arc Prayer Ring + Wird Title & Live Countdown */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                    }}
+                  >
+                    <FivePrayerSegmentedRing
+                      completedPrayers={completedPrayersMap}
+                      activePrayerId={countdown.slotId}
+                      pagesReadToday={pagesReadToday}
+                      dailyPagesGoal={goalPages}
+                      colors={colors}
+                      size={66}
+                    />
 
-                    <div
-                      style={{
-                        fontSize: 18,
-                        fontWeight: 850,
-                        color: colors.textPrimary,
-                        lineHeight: 1.2,
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {localizedCountdownLabel}
-                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: 19,
+                          fontWeight: 850,
+                          color: colors.textPrimary,
+                          lineHeight: 1.18,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {localizedCountdownLabel}
+                      </div>
 
-                    <div
-                      className="tnum"
-                      style={{
-                        fontSize: 21,
-                        fontWeight: 900,
-                        color: colors.accentEmerald,
-                        lineHeight: 1.2,
-                        marginTop: 2,
-                      }}
-                    >
-                      <LiveCountdownText
-                        targetTime={countdown.targetTime}
-                        isAr={isAr}
-                      />
+                      <div
+                        className="tnum"
+                        style={{
+                          fontSize: 20.5,
+                          fontWeight: 900,
+                          color: colors.accentEmerald,
+                          lineHeight: 1.22,
+                          marginTop: 3,
+                        }}
+                      >
+                        <LiveCountdownText
+                          targetTime={countdown.targetTime}
+                          isAr={isAr}
+                        />
+                      </div>
                     </div>
+                  </div>
 
-                    <div
-                      className="tnum"
-                      style={{
-                        fontSize: 11.6,
-                        color: colors.textSubtle,
-                        marginTop: 3,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 5,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <BellAlarmIcon size={12} />
-                      <span>
-                        {localizedCountdownSublabel} ←{" "}
-                        <strong style={{ color: colors.textPrimary }}>
-                          {formatCairoTime(countdown.targetTime)}
-                        </strong>
-                      </span>
-                    </div>
+                  {/* Schedule Sublabel Anchored Cleanly Under the Focal Pair */}
+                  <div
+                    className="tnum"
+                    style={{
+                      fontSize: 11.4,
+                      color: colors.isDark
+                        ? "rgba(224, 235, 252, 0.80)"
+                        : colors.textSubtle,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 5,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <BellAlarmIcon size={12} />
+                    <span>
+                      {localizedCountdownSublabel} ←{" "}
+                      <strong style={{ color: colors.textPrimary }}>
+                        {formatCairoTime(countdown.targetTime)}
+                      </strong>
+                    </span>
                   </div>
                 </div>
 
-                {/* Primary Hero Action Row: Start Current Wird + Live Voice Recite */}
+                {/* 3. Grounded Action Footer: Compact Tactile CTA on inline-start (Leaves Courtyard Vista Open) */}
                 <div
                   style={{
                     position: "relative",
                     zIndex: 1,
                     display: "flex",
-                    gap: 8,
-                    alignItems: "center",
+                    flexDirection: "column",
+                    alignItems: "flex-start",
+                    gap: 9,
                   }}
                 >
-                  <button
-                    type="button"
-                    className="qt-tap-btn"
-                    onClick={() =>
-                      onOpenWirdSlot(countdown.pages, countdown.slotId)
-                    }
-                    style={{
-                      flex: 1,
-                      minHeight: 46,
-                      borderRadius: 14,
-                      background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
-                      color: "#FFFFFF",
-                      fontSize: 13.8,
-                      fontWeight: 850,
-                      padding: "0 14px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 8,
-                      boxShadow: `0 8px 22px ${colors.accentEmerald}44`,
-                    }}
-                  >
-                    <OpenMushafIcon size={18} />
-                    <span>
-                      {isAr
-                        ? `ابدأ الورد (${formatRangeLocalized(countdown.pages)})`
-                        : `Start Wird (${formatRangeLocalized(countdown.pages)})`}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleDirectVoiceTap}
-                    className={`qt-tap-btn ${isDirectActive ? "qt-pulse" : ""}`}
-                    title={
-                      isAr
-                        ? "اقرأ بصوتك للانتقال التلقائي للآية"
-                        : "Recite aloud to jump straight to your verse"
-                    }
-                    aria-label="Voice direct recitation"
-                    style={{
-                      width: 46,
-                      height: 46,
-                      borderRadius: 14,
-                      backgroundColor: isDirectActive
-                        ? colors.accentEmerald
-                        : colors.isDark
-                          ? "rgba(15, 23, 32, 0.78)"
-                          : "rgba(255, 255, 255, 0.82)",
-                      border: `1.2px solid ${
-                        isDirectActive ? colors.accentEmerald : colors.cardBorder
-                      }`,
-                      color: isDirectActive ? "#FFFFFF" : colors.accentEmerald,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                    }}
-                  >
-                    {isDirectActive ? (
-                      <LiveVoiceEqualizer color="#FFFFFF" />
-                    ) : (
-                      <VoiceWaveIcon size={20} />
-                    )}
-                  </button>
-                </div>
-
-                {/* Contextual Session Niyyah & Authentic Fada'il Pill */}
-                <div
-                  style={{
-                    position: "relative",
-                    zIndex: 1,
-                  }}
-                >
-                  <NiyyahSessionPill
-                    surahId={
-                      quranRepo.getFirstVerseForPage(
-                        countdown.pages[0] ?? state.cursorPage
-                      ).surahId
-                    }
-                    currentPage={countdown.pages[0] ?? state.cursorPage}
-                    activePages={countdown.pages}
-                    renewedInSession={homeNiyyahRenewed}
-                    strings={strings}
-                    colors={colors}
-                    embedded={true}
-                    onOpen={() => setShowHomeNiyyahModal(true)}
-                  />
-                </div>
-
-                {isDirectActive && (
                   <div
                     style={{
-                      position: "relative",
-                      zIndex: 1,
-                      borderRadius: 12,
-                      backgroundColor: `${colors.accentEmerald}22`,
-                      border: `1px solid ${colors.accentEmerald}66`,
-                      padding: "8px 12px",
-                      fontSize: 12.2,
-                      fontWeight: 700,
-                      color: colors.accentEmerald,
-                      display: "flex",
+                      display: "inline-flex",
+                      maxWidth: "100%",
+                      gap: 8,
                       alignItems: "center",
-                      justifyContent: "space-between",
                     }}
                   >
-                    <span>
-                      {isAr
-                        ? "🎙️ استمع لتلاوتك لفتح الآية تلقائيًا..."
-                        : "🎙️ Listening… recite any verse to open"}
-                    </span>
                     <button
                       type="button"
-                      onClick={() => tilawaEngine.stopListening()}
-                      style={{ fontWeight: 850 }}
+                      className="qt-tap-btn"
+                      onClick={() =>
+                        onOpenWirdSlot(countdown.pages, countdown.slotId)
+                      }
+                      style={{
+                        minHeight: 44,
+                        borderRadius: 14,
+                        background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
+                        color: "#FFFFFF",
+                        fontSize: 13.5,
+                        fontWeight: 850,
+                        padding: "0 18px",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 8,
+                        whiteSpace: "nowrap",
+                        boxShadow: `0 8px 22px ${colors.accentEmerald}44`,
+                      }}
                     >
-                      ✕
+                      <OpenMushafIcon size={17} />
+                      <span>
+                        {isAr
+                          ? `ابدأ الورد (${formatRangeLocalized(countdown.pages)})`
+                          : `Start Wird (${formatRangeLocalized(countdown.pages)})`}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleDirectVoiceTap}
+                      className={`qt-tap-btn ${isDirectActive ? "qt-pulse" : ""}`}
+                      title={
+                        isAr
+                          ? "اقرأ بصوتك للانتقال التلقائي للآية"
+                          : "Recite aloud to jump straight to your verse"
+                      }
+                      aria-label="Voice direct recitation"
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 14,
+                        backgroundColor: isDirectActive
+                          ? colors.accentEmerald
+                          : colors.isDark
+                            ? "rgba(6, 15, 36, 0.68)"
+                            : "rgba(255, 253, 248, 0.84)",
+                        backdropFilter: "blur(10px)",
+                        WebkitBackdropFilter: "blur(10px)",
+                        border: `1.2px solid ${
+                          isDirectActive
+                            ? colors.accentEmerald
+                            : colors.isDark
+                              ? "rgba(246, 195, 84, 0.36)"
+                              : "rgba(39, 89, 150, 0.22)"
+                        }`,
+                        color: isDirectActive ? "#FFFFFF" : colors.accentEmerald,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {isDirectActive ? (
+                        <LiveVoiceEqualizer color="#FFFFFF" />
+                      ) : (
+                        <VoiceWaveIcon size={19} />
+                      )}
                     </button>
                   </div>
-                )}
+
+                  {isDirectActive && (
+                    <div
+                      style={{
+                        width: "100%",
+                        borderRadius: 12,
+                        backgroundColor: `${colors.accentEmerald}22`,
+                        border: `1px solid ${colors.accentEmerald}66`,
+                        padding: "8px 12px",
+                        fontSize: 12.2,
+                        fontWeight: 700,
+                        color: colors.accentEmerald,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                      }}
+                    >
+                      <span>
+                        {isAr
+                          ? "🎙️ استمع لتلاوتك لفتح الآية تلقائيًا..."
+                          : "🎙️ Listening… recite any verse to open"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => tilawaEngine.stopListening()}
+                        style={{ fontWeight: 850 }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                </div>
               </section>
+
+              {/* Contextual Session Niyyah & Authentic Fada'il Strip (Separated for Hero White Space) */}
+              <NiyyahSessionPill
+                surahId={
+                  quranRepo.getFirstVerseForPage(
+                    countdown.pages[0] ?? state.cursorPage
+                  ).surahId
+                }
+                currentPage={countdown.pages[0] ?? state.cursorPage}
+                activePages={countdown.pages}
+                renewedInSession={homeNiyyahRenewed}
+                strings={strings}
+                colors={colors}
+                embedded={true}
+                onOpen={() => setShowHomeNiyyahModal(true)}
+              />
 
               {/* Instant Quick-Resume Ribbon on Main Wird Tab (when user has a saved verse position) */}
               {lastRead && (
