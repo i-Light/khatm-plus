@@ -26,6 +26,7 @@ export interface TimeSimulatorSidebarProps {
   onSetSpeed: (speed: number) => void;
   onResetLive: () => void;
   onReplayOnboarding?: () => void;
+  onOpenShortsStudio?: () => void;
 }
 
 const SPEED_OPTIONS: readonly number[] = [1, 60, 300, 900, 1800, 3600];
@@ -102,6 +103,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
   onSetSpeed,
   onResetLive,
   onReplayOnboarding,
+  onOpenShortsStudio,
 }) => {
   const isAr = strings.isArabic;
   const activeTz = resolveSafeTimeZone(timeZone);
@@ -357,6 +359,29 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
         >
           {speed}x
         </button>
+
+        {onOpenShortsStudio && (
+          <button
+            type="button"
+            data-testid="sim-open-shorts-studio-compact-btn"
+            onClick={onOpenShortsStudio}
+            className="qt-tap-btn"
+            title={isAr ? "استوديو الشورتس القرآني (YouTube Shorts)" : "Open YouTube Shorts Studio"}
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 9,
+              backgroundColor: `${colors.accentGold}24`,
+              border: `1px solid ${colors.accentGold}88`,
+              color: colors.accentGold,
+              fontSize: 13,
+              fontWeight: 850,
+              flexShrink: 0,
+            }}
+          >
+            🎬
+          </button>
+        )}
 
         {onReplayOnboarding && (
           <button
@@ -785,6 +810,38 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
             );
           })}
         </div>
+
+        {/* YouTube Shorts Studio Quick Launch in Simulation Section */}
+        {onOpenShortsStudio && (
+          <button
+            type="button"
+            data-testid="sim-open-shorts-studio-btn"
+            onClick={onOpenShortsStudio}
+            className="qt-tap-btn"
+            style={{
+              width: "100%",
+              minHeight: 38,
+              padding: "8px 11px",
+              borderRadius: 11,
+              background: `linear-gradient(135deg, ${colors.accentGold}28, ${colors.accentEmerald}22)`,
+              border: `1.3px solid ${colors.accentGold}88`,
+              color: colors.accentGold,
+              fontSize: 12,
+              fontWeight: 900,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 7,
+            }}
+          >
+            <span>🎬</span>
+            <span>
+              {isAr
+                ? "استوديو تصميم الشورتس (YouTube Shorts)"
+                : "Open YouTube Shorts Studio"}
+            </span>
+          </button>
+        )}
 
         {/* Quick First-Time Onboarding Simulation Trigger */}
         {onReplayOnboarding && (

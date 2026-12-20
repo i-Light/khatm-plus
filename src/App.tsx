@@ -39,6 +39,11 @@ const UnifiedSettingsModal = React.lazy(() =>
     default: m.UnifiedSettingsModal,
   }))
 );
+const ShortsStudioPage = React.lazy(() =>
+  import("./components/ShortsStudioPage").then((m) => ({
+    default: m.ShortsStudioPage,
+  }))
+);
 import type {
   AppState,
   KhatmTrackData,
@@ -265,6 +270,7 @@ export const App: React.FC = () => {
   );
   const [showSettingsDialog, setShowSettingsDialog] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showShortsStudio, setShowShortsStudio] = useState(false);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
 
   const [queuedAlarms, setQueuedAlarms] = useState<QueuedAlarmItem[]>([]);
@@ -1886,6 +1892,10 @@ export const App: React.FC = () => {
             setShowTimeSim(false);
             setShowOnboarding(true);
           }}
+          onOpenShortsStudio={() => {
+            setShowTimeSim(false);
+            setShowShortsStudio(true);
+          }}
           onOpenWirdSlot={handleOpenWirdSlot}
           onToggleSlotDone={(slotId, track) =>
             handleToggleSlotDone(slotId, undefined, track)
@@ -2050,6 +2060,35 @@ export const App: React.FC = () => {
                   : dualKhatm[activeKhatmTrack].state.cursorAyah) ?? null;
               return ay ? `${ay.surahId}:${ay.verseNumber}` : null;
             })()}
+          />
+        </Suspense>
+      )}
+
+      {/* Full-Page YouTube Shorts Vector & Recitation Studio */}
+      {showShortsStudio && (
+        <Suspense
+          fallback={
+            <div
+              style={{
+                position: "fixed",
+                inset: 0,
+                zIndex: 105,
+                backgroundColor: colors.background,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <div className="qt-spinner" />
+            </div>
+          }
+        >
+          <ShortsStudioPage
+            strings={strings}
+            colors={colors}
+            currentKhatmPage={dualKhatm[activeKhatmTrack].state.cursorPage}
+            onClose={() => setShowShortsStudio(false)}
+            onShowToast={showToast}
           />
         </Suspense>
       )}

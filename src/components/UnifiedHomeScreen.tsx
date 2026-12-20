@@ -134,6 +134,7 @@ interface UnifiedHomeScreenProps {
   onSetSimSpeed: (speed: number) => void;
   onResetSimLive: () => void;
   onReplayOnboarding?: () => void;
+  onOpenShortsStudio?: () => void;
   onOpenWirdSlot: (
     pages: number[],
     slotId: PrayerId | "extra",
@@ -300,6 +301,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   onSetSimSpeed,
   onResetSimLive,
   onReplayOnboarding,
+  onOpenShortsStudio,
   onOpenWirdSlot,
   onToggleSlotDone,
   onToggleExtraDone,
@@ -4023,6 +4025,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
             onSetSpeed={onSetSimSpeed}
             onResetLive={onResetSimLive}
             onReplayOnboarding={onReplayOnboarding}
+            onOpenShortsStudio={onOpenShortsStudio}
           />
         </Suspense>
       )}
