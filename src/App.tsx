@@ -1926,10 +1926,12 @@ export const App: React.FC = () => {
           }}
           onCycleTheme={handleCycleTheme}
           onOpenHistory={() => {
+            setShowTimeSim(false);
             setShowSettingsDialog(false);
             setShowHistory(true);
           }}
           onOpenSettings={() => {
+            setShowTimeSim(false);
             setShowHistory(false);
             setShowSettingsDialog(true);
           }}
@@ -2017,7 +2019,10 @@ export const App: React.FC = () => {
               setActiveSurahId(0);
               setHistoryRefreshKey((k) => k + 1);
             }}
-            onOpenSettings={() => setShowSettingsDialog(true)}
+            onOpenSettings={() => {
+              setShowTimeSim(false);
+              setShowSettingsDialog(true);
+            }}
             voiceFollowEnabled={voiceFollowEnabled}
             onVoiceFollowChange={(on) => {
               setVoiceFollowEnabled(on);

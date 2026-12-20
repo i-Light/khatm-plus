@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useViewportTier } from "../lib/useViewportTier";
 import {
   offlineManager,
   useOfflineState,
@@ -92,6 +93,8 @@ export const FirstTimeOnboardingModal: React.FC<
   onComplete,
 }) => {
   const isAr = strings.isArabic;
+  const { width: viewportWidth } = useViewportTier();
+  const isWideOnboarding = viewportWidth >= 880;
   const offlineState = useOfflineState();
   const wordAudioState = useWordAudioState();
 
@@ -354,8 +357,9 @@ export const FirstTimeOnboardingModal: React.FC<
       <div
         style={{
           width: "100%",
-          maxWidth: 492,
-          maxHeight: "min(92dvh, 736px)",
+          maxWidth: isWideOnboarding ? 940 : 492,
+          minHeight: isWideOnboarding ? 540 : undefined,
+          maxHeight: isWideOnboarding ? "min(88dvh, 700px)" : "min(92dvh, 736px)",
           borderRadius: 26,
           backgroundColor: colors.cardSurface,
           border: `1.3px solid ${
@@ -367,12 +371,29 @@ export const FirstTimeOnboardingModal: React.FC<
             ? "0 24px 60px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 246, 214, 0.12)"
             : "0 20px 48px rgba(15, 30, 56, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.9)",
           display: "flex",
-          flexDirection: "column",
+          flexDirection: isWideOnboarding ? "row" : "column",
           overflow: "hidden",
         }}
       >
-        {/* 1. Scenic Gouache Illustration Banner + Overlaid Step Indicator & Skip */}
-        <div style={{ position: "relative", flexShrink: 0 }}>
+        {/* 1. Scenic Gouache Visual Stage + Desktop 4-Step Roadmap Rail */}
+        <div
+          style={{
+            position: "relative",
+            flexShrink: 0,
+            width: isWideOnboarding ? 376 : "100%",
+            borderInlineEnd: isWideOnboarding
+              ? `1px solid ${colors.cardBorder}`
+              : undefined,
+            backgroundColor: isWideOnboarding
+              ? colors.isDark
+                ? "rgba(4, 10, 22, 0.45)"
+                : "rgba(245, 248, 252, 0.65)"
+              : undefined,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          <div style={{ position: "relative", flexShrink: 0 }}>
           <OnboardingSacredIllustration
             step={step}
             isDark={colors.isDark}
@@ -480,17 +501,178 @@ export const FirstTimeOnboardingModal: React.FC<
               {isAr ? "تخطي" : "Skip"}
             </button>
           </div>
+          </div>
+
+          {/* Desktop 4-Step Vertical Sanctuary Roadmap */}
+          {isWideOnboarding && (
+            <div
+              style={{
+                flex: 1,
+                padding: "14px 18px 18px",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                {([
+                  {
+                    idx: 0 as const,
+                    ar: "اللغة وحجم خط المصحف",
+                    en: "Language & Mushaf Typography",
+                    subAr: "واجهة عربية أو إنجليزية وخط مريح",
+                    subEn: "Bilingual UI & comfortable reading scale",
+                  },
+                  {
+                    idx: 1 as const,
+                    ar: "السمة ومواقيت مدينتك",
+                    en: "Reading Theme & Local Prayer Times",
+                    subAr: "4 سمات هادئة وحساب فلكي عالمي",
+                    subEn: "4 eye-comfort surfaces & worldwide calculation",
+                  },
+                  {
+                    idx: 2 as const,
+                    ar: "وتيرة وردك اليومي",
+                    en: "Daily Prayer Wird Pace",
+                    subAr: "توزيع الصفحات على الصلوات الخمس",
+                    subEn: "Balanced pages across your 5 daily prayers",
+                  },
+                  {
+                    idx: 3 as const,
+                    ar: "الحفظ الأوفلاين والانطلاق",
+                    en: "Offline Packs & Launch",
+                    subAr: "المصحف والتفاسير المعتمدة بدون إنترنت",
+                    subEn: "Verified Tafsirs & Mushaf fonts offline",
+                  },
+                ]).map((item) => {
+                  const active = step === item.idx;
+                  const done = step > item.idx;
+                  return (
+                    <button
+                      key={item.idx}
+                      type="button"
+                      onClick={() => setStep(item.idx)}
+                      className="qt-tap-btn tnum"
+                      style={{
+                        width: "100%",
+                        padding: "9px 11px",
+                        borderRadius: 13,
+                        backgroundColor: active
+                          ? `${colors.accentEmerald}1e`
+                          : "transparent",
+                        border: `1px solid ${
+                          active
+                            ? `${colors.accentEmerald}77`
+                            : done
+                              ? `${colors.accentGold}44`
+                              : "transparent"
+                        }`,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 10,
+                        textAlign: "start",
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 24,
+                          height: 24,
+                          borderRadius: "50%",
+                          backgroundColor: done
+                            ? colors.accentEmerald
+                            : active
+                              ? `${colors.accentGold}28`
+                              : colors.pillBackground,
+                          border: `1px solid ${
+                            done
+                              ? colors.accentEmerald
+                              : active
+                                ? colors.accentGold
+                                : colors.pillBorder
+                          }`,
+                          color: done
+                            ? "#FFFFFF"
+                            : active
+                              ? colors.accentGold
+                              : colors.textSubtle,
+                          fontSize: 11.4,
+                          fontWeight: 900,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {done ? "✓" : item.idx + 1}
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontSize: 12.6,
+                            fontWeight: active ? 850 : 750,
+                            color: active
+                              ? colors.accentEmerald
+                              : colors.textPrimary,
+                          }}
+                        >
+                          {isAr ? item.ar : item.en}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 10.8,
+                            color: colors.textSubtle,
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {isAr ? item.subAr : item.subEn}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                style={{
+                  fontSize: 11,
+                  color: colors.textSubtle,
+                  padding: "8px 10px",
+                  borderRadius: 11,
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  lineHeight: 1.4,
+                }}
+              >
+                {isAr
+                  ? "🔒 يعمل التطبيق محلياً 100% على جهازك — بيانات ختمتك وموقعك لا تغادر متصفحك."
+                  : "🔒 100% local-first privacy — your Khatm progress & location stay on your device."}
+              </div>
+            </div>
+          )}
         </div>
 
+        {/* Right / Bottom Interactive Setup Column */}
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
         {/* 2. Scrollable Focused Step Content */}
         <div
           style={{
             flex: 1,
             overflowY: "auto",
-            padding: "4px 20px 16px",
+            padding: isWideOnboarding ? "22px 26px 18px" : "4px 20px 16px",
             display: "flex",
             flexDirection: "column",
-            gap: 13,
+            gap: isWideOnboarding ? 15 : 13,
           }}
         >
           {/* ==================== PAGE 1: LANGUAGE & TEXT SIZE ==================== */}
@@ -2151,6 +2333,7 @@ export const FirstTimeOnboardingModal: React.FC<
               {isAr ? "ابدأ رحلة ختمتك ✨" : "Start Your Khatm ✨"}
             </button>
           )}
+        </div>
         </div>
       </div>
     </div>

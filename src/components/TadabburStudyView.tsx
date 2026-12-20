@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useViewportTier } from "../lib/useViewportTier";
 import type { ThemeColors } from "../data/themes";
 import type { AppStrings } from "../data/strings";
 import { quranRepo, type VerseData } from "../data/quranRepository";
@@ -1191,9 +1192,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
     [activeEditionId]
   );
 
+  const { isDesktop } = useViewportTier();
   const arabicFontSizePx = Math.max(
     22,
-    Math.min(40, Math.round(fontSizeSp * 1.05))
+    Math.min(isDesktop ? 46 : 40, Math.round(fontSizeSp * 1.05))
   );
   const wirdPages = effectiveWirdPages ?? activeWirdSlot?.pages ?? [];
 
@@ -1207,11 +1209,11 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
         overflowX: "hidden",
         overscrollBehaviorY: "contain",
         overflowAnchor: "none",
-        padding: "10px 12px 24px",
+        padding: isDesktop ? "18px 24px 36px" : "10px 12px 24px",
         WebkitOverflowScrolling: "touch",
       }}
     >
-      <div style={{ maxWidth: 650, margin: "0 auto" }}>
+      <div style={{ maxWidth: isDesktop ? 860 : 650, margin: "0 auto" }}>
         {headerSlot}
 
         {/* Compact Study Mode Toolbar */}
@@ -1702,12 +1704,14 @@ export interface AyahStudyBottomSheetProps {
   verse: VerseData | null;
   strings: AppStrings;
   colors: ThemeColors;
+  docked?: boolean;
   isTajweedEnabled?: boolean;
   isBookmarked: boolean;
   playingWbwWordKey?: string | null;
   onToggleBookmark: () => void;
   onStopKhatmHere?: () => void;
   isKhatmStopHere?: boolean;
+  onStepVerse?: (delta: -1 | 1) => void;
   onClose: () => void;
   onWordTap: (payload: TadabburWordTapPayload) => void;
   onJumpToConnectedVerse: (
@@ -1722,12 +1726,14 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
   verse,
   strings,
   colors,
+  docked = false,
   isTajweedEnabled = true,
   isBookmarked,
   playingWbwWordKey = null,
   onToggleBookmark,
   onStopKhatmHere,
   isKhatmStopHere = false,
+  onStepVerse,
   onClose,
   onWordTap,
   onJumpToConnectedVerse,
@@ -1780,36 +1786,38 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
           .map((w, idx) => ({ index: idx + 1, text: w, arGloss: "", enGloss: "" }));
   const words = buildAlignedVerseWords(verse, rawSheetWords);
 
-  return (
-    <div
-      dir={isAr ? "rtl" : "ltr"}
-      onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 68,
-        background: "rgba(0, 0, 0, 0.58)",
-        backdropFilter: "blur(4px)",
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-      }}
-    >
+  const sheetContent = (
       <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "100%",
-          maxWidth: 580,
-          maxHeight: "86vh",
-          display: "flex",
-          flexDirection: "column",
-          borderTopLeftRadius: 22,
-          borderTopRightRadius: 22,
-          background: colors.background,
-          border: `1px solid ${colors.cardBorder}`,
-          boxShadow: "0 -10px 36px rgba(0, 0, 0, 0.42)",
-          overflow: "hidden",
+        dir={isAr ? "rtl" : "ltr"}
+        data-testid={docked ? "docked-ayah-study-panel" : "modal-ayah-study-panel"}
+        onClick={(e) => {
+          if (!docked) e.stopPropagation();
         }}
+        className={docked ? undefined : "qt-responsive-sheet"}
+        style={
+          docked
+            ? {
+                width: "100%",
+                height: "100%",
+                display: "flex",
+                flexDirection: "column",
+                background: colors.background,
+                overflow: "hidden",
+              }
+            : {
+                width: "100%",
+                maxWidth: 660,
+                maxHeight: "86vh",
+                display: "flex",
+                flexDirection: "column",
+                borderTopLeftRadius: 22,
+                borderTopRightRadius: 22,
+                background: colors.background,
+                border: `1px solid ${colors.cardBorder}`,
+                boxShadow: "0 -10px 36px rgba(0, 0, 0, 0.42)",
+                overflow: "hidden",
+              }
+        }
       >
         {/* Header */}
         <div
@@ -1821,9 +1829,54 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
             alignItems: "center",
             justifyContent: "space-between",
             gap: 8,
+            flexWrap: "wrap",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            {docked && onStepVerse && (
+              <div style={{ display: "inline-flex", gap: 4 }}>
+                <button
+                  type="button"
+                  onClick={() => onStepVerse(-1)}
+                  disabled={verse.verseNumber <= 1}
+                  title={isAr ? "الآية السابقة" : "Previous Ayah"}
+                  className="qt-tap-btn"
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 8,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    color: colors.textPrimary,
+                    fontSize: 12,
+                    fontWeight: 850,
+                    opacity: verse.verseNumber <= 1 ? 0.35 : 1,
+                  }}
+                >
+                  {isAr ? "▶" : "◀"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStepVerse(1)}
+                  disabled={verse.verseNumber >= surahInfo.versesCount}
+                  title={isAr ? "الآية التالية" : "Next Ayah"}
+                  className="qt-tap-btn"
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 8,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    color: colors.textPrimary,
+                    fontSize: 12,
+                    fontWeight: 850,
+                    opacity: verse.verseNumber >= surahInfo.versesCount ? 0.35 : 1,
+                  }}
+                >
+                  {isAr ? "◀" : "▶"}
+                </button>
+              </div>
+            )}
             <span
               style={{
                 fontWeight: 800,
@@ -2107,13 +2160,27 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
               strings={strings}
               colors={colors}
               onJumpToConnectedVerse={(tSid, tAy, fSid, fAy) => {
-                onClose();
+                if (!docked) onClose();
                 onJumpToConnectedVerse(tSid, tAy, fSid, fAy);
               }}
             />
           )}
         </div>
       </div>
+  );
+
+  if (docked) {
+    return sheetContent;
+  }
+
+  return (
+    <div
+      dir={isAr ? "rtl" : "ltr"}
+      className="qt-bottom-sheet-backdrop"
+      onClick={onClose}
+      style={{ zIndex: 68 }}
+    >
+      {sheetContent}
     </div>
   );
 };

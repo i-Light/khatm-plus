@@ -1,10 +1,12 @@
-import React, {
+import React,
+{
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { isEditableEventTarget } from "../lib/useViewportTier";
 import { quranRepo, type VerseData } from "../data/quranRepository";
 import {
   ENGLISH_SURAH_NAMES,
@@ -102,6 +104,33 @@ function formatFileSizeMb(bytes: number, isAr: boolean): string {
   return toWesternNumerals(isAr ? `${num} ميجا` : `${num} MB`);
 }
 
+const StudioKeyboardListener: React.FC<{
+  isBusy: boolean;
+  onTogglePlay: () => void;
+  onEscape: () => void;
+}> = ({ isBusy, onTogglePlay, onEscape }) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (!isBusy) onEscape();
+        return;
+      }
+      if (
+        e.code === "Space" &&
+        !isBusy &&
+        !isEditableEventTarget(e.target) &&
+        !(e.target instanceof HTMLButtonElement)
+      ) {
+        e.preventDefault();
+        onTogglePlay();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isBusy, onTogglePlay, onEscape]);
+  return null;
+};
+
 export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
   strings,
   colors,
@@ -117,6 +146,9 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
   const [surahSearch, setSurahSearch] = useState("");
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth >= 960 : true
+  );
+  const [isWideStudio, setIsWideStudio] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1320 : false
   );
 
   // Fonts & Scholarly Data state
@@ -161,7 +193,10 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
   }, []);
 
   useEffect(() => {
-    const onResize = () => setIsDesktop(window.innerWidth >= 960);
+    const onResize = () => {
+      setIsDesktop(window.innerWidth >= 960);
+      setIsWideStudio(window.innerWidth >= 1320);
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -679,6 +714,17 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
         style={{ display: "none" }}
       />
 
+      {/* Desktop Keyboard Shortcuts: Space = Preview Play/Pause, Escape = Back */}
+      <StudioKeyboardListener
+        isBusy={exportProgress !== null}
+        onTogglePlay={handleTogglePreviewPlay}
+        onEscape={() => {
+          if (exportProgress !== null) return;
+          previewAudioElRef.current?.pause();
+          onClose();
+        }}
+      />
+
       {/* Top Studio Header Bar */}
       <header
         style={{
@@ -837,7 +883,7 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
         <section
           aria-label={isAr ? "معاينة الفيديو العمودي 9:16" : "9:16 Vertical Short Preview"}
           style={{
-            width: isDesktop ? 430 : "100%",
+            width: isDesktop ? (isWideStudio ? 490 : 436) : "100%",
             flexShrink: 0,
             backgroundColor: colors.isDark ? "#06090F" : "#E9EEF2",
             borderInlineEnd: isDesktop
@@ -859,7 +905,11 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
             style={{
               position: "relative",
               aspectRatio: "9 / 16",
-              height: isDesktop ? "min(68dvh, 660px)" : "min(37dvh, 330px)",
+              height: isDesktop
+                ? isWideStudio
+                  ? "min(74dvh, 710px)"
+                  : "min(69dvh, 665px)"
+                : "min(37dvh, 330px)",
               maxWidth: "100%",
               borderRadius: isDesktop ? 24 : 16,
               overflow: "hidden",
@@ -1169,12 +1219,19 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
             style={{
               flex: 1,
               overflowY: "auto",
-              padding: isDesktop ? "18px 22px 36px" : "14px 14px 32px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 18,
+              padding: isDesktop ? "22px 28px 42px" : "14px 14px 32px",
             }}
           >
+            <div
+              style={{
+                width: "100%",
+                maxWidth: isDesktop ? 940 : "100%",
+                margin: isDesktop ? "0 auto" : undefined,
+                display: "flex",
+                flexDirection: "column",
+                gap: 18,
+              }}
+            >
             {/* Ready Video Result Banner (Shown whenever a video was just rendered!) */}
             {exportResult && (
               <div
@@ -3277,6 +3334,7 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                 </div>
               </>
             )}
+            </div>
           </div>
         </section>
       </div>

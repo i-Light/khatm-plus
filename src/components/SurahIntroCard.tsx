@@ -446,7 +446,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
         dir={isAr ? "rtl" : "ltr"}
         onClick={(e) => e.stopPropagation()}
         style={{
-          maxWidth: 630,
+          maxWidth: 780,
           margin: "4px auto 8px",
         }}
       >
@@ -512,7 +512,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
       dir={isAr ? "rtl" : "ltr"}
       onClick={(e) => e.stopPropagation()}
       style={{
-        maxWidth: 630,
+        maxWidth: 780,
         margin: "6px auto 12px",
         borderRadius: 16,
         border: `1.5px solid ${colors.cardBorder}`,

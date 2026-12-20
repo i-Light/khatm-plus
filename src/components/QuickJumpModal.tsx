@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useViewportTier } from "../lib/useViewportTier";
 import { quranRepo } from "../data/quranRepository";
 import type { SurahInfo } from "../data/quranRepository";
 import type { AppStrings } from "../data/strings";
@@ -22,7 +23,15 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
   onSelectSurahAndVerse,
 }) => {
   const isAr = strings.isArabic;
+  const { isDesktop } = useViewportTier();
+  const filterInputRef = useRef<HTMLInputElement | null>(null);
   const [tab, setTab] = useState<JumpTabId>("surah");
+
+  useEffect(() => {
+    if (isDesktop && tab === "surah") {
+      window.setTimeout(() => filterInputRef.current?.focus(), 30);
+    }
+  }, [isDesktop, tab]);
   const [selectedSurahId, setSelectedSurahId] = useState(currentSurah.id);
   const [filter, setFilter] = useState("");
   const [pageJump, setPageJump] = useState(String(currentSurah.startPage));
@@ -66,11 +75,11 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
     <div className="qt-bottom-sheet-backdrop" onClick={onDismiss}>
       <div
         dir={isAr ? "rtl" : "ltr"}
-        className="qt-sheet-enter"
+        className="qt-sheet-enter qt-responsive-sheet"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: "100%",
-          maxWidth: 560,
+          maxWidth: isDesktop ? 760 : 560,
           maxHeight:
             "calc(88dvh - env(safe-area-inset-top, 0px))",
           borderTopLeftRadius: 26,
@@ -91,6 +100,7 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
         {/* Bottom Sheet Grabber Handle */}
         <div
           aria-hidden="true"
+          className="qt-sheet-grabber"
           style={{
             width: 40,
             height: 4,
@@ -197,9 +207,26 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
         {tab === "surah" && (
           <>
             <input
+              ref={filterInputRef}
               type="text"
               value={filter}
-              onChange={(e) => setFilter(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setFilter(val);
+                const matches = quranRepo.searchSurahs(val);
+                if (matches.length > 0 && !matches.some((m) => m.id === selectedSurahId)) {
+                  setSelectedSurahId(matches[0]!.id);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && filteredSurahs.length > 0) {
+                  e.preventDefault();
+                  const target = filteredSurahs.some((s) => s.id === selectedSurahId)
+                    ? selectedSurahId
+                    : filteredSurahs[0]!.id;
+                  onSelectSurahAndVerse(target, 1);
+                }
+              }}
               placeholder={strings.quickJumpFilterPlaceholder}
               style={{
                 width: "100%",
@@ -320,7 +347,9 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                    gridTemplateColumns: isDesktop
+                      ? "repeat(5, minmax(0, 1fr))"
+                      : "repeat(3, minmax(0, 1fr))",
                     gap: 5,
                   }}
                 >
@@ -382,7 +411,9 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                gridTemplateColumns: isDesktop
+                  ? "repeat(5, minmax(0, 1fr))"
+                  : "repeat(3, minmax(0, 1fr))",
                 gap: 7,
               }}
             >

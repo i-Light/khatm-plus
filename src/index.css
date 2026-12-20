@@ -458,6 +458,120 @@ input[type="range"].qt-slider::-moz-range-thumb {
   animation: qt-fade-in 0.16s ease;
 }
 
+.qt-responsive-sheet {
+  border-top-left-radius: 24px;
+  border-top-right-radius: 24px;
+}
+
+@keyframes qt-dialog-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes qt-inspector-slide-in-rtl {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes qt-inspector-slide-in-ltr {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (min-width: 769px) {
+  .qt-bottom-sheet-backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+
+  .qt-responsive-sheet {
+    border-radius: 24px !important;
+    border: 1.2px solid var(--border) !important;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+    animation: qt-dialog-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .qt-sheet-grabber {
+    display: none !important;
+  }
+}
+
+/* Desktop Keyboard Shortcut Keycap Chip (hidden on coarse touch screens) */
+.qt-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  min-height: 19px;
+  border-radius: 6px;
+  font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", monospace;
+  font-size: 10.2px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  background: color-mix(in srgb, var(--pill) 85%, transparent);
+  border: 1px solid var(--pill-border);
+  color: var(--subtle);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  direction: ltr;
+  unicode-bidi: isolate;
+  flex-shrink: 0;
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .qt-kbd {
+    display: none !important;
+  }
+}
+
+/* Accessible keyboard focus ring for desktop navigation */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 2px;
+}
+
+/* Desktop Navigation Rail Item Hover */
+.qt-nav-rail-btn {
+  transition: background-color 0.16s ease, border-color 0.16s ease,
+    color 0.16s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.qt-nav-rail-btn:hover {
+  background-color: color-mix(in srgb, var(--emerald) 11%, var(--pill));
+  border-color: color-mix(in srgb, var(--emerald) 38%, var(--pill-border));
+}
+
+.qt-inspector-panel-rtl {
+  animation: qt-inspector-slide-in-rtl 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.qt-inspector-panel-ltr {
+  animation: qt-inspector-slide-in-ltr 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .qt-toast {
   position: fixed;
   bottom: calc(84px + env(safe-area-inset-bottom, 0px));
@@ -481,7 +595,7 @@ input[type="range"].qt-slider::-moz-range-thumb {
 .qt-settings-page {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 100;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -496,9 +610,22 @@ input[type="range"].qt-slider::-moz-range-thumb {
   justify-content: center;
 }
 
+.qt-settings-shell {
+  width: 100%;
+  max-width: 1260px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 22px;
+}
+
+.qt-settings-nav-rail {
+  display: none;
+}
+
 .qt-settings-grid {
   width: 100%;
-  max-width: 920px;
+  max-width: 980px;
   display: grid;
   grid-template-columns: 1fr;
   gap: 14px;
@@ -506,9 +633,25 @@ input[type="range"].qt-slider::-moz-range-thumb {
 }
 
 @media (min-width: 820px) {
+  .qt-settings-body {
+    padding: 20px 24px 44px;
+  }
+
   .qt-settings-grid {
     grid-template-columns: 1fr 1fr;
     gap: 18px;
+  }
+}
+
+@media (min-width: 1120px) {
+  .qt-settings-nav-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 232px;
+    flex-shrink: 0;
+    position: sticky;
+    top: 4px;
   }
 }
 

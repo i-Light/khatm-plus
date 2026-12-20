@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useViewportTier } from "../lib/useViewportTier";
 import { quranRepo } from "../data/quranRepository";
 import type { AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
@@ -411,6 +412,7 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
 }) => {
   const snap = useSheikhRecitationState();
   const isAr = strings.isArabic;
+  const { isDesktop } = useViewportTier();
 
   const [view, setView] = useState<"reciters" | "downloads">("reciters");
   const [manageReciterId, setManageReciterId] = useState<string>(
@@ -535,24 +537,16 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
       aria-label={isAr ? "اختيار القارئ" : "Choose Reciter"}
       dir={isAr ? "rtl" : "ltr"}
       onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 110,
-        backgroundColor: "rgba(3, 8, 20, 0.62)",
-        backdropFilter: "blur(6px)",
-        WebkitBackdropFilter: "blur(6px)",
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-      }}
+      className="qt-bottom-sheet-backdrop"
+      style={{ zIndex: 110 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        className="qt-responsive-sheet"
         style={{
           width: "100%",
-          maxWidth: 480,
-          maxHeight: "82dvh",
+          maxWidth: isDesktop ? 680 : 480,
+          maxHeight: "84dvh",
           borderTopLeftRadius: 22,
           borderTopRightRadius: 22,
           backgroundColor: colors.cardSurface,
@@ -565,6 +559,7 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
       >
         {/* Drag Handle Pill */}
         <div
+          className="qt-sheet-grabber"
           style={{
             paddingTop: 8,
             paddingBottom: 2,
@@ -894,12 +889,21 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
               </button>
             </div>
 
-            {/* Clean Phone-First Flat Reciters List */}
+            {/* Responsive Reciters List (2-Column Studio Cards on Desktop, Clean Flat List on Phone) */}
             <div
               style={{
                 flex: 1,
                 overflowY: "auto",
-                paddingBottom: "calc(14px + env(safe-area-inset-bottom, 0px))",
+                padding: isDesktop ? "12px 16px 16px" : undefined,
+                paddingBottom: isDesktop
+                  ? 16
+                  : "calc(14px + env(safe-area-inset-bottom, 0px))",
+                display: isDesktop ? "grid" : undefined,
+                gridTemplateColumns: isDesktop
+                  ? "repeat(2, minmax(0, 1fr))"
+                  : undefined,
+                gap: isDesktop ? 10 : undefined,
+                alignContent: "start",
               }}
             >
               {POPULAR_SHEIKH_RECITERS.map((rec) => {
@@ -923,11 +927,21 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
                     data-sheikh-card={rec.id}
                     style={{
                       minHeight: 58,
-                      padding: "6px 16px",
-                      borderBottom: `1px solid ${colors.cardBorder}`,
+                      padding: isDesktop ? "8px 13px" : "6px 16px",
+                      borderRadius: isDesktop ? 14 : 0,
+                      border: isDesktop
+                        ? `1.2px solid ${
+                            isSelected ? `${colors.accentEmerald}88` : colors.cardBorder
+                          }`
+                        : undefined,
+                      borderBottom: isDesktop
+                        ? undefined
+                        : `1px solid ${colors.cardBorder}`,
                       backgroundColor: isSelected
-                        ? `${colors.accentEmerald}10`
-                        : "transparent",
+                        ? `${colors.accentEmerald}14`
+                        : isDesktop
+                          ? colors.pillBackground
+                          : "transparent",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
@@ -1475,23 +1489,15 @@ export const SpeedAndListeningSheet: React.FC<SpeedAndListeningSheetProps> = ({
       aria-label={isAr ? "إعدادات السرعة والاستماع" : "Speed & Listening Settings"}
       dir={isAr ? "rtl" : "ltr"}
       onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 112,
-        backgroundColor: "rgba(3, 8, 20, 0.62)",
-        backdropFilter: "blur(6px)",
-        WebkitBackdropFilter: "blur(6px)",
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-      }}
+      className="qt-bottom-sheet-backdrop"
+      style={{ zIndex: 112 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        className="qt-responsive-sheet"
         style={{
           width: "100%",
-          maxWidth: 480,
+          maxWidth: 520,
           maxHeight: "84dvh",
           borderTopLeftRadius: 22,
           borderTopRightRadius: 22,
@@ -1505,6 +1511,7 @@ export const SpeedAndListeningSheet: React.FC<SpeedAndListeningSheetProps> = ({
       >
         {/* Drag Handle */}
         <div
+          className="qt-sheet-grabber"
           style={{
             paddingTop: 8,
             paddingBottom: 2,

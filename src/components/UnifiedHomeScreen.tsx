@@ -1,4 +1,5 @@
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { isEditableEventTarget, useViewportTier } from "../lib/useViewportTier";
 import { quranRepo } from "../data/quranRepository";
 import type {
   BookmarkEntry,
@@ -66,6 +67,7 @@ import {
   MosqueArchIcon,
   OctagonalVerseMedallion,
   OpenMushafIcon,
+  PaletteSwatchIcon,
   PRAYER_VISUALS,
   PinLocationIcon,
   SearchLensIcon,
@@ -73,6 +75,7 @@ import {
   SquircleBadge,
   VoiceWaveIcon,
 } from "./AppIcons";
+import { QuickJumpModal } from "./QuickJumpModal";
 
 export interface DualKhatmTrackBundle {
   track: KhatmTrackId;
@@ -313,11 +316,12 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   onOpenSurahFromVoice,
   onOpenPage,
   onRemoveBookmark,
-  onCycleTheme: _onCycleTheme,
+  onCycleTheme,
   onOpenHistory,
   onOpenSettings,
   onShowToast,
 }) => {
+  const { isDesktop, isTablet, isWideDesktop } = useViewportTier();
   const tilawaState = useTilawaReaderState();
   const [activeTab, setActiveTab] = useState<HomeSectionTab>("wird");
   const [searchQuery, setSearchQuery] = useState("");
@@ -326,6 +330,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   const [dismissedCatchup, setDismissedCatchup] = useState(false);
   const sheikhState = useSheikhWordTrackingState();
   const [showHomeSheikhSheet, setShowHomeSheikhSheet] = useState(false);
+  const [showHomeQuickJump, setShowHomeQuickJump] = useState(false);
   const [logSheetOpen, setLogSheetOpen] = useState(false);
   const [logTargetSlot, setLogTargetSlot] = useState<PrayerId | "extra" | "external">("extra");
   const [logInputMode, setLogInputMode] = useState<"count" | "target_page">("count");
@@ -334,6 +339,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   const [todayGoalSheetOpen, setTodayGoalSheetOpen] = useState(false);
   const [draftTodayGoal, setDraftTodayGoal] = useState<number>(state.dailyPagesGoal || 20);
   const [showWorldLocationModal, setShowWorldLocationModal] = useState(false);
+  const surahSearchInputRef = useRef<HTMLInputElement | null>(null);
 
   const isAr = strings.isArabic;
   const activeTz = useMemo(
@@ -344,6 +350,70 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   useEffect(() => {
     void tilawaEngine.refreshModelStatus();
   }, []);
+
+  // Desktop keyboard navigation & command shortcuts on Home
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-testid="first-time-onboarding-modal"]')) {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowHomeQuickJump((v) => !v);
+        return;
+      }
+      if (e.key === "Escape") {
+        if (showHomeQuickJump) {
+          setShowHomeQuickJump(false);
+          return;
+        }
+        if (todayGoalSheetOpen) {
+          setTodayGoalSheetOpen(false);
+          return;
+        }
+        if (logSheetOpen) {
+          setLogSheetOpen(false);
+          return;
+        }
+        if (showWorldLocationModal) {
+          setShowWorldLocationModal(false);
+          return;
+        }
+        if (showHomeSheikhSheet) {
+          setShowHomeSheikhSheet(false);
+          return;
+        }
+        if (showTimeSim) {
+          onToggleTimeSim();
+          return;
+        }
+      }
+      if (isEditableEventTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      if (e.key === "1") {
+        setActiveTab("wird");
+      } else if (e.key === "2") {
+        setActiveTab("surahs");
+      } else if (e.key === "3") {
+        setActiveTab("schedule");
+      } else if (e.key === "/") {
+        e.preventDefault();
+        setActiveTab("surahs");
+        window.setTimeout(() => surahSearchInputRef.current?.focus(), 30);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    showHomeQuickJump,
+    todayGoalSheetOpen,
+    logSheetOpen,
+    showWorldLocationModal,
+    showHomeSheikhSheet,
+    showTimeSim,
+    onToggleTimeSim,
+  ]);
 
   // Direct voice recitation recognition from Home
   useEffect(() => {
@@ -662,7 +732,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
       : formatPageRange(pages);
   };
 
-  const renderDualKhatmSwitcher = () => {
+  const renderDualKhatmSwitcher = (stacked = false) => {
     const tracks: Array<{
       id: KhatmTrackId;
       icon: string;
@@ -695,7 +765,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
         aria-label={isAr ? "مسارا الختمة" : "Dual Khatm Tracks"}
         style={{
           display: "grid",
-          gridTemplateColumns: "1fr 1fr",
+          gridTemplateColumns: stacked ? "1fr" : "1fr 1fr",
           gap: 6,
           padding: 4,
           borderRadius: 15,
@@ -760,6 +830,38 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     );
   };
 
+  const navDestinations = [
+    {
+      id: "wird" as const,
+      label: isAr ? "أوراد اليوم" : "Daily Wird",
+      desc: isAr ? "المواقيت والورد القادم" : "Today's prayers & next wird",
+      kbd: "1",
+      icon: <MosqueArchIcon size={17} />, 
+    },
+    {
+      id: "surahs" as const,
+      label: isAr ? "المصحف (114)" : "Mushaf (114)",
+      desc: isAr ? "فهرس السور والأجزاء والبحث" : "114 Surahs, 30 Juz & search",
+      kbd: "2",
+      icon: <OpenMushafIcon size={17} />,
+    },
+    {
+      id: "schedule" as const,
+      label: isAr ? "خطة الختمة" : "Khatma Plan",
+      desc: isAr ? "خريطة الـ 30 جزءاً و7 أيام" : "30-Juz mosaic & 7-day table",
+      kbd: "3",
+      icon: <CalendarPlanIcon size={17} />,
+    },
+  ];
+
+  const doneSlotsCount = useMemo(
+    () =>
+      todaySchedule.slots.filter(
+        (s) => s.done || s.coveredByExtra || s.scheduledRest
+      ).length,
+    [todaySchedule.slots]
+  );
+
   return (
     <div
       dir={isAr ? "rtl" : "ltr"}
@@ -768,31 +870,457 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
         width: "100%",
         backgroundColor: colors.background,
         display: "flex",
-        justifyContent: "center",
+        justifyContent: isDesktop ? "stretch" : "center",
         overflow: "hidden",
       }}
     >
+      {/* PERSISTENT DESKTOP SANCTUARY SIDEBAR RAIL (>= 1040px) */}
+      {isDesktop && (
+        <aside
+          aria-label={isAr ? "التنقل الرئيسي" : "Primary Sanctuary Navigation"}
+          data-testid="desktop-sanctuary-rail"
+          style={{
+            width: isWideDesktop ? 284 : 262,
+            flexShrink: 0,
+            height: "100%",
+            backgroundColor: colors.cardSurface,
+            borderInlineEnd: `1px solid ${colors.cardBorder}`,
+            display: "flex",
+            flexDirection: "column",
+            padding: "18px 14px 16px",
+            gap: 14,
+            overflowY: "auto",
+            zIndex: 28,
+          }}
+        >
+          {/* 1. Sanctuary Emblem & Rotating Wisdom */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 11,
+              padding: "2px 4px 12px",
+              borderBottom: `1px solid ${colors.cardBorder}`,
+            }}
+          >
+            <img
+              src="/assets/khatma-icon.png"
+              alt={isAr ? "شعار ختمة" : "Khatma App Emblem"}
+              width={44}
+              height={44}
+              draggable={false}
+              style={{
+                width: 44,
+                height: 44,
+                objectFit: "contain",
+                pointerEvents: "none",
+                userSelect: "none",
+                flexShrink: 0,
+              }}
+            />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                style={{
+                  color: colors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: 900,
+                  lineHeight: 1.2,
+                  letterSpacing: "-0.01em",
+                }}
+              >
+                {isAr ? "محراب التلاوة والورد" : "Quran & Prayer Wird"}
+              </div>
+              <HeaderRotatingDhikr
+                context={headerMessageContext}
+                colors={colors}
+              />
+            </div>
+          </div>
+
+          {/* 2. Dual Khatm Track Switcher Cards */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div
+              style={{
+                fontSize: 10.6,
+                fontWeight: 850,
+                color: colors.textSubtle,
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+                padding: "0 4px",
+              }}
+            >
+              {isAr ? "مسار الختمة النشط" : "Active Khatm Track"}
+            </div>
+            {renderDualKhatmSwitcher(true)}
+          </div>
+
+          {/* 3. Primary Workspace Navigation */}
+          <nav
+            aria-label={isAr ? "أقسام التطبيق" : "Home sections"}
+            style={{ display: "flex", flexDirection: "column", gap: 5 }}
+          >
+            <div
+              style={{
+                fontSize: 10.6,
+                fontWeight: 850,
+                color: colors.textSubtle,
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+                padding: "2px 4px 0",
+              }}
+            >
+              {isAr ? "مساحات العمل" : "Workspace"}
+            </div>
+            {navDestinations.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  aria-current={active ? "page" : undefined}
+                  className="qt-tap-btn qt-nav-rail-btn"
+                  style={{
+                    width: "100%",
+                    borderRadius: 14,
+                    padding: "10px 12px",
+                    backgroundColor: active
+                      ? `${colors.accentEmerald}20`
+                      : "transparent",
+                    border: `1.2px solid ${
+                      active ? `${colors.accentEmerald}77` : "transparent"
+                    }`,
+                    color: active ? colors.accentEmerald : colors.textPrimary,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    textAlign: "start",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      minWidth: 0,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 10,
+                        backgroundColor: active
+                          ? `${colors.accentEmerald}28`
+                          : colors.pillBackground,
+                        border: `1px solid ${
+                          active ? `${colors.accentEmerald}66` : colors.pillBorder
+                        }`,
+                        color: active ? colors.accentEmerald : colors.textSubtle,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {tab.icon}
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: 13.4,
+                          fontWeight: active ? 850 : 750,
+                          color: active
+                            ? colors.accentEmerald
+                            : colors.textPrimary,
+                        }}
+                      >
+                        {tab.label}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 10.8,
+                          color: colors.textSubtle,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {tab.desc}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="qt-kbd">{tab.kbd}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* 4. Quick Jump Command Trigger (Ctrl+K) */}
+          <button
+            type="button"
+            data-testid="desktop-quick-jump-btn"
+            onClick={() => setShowHomeQuickJump(true)}
+            className="qt-tap-btn qt-nav-rail-btn"
+            style={{
+              width: "100%",
+              minHeight: 40,
+              borderRadius: 13,
+              padding: "0 12px",
+              backgroundColor: colors.pillBackground,
+              border: `1px solid ${colors.pillBorder}`,
+              color: colors.textSubtle,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              fontSize: 12.2,
+              fontWeight: 750,
+            }}
+          >
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 7,
+                minWidth: 0,
+              }}
+            >
+              <span style={{ color: colors.accentGold, display: "inline-flex" }}>
+                <SearchLensIcon size={15} />
+              </span>
+              <span
+                style={{
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {isAr ? "انتقال سريع..." : "Quick Jump..."}
+              </span>
+            </span>
+            <span className="qt-kbd">Ctrl K</span>
+          </button>
+
+          <div style={{ flex: 1 }} />
+
+          {/* 5. Docked Home Sheikh Mini-Player when active */}
+          {(sheikhState.isPlaying ||
+            sheikhState.isPaused ||
+            sheikhState.isLoadingAudio) && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              <SheikhRecitationMiniPlayer
+                currentReaderSurahId={
+                  sheikhState.currentSurahId ??
+                  quranRepo.getFirstVerseForPage(
+                    countdown.pages[0] ?? state.cursorPage
+                  ).surahId
+                }
+                currentReaderAyah={
+                  sheikhState.currentAyah ??
+                  quranRepo.getFirstVerseForPage(
+                    countdown.pages[0] ?? state.cursorPage
+                  ).verseNumber
+                }
+                strings={strings}
+                colors={colors}
+                onOpenSheet={() => setShowHomeSheikhSheet(true)}
+                onShowToast={onShowToast}
+              />
+              {sheikhState.currentSurahId !== null && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenSurah(
+                      sheikhState.currentSurahId ?? 1,
+                      sheikhState.currentAyah ?? 1
+                    )
+                  }
+                  className="qt-tap-btn"
+                  style={{
+                    width: "100%",
+                    padding: "6px 10px",
+                    borderRadius: 10,
+                    backgroundColor: `${colors.accentEmerald}22`,
+                    border: `1px solid ${colors.accentEmerald}77`,
+                    color: colors.accentEmerald,
+                    fontSize: 11.4,
+                    fontWeight: 850,
+                  }}
+                >
+                  {isAr
+                    ? "📖 متابعة التظليل في المصحف"
+                    : "📖 Follow Highlight in Reader"}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* 6. Direct Studio & Utility Shortcuts */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 5,
+              paddingTop: 10,
+              borderTop: `1px solid ${colors.cardBorder}`,
+            }}
+          >
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="qt-tap-btn qt-nav-rail-btn"
+              style={{
+                width: "100%",
+                minHeight: 37,
+                borderRadius: 11,
+                padding: "0 10px",
+                backgroundColor: "transparent",
+                border: "1px solid transparent",
+                color: colors.textPrimary,
+                fontSize: 12.4,
+                fontWeight: 750,
+                display: "flex",
+                alignItems: "center",
+                gap: 9,
+                textAlign: "start",
+              }}
+            >
+              <span style={{ color: colors.accentEmerald, display: "inline-flex" }}>
+                <HistoryIcon size={16} />
+              </span>
+              <span>{strings.historyTitle}</span>
+            </button>
+
+            {onOpenShortsStudio && (
+              <button
+                type="button"
+                data-testid="desktop-open-shorts-studio-btn"
+                onClick={onOpenShortsStudio}
+                className="qt-tap-btn qt-nav-rail-btn"
+                style={{
+                  width: "100%",
+                  minHeight: 37,
+                  borderRadius: 11,
+                  padding: "0 10px",
+                  backgroundColor: "transparent",
+                  border: "1px solid transparent",
+                  color: colors.textPrimary,
+                  fontSize: 12.4,
+                  fontWeight: 750,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  textAlign: "start",
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
+                  <span style={{ fontSize: 14 }}>🎬</span>
+                  <span>
+                    {isAr ? "استوديو مقاطع التلاوة" : "Recitation Shorts Studio"}
+                  </span>
+                </span>
+                <span
+                  style={{
+                    fontSize: 9.8,
+                    fontWeight: 850,
+                    padding: "1px 6px",
+                    borderRadius: 999,
+                    backgroundColor: `${colors.accentGold}22`,
+                    color: colors.accentGold,
+                  }}
+                >
+                  MP4
+                </span>
+              </button>
+            )}
+
+            <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+              <button
+                type="button"
+                onClick={onCycleTheme}
+                className="qt-tap-btn qt-nav-rail-btn"
+                title={isAr ? "تبديل سمة المظهر" : "Cycle reading theme"}
+                style={{
+                  flex: 1,
+                  minHeight: 36,
+                  borderRadius: 11,
+                  padding: "0 10px",
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  color: colors.textPrimary,
+                  fontSize: 11.8,
+                  fontWeight: 750,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                }}
+              >
+                <PaletteSwatchIcon size={14} />
+                <span>{isAr ? "المظهر" : "Theme"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="qt-tap-btn qt-nav-rail-btn"
+                style={{
+                  flex: 1.15,
+                  minHeight: 36,
+                  borderRadius: 11,
+                  padding: "0 10px",
+                  backgroundColor: `${colors.accentEmerald}1c`,
+                  border: `1px solid ${colors.accentEmerald}55`,
+                  color: colors.accentEmerald,
+                  fontSize: 11.8,
+                  fontWeight: 800,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                }}
+              >
+                <SlidersGearIcon size={14} />
+                <span>{isAr ? "الإعدادات" : "Settings"}</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+      )}
+
       <div
         style={{
           position: "relative",
+          flex: isDesktop ? 1 : undefined,
+          minWidth: 0,
           width: "100%",
-          maxWidth: 640,
+          maxWidth: isDesktop ? "100%" : isTablet ? 760 : 640,
           height: "100%",
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
         }}
       >
-        {/* 1. Compact Illuminated Sticky App Header */}
+        {/* 1. Compact Illuminated Sticky App / Workspace Header */}
         <header
           className="qt-glass-header"
           style={{
-            padding:
-              "calc(10px + env(safe-area-inset-top, 0px)) 15px 10px 15px",
+            padding: isDesktop
+              ? "12px 28px"
+              : "calc(10px + env(safe-area-inset-top, 0px)) 15px 10px 15px",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 10,
+            gap: 12,
             borderBottom: `1px solid ${colors.cardBorder}`,
             backgroundColor: `${colors.background}f0`,
             flexShrink: 0,
@@ -807,27 +1335,29 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               minWidth: 0,
             }}
           >
-            <img
-              src="/assets/khatma-icon.png"
-              alt={isAr ? "شعار ختمة" : "Khatma App Emblem"}
-              width={40}
-              height={40}
-              draggable={false}
-              style={{
-                width: 40,
-                height: 40,
-                objectFit: "contain",
-                pointerEvents: "none",
-                userSelect: "none",
-                flexShrink: 0,
-              }}
-            />
+            {!isDesktop && (
+              <img
+                src="/assets/khatma-icon.png"
+                alt={isAr ? "شعار ختمة" : "Khatma App Emblem"}
+                width={40}
+                height={40}
+                draggable={false}
+                style={{
+                  width: 40,
+                  height: 40,
+                  objectFit: "contain",
+                  pointerEvents: "none",
+                  userSelect: "none",
+                  flexShrink: 0,
+                }}
+              />
+            )}
             <div style={{ minWidth: 0 }}>
               <div
                 style={{
                   color: colors.textPrimary,
-                  fontSize: 16.5,
-                  fontWeight: 850,
+                  fontSize: isDesktop ? 19 : 16.5,
+                  fontWeight: 900,
                   lineHeight: 1.2,
                   letterSpacing: "-0.01em",
                   whiteSpace: "nowrap",
@@ -847,10 +1377,32 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       ? "محراب التلاوة والورد"
                       : "Quran & Prayer Wird"}
               </div>
-              <HeaderRotatingDhikr
-                context={headerMessageContext}
-                colors={colors}
-              />
+              {isDesktop ? (
+                <div
+                  className="tnum"
+                  style={{
+                    fontSize: 12,
+                    color: colors.textSubtle,
+                    marginTop: 2,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <span>{localizedHeaderDate}</span>
+                  <span>•</span>
+                  <span style={{ color: colors.accentEmerald, fontWeight: 750 }}>
+                    {isAr
+                      ? `${doneSlotsCount}/5 صلوات مكتملة اليوم (${pagesReadToday}/${goalPages} ص)`
+                      : `${doneSlotsCount}/5 prayers done today (${pagesReadToday}/${goalPages}p)`}
+                  </span>
+                </div>
+              ) : (
+                <HeaderRotatingDhikr
+                  context={headerMessageContext}
+                  colors={colors}
+                />
+              )}
             </div>
           </div>
 
@@ -858,10 +1410,36 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 6,
+              gap: isDesktop ? 8 : 6,
               flexShrink: 0,
             }}
           >
+            {isDesktop && activeTab !== "wird" && (
+              <button
+                type="button"
+                onClick={() => setShowWorldLocationModal(true)}
+                className="qt-tap-btn"
+                style={{
+                  height: 36,
+                  padding: "0 12px",
+                  borderRadius: 11,
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  color: colors.textPrimary,
+                  fontSize: 12,
+                  fontWeight: 750,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                }}
+              >
+                <span style={{ color: colors.accentEmerald, display: "inline-flex" }}>
+                  <PinLocationIcon size={13} />
+                </span>
+                <span>{localizedLocation}</span>
+              </button>
+            )}
+
             <button
               type="button"
               data-testid="top-time-sim-btn"
@@ -879,8 +1457,10 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               aria-label={isAr ? "محاكي الوقت" : "Time Simulator"}
               style={{
                 position: "relative",
-                width: 38,
+                width: isDesktop ? "auto" : 38,
                 height: 38,
+                padding: isDesktop ? "0 12px" : 0,
+                gap: 6,
                 borderRadius: 12,
                 backgroundColor:
                   showTimeSim || simulatedNowMs !== null
@@ -898,6 +1478,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
+                fontSize: 12,
+                fontWeight: 800,
               }}
             >
               <svg
@@ -913,6 +1495,17 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 <circle cx="12" cy="12" r="9" />
                 <polyline points="12 7 12 12 15.5 14" />
               </svg>
+              {isDesktop && (
+                <span className="tnum">
+                  {simulatedNowMs !== null
+                    ? toWesternNumerals(
+                        formatCairoTime(effectiveNow, false, activeTz)
+                      )
+                    : isAr
+                      ? "محاكي الوقت"
+                      : "Time Sim"}
+                </span>
+              )}
               {simulatedNowMs !== null && (
                 <span
                   aria-hidden="true"
@@ -959,21 +1552,46 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
           style={{
             flex: 1,
             overflowY: "auto",
-            padding:
-              "12px 14px calc(92px + env(safe-area-inset-bottom, 0px)) 14px",
+            padding: isDesktop
+              ? "22px 28px 36px"
+              : "12px 14px calc(92px + env(safe-area-inset-bottom, 0px)) 14px",
             display: "flex",
             flexDirection: "column",
-            gap: 12,
+            gap: isDesktop ? 18 : 12,
           }}
         >
           {/* ================= SECTION 1: DAILY PRAYER WIRD SANCTUARY ================= */}
           {activeTab === "wird" && (
             <div
               className="qt-section-enter"
-              style={{ display: "flex", flexDirection: "column", gap: 12 }}
+              style={{
+                width: "100%",
+                maxWidth: isDesktop ? 1320 : "100%",
+                margin: isDesktop ? "0 auto" : undefined,
+                display: isDesktop ? "grid" : "flex",
+                flexDirection: "column",
+                gridTemplateColumns: isDesktop
+                  ? isWideDesktop
+                    ? "minmax(430px, 476px) minmax(0, 1fr)"
+                    : "minmax(384px, 430px) minmax(0, 1fr)"
+                  : undefined,
+                gap: isDesktop ? 24 : 12,
+                alignItems: isDesktop ? "start" : undefined,
+              }}
             >
-              {/* Dual Khatm Track Switcher: Khatm Tilawa vs Khatm Tadabbur */}
-              {renderDualKhatmSwitcher()}
+              {/* START COLUMN ON DESKTOP: Sticky Gouache Hero + Resume + Khatm Snapshot */}
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: isDesktop ? 14 : 12,
+                  position: isDesktop ? "sticky" : undefined,
+                  top: isDesktop ? 4 : undefined,
+                  minWidth: 0,
+                }}
+              >
+              {/* Dual Khatm Track Switcher (shown inline on mobile/tablet; in sidebar on desktop) */}
+              {!isDesktop && renderDualKhatmSwitcher()}
 
               {/* Editorial Gouache Sanctuary Hero Card with Asymmetric Scenic White Space */}
               <section
@@ -1688,7 +2306,153 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 </div>
               )}
 
-              {/* Connected Vertical Daily Prayer Timeline Spine */}
+              {/* Desktop At-a-Glance Khatma Journey & Daily Pace Card */}
+              {isDesktop && (
+                <div
+                  className="qt-sacred-card tnum"
+                  style={{
+                    borderRadius: 20,
+                    backgroundColor: colors.cardSurface,
+                    border: `1px solid ${colors.cardBorder}`,
+                    padding: "15px 16px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 850,
+                        color: colors.textPrimary,
+                      }}
+                    >
+                      {activeTrack === "tadabbur"
+                        ? isAr
+                          ? "🌱 مسيرة ختمة التدبر"
+                          : "🌱 Khatm Tadabbur Progress"
+                        : isAr
+                          ? "📖 مسيرة ختمة التلاوة"
+                          : "📖 Khatm Tilawa Progress"}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 850,
+                        padding: "2px 9px",
+                        borderRadius: 999,
+                        backgroundColor: `${colors.accentEmerald}20`,
+                        color: colors.accentEmerald,
+                      }}
+                    >
+                      {isAr
+                        ? `الجزء ${strings.formatNumber(currentJuz)} • ص ${strings.formatNumber(state.cursorPage)} / 604`
+                        : `Juz ${currentJuz} • p. ${state.cursorPage} / 604`}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      width: "100%",
+                      height: 7,
+                      borderRadius: 999,
+                      backgroundColor: colors.pillBackground,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.max(2, mushafPct)}%`,
+                        height: "100%",
+                        borderRadius: 999,
+                        background: `linear-gradient(${isAr ? "270deg" : "90deg"}, ${colors.accentEmerald}, ${colors.accentGold})`,
+                        transition: "width 240ms ease",
+                      }}
+                    />
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      fontSize: 11.6,
+                      color: colors.textSubtle,
+                    }}
+                  >
+                    <span>
+                      {isAr
+                        ? `هدف اليوم: ${pagesReadToday}/${goalPages} ص • الختم خلال ~${strings.formatNumber(daysRemainingForKhatma)} يوم`
+                        : `Today: ${pagesReadToday}/${goalPages}p • ~${daysRemainingForKhatma}d remaining`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("schedule")}
+                      style={{
+                        color: colors.accentGold,
+                        fontWeight: 800,
+                        fontSize: 11.6,
+                      }}
+                    >
+                      {isAr ? "خريطة الأجزاء ←" : "30-Juz Map →"}
+                    </button>
+                  </div>
+                </div>
+              )}
+              </div>
+
+              {/* END COLUMN ON DESKTOP: Connected Vertical Daily Prayer Timeline Spine */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
+                {isDesktop && (
+                  <div
+                    className="tnum"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "2px 4px 0",
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 14.5,
+                        fontWeight: 900,
+                        color: colors.textPrimary,
+                      }}
+                    >
+                      {isAr
+                        ? "جدول الصلوات والأوراد اليومية"
+                        : "Today's Prayer & Wird Timeline"}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openTodayGoalAdjuster}
+                      className="qt-tap-btn"
+                      style={{
+                        padding: "4px 11px",
+                        borderRadius: 999,
+                        backgroundColor: `${colors.accentEmerald}18`,
+                        border: `1px solid ${colors.accentEmerald}55`,
+                        color: colors.accentEmerald,
+                        fontSize: 11.5,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {isAr
+                        ? `تعديل هدف اليوم (${goalPages} ص)`
+                        : `Today's Target (${goalPages}p)`}
+                    </button>
+                  </div>
+                )}
               <div
                 style={{
                   position: "relative",
@@ -2470,6 +3234,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   );
                 })}
               </div>
+              </div>
             </div>
           )}
 
@@ -2477,117 +3242,138 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
           {activeTab === "surahs" && (
             <div
               className="qt-section-enter"
-              style={{ display: "flex", flexDirection: "column", gap: 10 }}
+              style={{
+                width: "100%",
+                maxWidth: isDesktop ? 1320 : "100%",
+                margin: isDesktop ? "0 auto" : undefined,
+                display: "flex",
+                flexDirection: "column",
+                gap: isDesktop ? 16 : 10,
+              }}
             >
-              {/* Instant Search Input */}
+              {/* Unified Search & 4-Pill Filter Toolbar (Single Row on Desktop) */}
               <div
                 style={{
                   display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  borderRadius: 15,
-                  backgroundColor: colors.cardSurface,
-                  border: `1.2px solid ${colors.cardBorder}`,
-                  padding: "0 13px",
-                  minHeight: 44,
+                  flexDirection: isDesktop ? "row" : "column",
+                  alignItems: isDesktop ? "center" : "stretch",
+                  gap: isDesktop ? 12 : 10,
                 }}
               >
-                <span
-                  style={{ color: colors.accentGold, display: "inline-flex" }}
-                >
-                  <SearchLensIcon size={17} />
-                </span>
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={strings.searchPlaceholder}
+                <div
                   style={{
-                    flex: 1,
-                    border: "none",
-                    background: "transparent",
-                    color: colors.textPrimary,
-                    fontSize: 13.5,
-                    outline: "none",
+                    flex: isDesktop ? 1 : undefined,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    borderRadius: 15,
+                    backgroundColor: colors.cardSurface,
+                    border: `1.2px solid ${colors.cardBorder}`,
+                    padding: "0 14px",
+                    minHeight: 46,
                   }}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery("")}
-                    style={{ color: colors.textSubtle, fontSize: 13 }}
+                >
+                  <span
+                    style={{ color: colors.accentGold, display: "inline-flex" }}
                   >
-                    ✕
-                  </button>
-                )}
-              </div>
-
-              {/* 4-Pill Filter Bar: All (114) | Meccan (86) | Medinan (28) | Bookmarks */}
-              <div
-                className="qt-no-scrollbar"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  overflowX: "auto",
-                }}
-              >
-                {(
-                  [
-                    {
-                      id: "all",
-                      label: isAr ? "كل السور (114)" : "All (114)",
-                    },
-                    {
-                      id: "meccan",
-                      label: isAr ? "مكية (86)" : "Meccan (86)",
-                    },
-                    {
-                      id: "medinan",
-                      label: isAr ? "مدنية (28)" : "Medinan (28)",
-                    },
-                    {
-                      id: "bookmarks",
-                      label: isAr
-                        ? `★ المحفوظات (${strings.formatNumber(bookmarks.length)})`
-                        : `★ Bookmarks (${bookmarks.length})`,
-                    },
-                  ] as const
-                ).map((pill) => {
-                  const active = surahFilter === pill.id;
-                  const isGold = pill.id === "bookmarks";
-                  const accent = isGold
-                    ? colors.accentGold
-                    : colors.accentEmerald;
-                  return (
+                    <SearchLensIcon size={17} />
+                  </span>
+                  <input
+                    ref={surahSearchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={strings.searchPlaceholder}
+                    style={{
+                      flex: 1,
+                      border: "none",
+                      background: "transparent",
+                      color: colors.textPrimary,
+                      fontSize: 13.8,
+                      outline: "none",
+                    }}
+                  />
+                  {searchQuery ? (
                     <button
-                      key={pill.id}
                       type="button"
-                      onClick={() => setSurahFilter(pill.id)}
-                      className="qt-tap-btn"
-                      style={{
-                        padding: "6px 12px",
-                        borderRadius: 999,
-                        fontSize: 12,
-                        fontWeight: active ? 800 : 650,
-                        whiteSpace: "nowrap",
-                        backgroundColor: active
-                          ? `${accent}22`
-                          : colors.cardSurface,
-                        border: `1px solid ${
-                          active ? `${accent}88` : colors.cardBorder
-                        }`,
-                        color: active ? accent : colors.textSubtle,
-                      }}
+                      onClick={() => setSearchQuery("")}
+                      style={{ color: colors.textSubtle, fontSize: 13 }}
                     >
-                      {pill.label}
+                      ✕
                     </button>
-                  );
-                })}
+                  ) : (
+                    <span className="qt-kbd">/</span>
+                  )}
+                </div>
+
+                {/* 4-Pill Filter Bar: All (114) | Meccan (86) | Medinan (28) | Bookmarks */}
+                <div
+                  className="qt-no-scrollbar"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    overflowX: "auto",
+                    flexShrink: 0,
+                  }}
+                >
+                  {(
+                    [
+                      {
+                        id: "all",
+                        label: isAr ? "كل السور (114)" : "All (114)",
+                      },
+                      {
+                        id: "meccan",
+                        label: isAr ? "مكية (86)" : "Meccan (86)",
+                      },
+                      {
+                        id: "medinan",
+                        label: isAr ? "مدنية (28)" : "Medinan (28)",
+                      },
+                      {
+                        id: "bookmarks",
+                        label: isAr
+                          ? `★ المحفوظات (${strings.formatNumber(bookmarks.length)})`
+                          : `★ Bookmarks (${bookmarks.length})`,
+                      },
+                    ] as const
+                  ).map((pill) => {
+                    const active = surahFilter === pill.id;
+                    const isGold = pill.id === "bookmarks";
+                    const accent = isGold
+                      ? colors.accentGold
+                      : colors.accentEmerald;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setSurahFilter(pill.id)}
+                        className="qt-tap-btn"
+                        style={{
+                          padding: isDesktop ? "9px 14px" : "6px 12px",
+                          borderRadius: 999,
+                          fontSize: 12.2,
+                          fontWeight: active ? 800 : 650,
+                          whiteSpace: "nowrap",
+                          backgroundColor: active
+                            ? `${accent}22`
+                            : colors.cardSurface,
+                          border: `1px solid ${
+                            active ? `${accent}88` : colors.cardBorder
+                          }`,
+                          color: active ? accent : colors.textSubtle,
+                        }}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* Juz' 1-30 Quick-Jump Ribbon */}
-              {surahFilter !== "bookmarks" && !searchQuery.trim() && (
+              {/* Mobile/Tablet Juz' 1-30 Horizontal Quick-Jump Ribbon (Desktop gets a full 30-Juz Docked Panel!) */}
+              {!isDesktop && surahFilter !== "bookmarks" && !searchQuery.trim() && (
                 <div
                   className="qt-no-scrollbar"
                   style={{
@@ -2642,7 +3428,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 </div>
               )}
 
-              {/* Bookmarks List OR 114 Surahs + Verse Hits */}
+              {/* Bookmarks Grid OR Desktop 2-Pane (30-Juz Dock + Multi-Column 114 Surahs) */}
               {surahFilter === "bookmarks" ? (
                 bookmarks.length === 0 ? (
                   <div
@@ -2650,7 +3436,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       borderRadius: 18,
                       backgroundColor: colors.cardSurface,
                       border: `1px solid ${colors.cardBorder}`,
-                      padding: "32px 16px",
+                      padding: "42px 16px",
                       textAlign: "center",
                       color: colors.textSubtle,
                       fontSize: 13.5,
@@ -2659,7 +3445,16 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     {strings.noBookmarksTitle}
                   </div>
                 ) : (
-                  bookmarks.map((bm) => {
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: isDesktop
+                        ? "repeat(auto-fill, minmax(310px, 1fr))"
+                        : "1fr",
+                      gap: 10,
+                    }}
+                  >
+                  {bookmarks.map((bm) => {
                     const s = quranRepo.getSurah(bm.surahId);
                     return (
                       <div
@@ -2720,17 +3515,133 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                         </button>
                       </div>
                     );
-                  })
+                  })}
+                  </div>
                 )
               ) : (
-                <>
+                <div
+                  style={{
+                    display: isDesktop && !searchQuery.trim() ? "grid" : "flex",
+                    flexDirection: "column",
+                    gridTemplateColumns:
+                      isDesktop && !searchQuery.trim()
+                        ? "244px minmax(0, 1fr)"
+                        : undefined,
+                    gap: isDesktop ? 20 : 10,
+                    alignItems: "start",
+                  }}
+                >
+                  {/* Desktop Sticky 30-Juz Quick-Jump Navigator Panel */}
+                  {isDesktop && !searchQuery.trim() && (
+                    <aside
+                      aria-label={isAr ? "فهرس الأجزاء الثلاثين" : "30 Juz' Index"}
+                      className="qt-sacred-card"
+                      style={{
+                        position: "sticky",
+                        top: 4,
+                        borderRadius: 18,
+                        backgroundColor: colors.cardSurface,
+                        border: `1px solid ${colors.cardBorder}`,
+                        padding: "13px 12px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 9,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 6,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 12.6,
+                            fontWeight: 850,
+                            color: colors.textPrimary,
+                          }}
+                        >
+                          {isAr ? "۞ الأجزاء (30)" : "۞ 30 Juz'"}
+                        </span>
+                        <span
+                          className="tnum"
+                          style={{
+                            fontSize: 10.8,
+                            fontWeight: 800,
+                            color: colors.accentGold,
+                          }}
+                        >
+                          {isAr ? `الحالي: ج ${currentJuz}` : `Juz ${currentJuz}`}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "1fr 1fr",
+                          gap: 5,
+                        }}
+                      >
+                        {juzBoundaries.map((jb) => {
+                          const isCurr = jb.juz === currentJuz;
+                          return (
+                            <button
+                              key={jb.juz}
+                              type="button"
+                              onClick={() => onOpenPage(jb.startPage)}
+                              className="qt-tap-btn tnum"
+                              style={{
+                                padding: "6px 8px",
+                                borderRadius: 10,
+                                backgroundColor: isCurr
+                                  ? `${colors.accentGold}24`
+                                  : colors.pillBackground,
+                                border: `1px solid ${
+                                  isCurr
+                                    ? `${colors.accentGold}88`
+                                    : colors.pillBorder
+                                }`,
+                                color: isCurr
+                                  ? colors.accentGold
+                                  : colors.textPrimary,
+                                fontSize: 11.2,
+                                fontWeight: isCurr ? 850 : 700,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 4,
+                              }}
+                            >
+                              <span>
+                                {isAr ? `ج ${jb.juz}` : `Juz ${jb.juz}`}
+                              </span>
+                              <span
+                                style={{
+                                  color: colors.textSubtle,
+                                  fontSize: 10,
+                                }}
+                              >
+                                {isAr ? `ص${jb.startPage}` : `p.${jb.startPage}`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </aside>
+                  )}
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
                   {/* Direct Verse Text Matches */}
                   {matchingVerses.length > 0 && (
                     <div
                       style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 6,
+                        display: "grid",
+                        gridTemplateColumns: isDesktop
+                          ? "repeat(auto-fill, minmax(380px, 1fr))"
+                          : "1fr",
+                        gap: 8,
                       }}
                     >
                       {matchingVerses.slice(0, 8).map((v) => {
@@ -2782,7 +3693,18 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     </div>
                   )}
 
-                  {/* Illuminated 114 Surahs List */}
+                  {/* Illuminated 114 Surahs Multi-Column Grid on Desktop */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: isDesktop
+                        ? "repeat(auto-fill, minmax(272px, 1fr))"
+                        : isTablet
+                          ? "repeat(2, minmax(0, 1fr))"
+                          : "1fr",
+                      gap: isDesktop ? 11 : 10,
+                    }}
+                  >
                   {matchingSurahs.map((s) => {
                     const isLastReadSurah = lastRead?.surahId === s.id;
                     return (
@@ -2879,7 +3801,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                         <span
                           style={{
                             fontFamily: '"QuranSurahIcons", serif',
-                            fontSize: "clamp(24px, 6.2vw, 32px)",
+                            fontSize: isDesktop ? 28 : "clamp(24px, 6.2vw, 32px)",
                             color: colors.accentGold,
                             lineHeight: 1.15,
                             display: "inline-flex",
@@ -2893,7 +3815,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       </button>
                     );
                   })}
-                </>
+                  </div>
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -2902,10 +3826,31 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
           {activeTab === "schedule" && (
             <div
               className="qt-section-enter"
-              style={{ display: "flex", flexDirection: "column", gap: 12 }}
+              style={{
+                width: "100%",
+                maxWidth: isDesktop ? 1320 : "100%",
+                margin: isDesktop ? "0 auto" : undefined,
+                display: "flex",
+                flexDirection: "column",
+                gap: isDesktop ? 18 : 12,
+              }}
             >
-              {/* Dual Khatm Switcher (Tilawa vs Tadabbur Timelines) */}
-              {renderDualKhatmSwitcher()}
+              {/* Dual Khatm Switcher (shown inline on mobile/tablet; in sidebar rail on desktop) */}
+              {!isDesktop && renderDualKhatmSwitcher()}
+
+              {/* Desktop 2-Column Planning & Analytics Grid */}
+              <div
+                style={{
+                  display: isDesktop ? "grid" : "flex",
+                  flexDirection: "column",
+                  gridTemplateColumns: isDesktop
+                    ? "minmax(360px, 420px) minmax(0, 1fr)"
+                    : undefined,
+                  gap: isDesktop ? 22 : 12,
+                  alignItems: isDesktop ? "start" : undefined,
+                }}
+              >
+              <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
 
               {/* Per-Prayer Volume & Expectations Customizer for Active Track (Tilawa or Tadabbur) */}
               {(() => {
@@ -3327,7 +4272,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   {isAr ? "عرض السجل" : "Open Log"}
                 </span>
               </button>
+              </div>
 
+              <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
               {/* Illuminated 30-Juz' Khatma Journey Mosaic */}
               <div
                 className="qt-sacred-card"
@@ -3393,12 +4340,14 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   />
                 </div>
 
-                {/* 6x5 Interactive 30-Juz Tile Mosaic */}
+                {/* 10x3 on Desktop / 6x5 on Mobile Interactive 30-Juz Tile Mosaic */}
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-                    gap: 6,
+                    gridTemplateColumns: isDesktop
+                      ? "repeat(10, minmax(0, 1fr))"
+                      : "repeat(6, minmax(0, 1fr))",
+                    gap: isDesktop ? 7 : 6,
                     marginTop: 2,
                   }}
                 >
@@ -3848,11 +4797,14 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   </table>
                 </div>
               </div>
+              </div>
+              </div>
             </div>
           )}
         </main>
 
-        {/* 3. Ergonomic Floating Thumb-Zone Glassmorphic Bottom Navigation Dock */}
+        {/* 3. Ergonomic Floating Thumb-Zone Glassmorphic Bottom Navigation Dock (Mobile & Tablet only) */}
+        {!isDesktop && (
         <nav
           aria-label={isAr ? "أقسام التطبيق" : "Home sections"}
           style={{
@@ -4004,6 +4956,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
             })}
           </div>
         </nav>
+        )}
       </div>
 
       {showTimeSim && (
@@ -4093,27 +5046,20 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
             data-testid="custom-pages-log-sheet"
             dir={isAr ? "rtl" : "ltr"}
             onClick={() => setLogSheetOpen(false)}
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 95,
-              backgroundColor: "rgba(0, 0, 0, 0.62)",
-              backdropFilter: "blur(4px)",
-              display: "flex",
-              alignItems: "flex-end",
-              justifyContent: "center",
-            }}
+            className="qt-bottom-sheet-backdrop"
+            style={{ zIndex: 95 }}
           >
             <div
               onClick={(e) => e.stopPropagation()}
+              className="qt-responsive-sheet"
               style={{
                 width: "100%",
-                maxWidth: 520,
+                maxWidth: 540,
                 borderTopLeftRadius: 24,
                 borderTopRightRadius: 24,
                 backgroundColor: colors.cardSurface,
                 borderTop: `1.5px solid ${colors.cardBorder}`,
-                padding: "18px 16px calc(22px + env(safe-area-inset-bottom, 0px)) 16px",
+                padding: "20px 18px calc(22px + env(safe-area-inset-bottom, 0px)) 18px",
                 display: "flex",
                 flexDirection: "column",
                 gap: 14,
@@ -4449,22 +5395,15 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
             data-testid="today-goal-sheet"
             dir={isAr ? "rtl" : "ltr"}
             onClick={() => setTodayGoalSheetOpen(false)}
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 98,
-              backgroundColor: "rgba(0, 0, 0, 0.64)",
-              backdropFilter: "blur(4px)",
-              display: "flex",
-              alignItems: "flex-end",
-              justifyContent: "center",
-            }}
+            className="qt-bottom-sheet-backdrop"
+            style={{ zIndex: 98 }}
           >
             <div
               onClick={(e) => e.stopPropagation()}
+              className="qt-responsive-sheet"
               style={{
                 width: "100%",
-                maxWidth: 520,
+                maxWidth: 540,
                 maxHeight: "88dvh",
                 overflowY: "auto",
                 borderTopLeftRadius: 24,
@@ -4472,7 +5411,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 backgroundColor: colors.cardSurface,
                 borderTop: `1.5px solid ${colors.cardBorder}`,
                 padding:
-                  "18px 16px calc(22px + env(safe-area-inset-bottom, 0px)) 16px",
+                  "20px 18px calc(22px + env(safe-area-inset-bottom, 0px)) 18px",
                 display: "flex",
                 flexDirection: "column",
                 gap: 13,
@@ -4893,6 +5832,22 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
           </div>
         );
       })()}
+
+      {showHomeQuickJump && (
+        <QuickJumpModal
+          currentSurah={quranRepo.getSurah(
+            lastRead?.surahId ??
+              quranRepo.getFirstVerseForPage(state.cursorPage).surahId
+          )}
+          strings={strings}
+          colors={colors}
+          onDismiss={() => setShowHomeQuickJump(false)}
+          onSelectSurahAndVerse={(targetSurahId, targetVerseNum) => {
+            setShowHomeQuickJump(false);
+            onOpenSurah(targetSurahId, targetVerseNum);
+          }}
+        />
+      )}
     </div>
   );
 });

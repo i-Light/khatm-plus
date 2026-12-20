@@ -28,6 +28,7 @@ export interface WordInspectorSheetProps {
   currentPage?: number;
   strings: AppStrings;
   colors: ThemeColors;
+  docked?: boolean;
   onClose: () => void;
   onSelectWord: (next: SelectedWordTarget) => void;
   onJumpToVerse: (surahId: number, verseNumber: number) => void;
@@ -41,6 +42,7 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
   currentPage,
   strings,
   colors,
+  docked = false,
   onClose,
   onSelectWord,
   onJumpToVerse,
@@ -254,39 +256,38 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
 
   const spacedRoot = rootKey ? rootKey.split("").join(" ") : "";
 
-  return (
-    <div
-      dir={isAr ? "rtl" : "ltr"}
-      onClick={() => {
-        wordAudioService.stop();
-        onClose();
-      }}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 72,
-        background: "rgba(0, 0, 0, 0.56)",
-        backdropFilter: "blur(4px)",
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-      }}
-    >
+  const sheetBody = (
       <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "100%",
-          maxWidth: 560,
-          maxHeight: "86vh",
-          display: "flex",
-          flexDirection: "column",
-          borderTopLeftRadius: 22,
-          borderTopRightRadius: 22,
-          background: colors.background,
-          border: `1px solid ${colors.cardBorder}`,
-          boxShadow: "0 -10px 36px rgba(0, 0, 0, 0.42)",
-          overflow: "hidden",
+        dir={isAr ? "rtl" : "ltr"}
+        data-testid={docked ? "docked-word-inspector" : "modal-word-inspector"}
+        onClick={(e) => {
+          if (!docked) e.stopPropagation();
         }}
+        className={docked ? undefined : "qt-responsive-sheet"}
+        style={
+          docked
+            ? {
+                width: "100%",
+                height: "100%",
+                display: "flex",
+                flexDirection: "column",
+                background: colors.background,
+                overflow: "hidden",
+              }
+            : {
+                width: "100%",
+                maxWidth: 620,
+                maxHeight: "86vh",
+                display: "flex",
+                flexDirection: "column",
+                borderTopLeftRadius: 22,
+                borderTopRightRadius: 22,
+                background: colors.background,
+                border: `1px solid ${colors.cardBorder}`,
+                boxShadow: "0 -10px 36px rgba(0, 0, 0, 0.42)",
+                overflow: "hidden",
+              }
+        }
       >
         {/* Sheet Top Bar */}
         <div
@@ -1148,6 +1149,23 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
           </div>
         </div>
       </div>
+  );
+
+  if (docked) {
+    return sheetBody;
+  }
+
+  return (
+    <div
+      dir={isAr ? "rtl" : "ltr"}
+      className="qt-bottom-sheet-backdrop"
+      onClick={() => {
+        wordAudioService.stop();
+        onClose();
+      }}
+      style={{ zIndex: 72 }}
+    >
+      {sheetBody}
     </div>
   );
 };

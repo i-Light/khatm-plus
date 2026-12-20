@@ -155,29 +155,22 @@ export const WorldLocationModal: React.FC<WorldLocationModalProps> = ({
       data-testid="world-location-modal"
       dir={isAr ? "rtl" : "ltr"}
       onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 105,
-        backgroundColor: "rgba(0, 0, 0, 0.64)",
-        backdropFilter: "blur(5px)",
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-      }}
+      className="qt-bottom-sheet-backdrop"
+      style={{ zIndex: 105 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        className="qt-responsive-sheet"
         style={{
           width: "100%",
-          maxWidth: 560,
+          maxWidth: 660,
           maxHeight: "88dvh",
           borderTopLeftRadius: 24,
           borderTopRightRadius: 24,
           backgroundColor: colors.cardSurface,
           borderTop: `1.5px solid ${colors.cardBorder}`,
           padding:
-            "16px 16px calc(20px + env(safe-area-inset-bottom, 0px)) 16px",
+            "18px 18px calc(20px + env(safe-area-inset-bottom, 0px)) 18px",
           display: "flex",
           flexDirection: "column",
           gap: 12,

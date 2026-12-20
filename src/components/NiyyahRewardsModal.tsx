@@ -404,22 +404,15 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
     <div
       dir={isAr ? "rtl" : "ltr"}
       onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 75,
-        background: "rgba(0, 0, 0, 0.62)",
-        backdropFilter: "blur(5px)",
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-      }}
+      className="qt-bottom-sheet-backdrop"
+      style={{ zIndex: 75 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        className="qt-responsive-sheet"
         style={{
           width: "100%",
-          maxWidth: 560,
+          maxWidth: 660,
           maxHeight: "88vh",
           display: "flex",
           flexDirection: "column",

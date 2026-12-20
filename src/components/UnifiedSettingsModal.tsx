@@ -362,6 +362,61 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
     }
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (showTajweedGuide) {
+        setShowTajweedGuide(false);
+        return;
+      }
+      if (showWorldLocationPicker) {
+        setShowWorldLocationPicker(false);
+        return;
+      }
+      onDismiss();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showTajweedGuide, showWorldLocationPicker, onDismiss]);
+
+  const scrollToSettingsSection = (secId: string) => {
+    const el = document.getElementById(secId);
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const settingsNavItems = [
+    {
+      id: "settings-sec-appearance",
+      label: isAr ? "المظهر واللغة" : "Theme & Language",
+      icon: "🎨",
+    },
+    {
+      id: "settings-sec-khatm",
+      label: isAr ? "مسارا الختمة والأوراد" : "Dual Khatm Volumes",
+      icon: "📖",
+    },
+    {
+      id: "settings-sec-spacing",
+      label: isAr ? "توقيت وتنبيهات الصلاة" : "Post-Prayer Reminders",
+      icon: "🔔",
+    },
+    {
+      id: "settings-sec-mushaf",
+      label: isAr ? "خط المصحف والتجويد" : "Mushaf & Tajweed",
+      icon: "✒️",
+    },
+    {
+      id: "settings-sec-tilawa",
+      label: isAr ? "التسميع الصوتي الذكي" : "On-Device Tilawa AI",
+      icon: "🎙️",
+    },
+    {
+      id: "settings-sec-location",
+      label: isAr ? "الموقع والأوفلاين والنسخ" : "Location, Offline & Backup",
+      icon: "🌍",
+    },
+  ];
+
   return (
     <>
       <div
@@ -373,15 +428,23 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
         <header
           style={{
             display: "flex",
-            alignItems: "center",
-            gap: 12,
-            padding: "calc(12px + env(safe-area-inset-top, 0px)) 16px 12px",
+            justifyContent: "center",
             flexShrink: 0,
             backgroundColor: `${colors.cardSurface}ee`,
             backdropFilter: "blur(14px)",
             borderBottom: `1px solid ${colors.cardBorder}`,
           }}
         >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 1260,
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "calc(12px + env(safe-area-inset-top, 0px)) 20px 12px",
+            }}
+          >
           <button
             type="button"
             onClick={onDismiss}
@@ -420,14 +483,73 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                 : "Themes, post-prayer spacing, King Fahd Mushaf & local Tilawa AI"}
             </div>
           </div>
+          </div>
         </header>
 
         <div className="qt-settings-body">
+          <div className="qt-settings-shell">
+            {/* Sticky Desktop Quick-Jump Section Navigation (>= 1120px) */}
+            <nav
+              className="qt-settings-nav-rail"
+              aria-label={isAr ? "أقسام الإعدادات" : "Settings sections"}
+            >
+              <div
+                style={{
+                  borderRadius: 18,
+                  backgroundColor: colors.cardSurface,
+                  border: `1px solid ${colors.cardBorder}`,
+                  padding: "12px 10px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 10.6,
+                    fontWeight: 850,
+                    color: colors.textSubtle,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.05em",
+                    padding: "2px 8px 6px",
+                  }}
+                >
+                  {isAr ? "انتقال سريع" : "Quick Sections"}
+                </div>
+                {settingsNavItems.map((nav) => (
+                  <button
+                    key={nav.id}
+                    type="button"
+                    onClick={() => scrollToSettingsSection(nav.id)}
+                    className="qt-tap-btn qt-nav-rail-btn"
+                    style={{
+                      width: "100%",
+                      minHeight: 37,
+                      borderRadius: 11,
+                      padding: "0 10px",
+                      backgroundColor: "transparent",
+                      border: "1px solid transparent",
+                      color: colors.textPrimary,
+                      fontSize: 12.4,
+                      fontWeight: 750,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      textAlign: "start",
+                    }}
+                  >
+                    <span>{nav.icon}</span>
+                    <span>{nav.label}</span>
+                  </button>
+                ))}
+              </div>
+            </nav>
+
           <div className="qt-settings-grid">
             {/* ==================== LEFT COLUMN ==================== */}
             <div className="qt-settings-col">
               {/* CARD 1: APPEARANCE & LANGUAGE */}
-              <section style={cardStyle}>
+              <section id="settings-sec-appearance" style={cardStyle}>
                 <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
                   <SquircleBadge
                     color={colors.accentEmerald}
@@ -570,7 +692,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
               </section>
 
               {/* CARD 1B: DUAL KHATM (TILAWA & TADABBUR) PER-PRAYER VOLUME & TIMELINES */}
-              <section style={cardStyle}>
+              <section id="settings-sec-khatm" style={cardStyle}>
                 <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
                   <SquircleBadge
                     color={
@@ -794,7 +916,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
               </section>
 
               {/* CARD 2: POST-PRAYER SPACING & 48H ALARMS */}
-              <section style={cardStyle}>
+              <section id="settings-sec-spacing" style={cardStyle}>
                 <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
                   <SquircleBadge
                     color={colors.accentGold}
@@ -1252,7 +1374,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
             {/* ==================== RIGHT COLUMN ==================== */}
             <div className="qt-settings-col">
               {/* CARD 3: MUSHAF CALLIGRAPHY & 7-RULE TAJWEED */}
-              <section style={cardStyle}>
+              <section id="settings-sec-mushaf" style={cardStyle}>
                 <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
                   <SquircleBadge color="#14B8A6" size={40} radius={13}>
                     <OpenMushafIcon size={20} />
@@ -1520,7 +1642,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
               </section>
 
               {/* CARD 4: ON-DEVICE TILAWA AI VOICE RECITATION */}
-              <section style={cardStyle}>
+              <section id="settings-sec-tilawa" style={cardStyle}>
                 <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
                   <SquircleBadge color="#A78BFA" size={40} radius={13}>
                     <VoiceWaveIcon size={20} />
@@ -1884,7 +2006,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
               </section>
 
               {/* CARD 5: LOCATION, PRAYER TIMING VERIFICATION, OFFLINE CACHE & BACKUP */}
-              <section style={cardStyle}>
+              <section id="settings-sec-location" style={cardStyle}>
                 <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
                   <SquircleBadge color="#38BDF8" size={40} radius={13}>
                     <PinLocationIcon size={19} />
@@ -2346,6 +2468,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                 </div>
               </section>
             </div>
+          </div>
           </div>
         </div>
       </div>
