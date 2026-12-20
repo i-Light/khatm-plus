@@ -18,6 +18,69 @@ import {
 } from "./worldLocations";
 
 export const STORAGE_KEY = "wird_tilawa_state_v2";
+export const ONBOARDING_COMPLETED_KEY = "khatm_plus_onboarding_completed_v1";
+
+export function markOnboardingCompletedStorage(): void {
+  try {
+    globalThis.localStorage?.setItem(ONBOARDING_COMPLETED_KEY, "true");
+  } catch {
+    // ignore
+  }
+}
+
+export function hasEstablishedUserActivity(
+  raw?: Partial<AppState> | null
+): boolean {
+  try {
+    if (globalThis.localStorage?.getItem(ONBOARDING_COMPLETED_KEY) === "true") {
+      return true;
+    }
+    if (
+      Boolean(
+        globalThis.localStorage?.getItem("quran_tajweed_web_last_surah_id")
+      )
+    ) {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  if (!raw || typeof raw !== "object") return false;
+  if (raw.onboardingCompleted === true) return true;
+  if (raw.locationCustomized || raw.spacingCustomized) return true;
+  if (typeof raw.cursorPage === "number" && raw.cursorPage > 1) return true;
+  if (typeof raw.completedKhatmas === "number" && raw.completedKhatmas > 0) {
+    return true;
+  }
+  if (
+    raw.completedSlots &&
+    typeof raw.completedSlots === "object" &&
+    Object.keys(raw.completedSlots).length > 0
+  ) {
+    return true;
+  }
+  if (
+    raw.slotPagesRead &&
+    typeof raw.slotPagesRead === "object" &&
+    Object.keys(raw.slotPagesRead).length > 0
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function shouldAutoOpenOnboarding(state?: AppState | null): boolean {
+  try {
+    if (globalThis.localStorage?.getItem(ONBOARDING_COMPLETED_KEY) === "true") {
+      return false;
+    }
+  } catch {
+    // ignore
+  }
+  if (!state) return true;
+  if (state.onboardingCompleted === true) return false;
+  return !hasEstablishedUserActivity(state);
+}
 
 export type CityLocationPreset = WorldCityPreset;
 
@@ -86,6 +149,7 @@ export const DEFAULT_TADABBUR_KHATM: KhatmTrackData = {
 export const DEFAULT_STATE: AppState = {
   location: { ...DEFAULT_LOCATION_ANCHOR },
   locationCustomized: false,
+  onboardingCompleted: false,
   reminderPromptDismissed: false,
   spacingMin: { ...DEFAULT_PRAYER_SPACING_MIN },
   spacingCustomized: false,
@@ -332,6 +396,10 @@ export function sanitizeState(raw: unknown): AppState {
           asrMadhab,
         },
     locationCustomized,
+    onboardingCompleted:
+      typeof r.onboardingCompleted === "boolean"
+        ? r.onboardingCompleted
+        : hasEstablishedUserActivity(r),
     reminderPromptDismissed: Boolean(r.reminderPromptDismissed),
     spacingMin,
     spacingCustomized,

@@ -37,6 +37,7 @@ export interface AppState {
     asrMadhab?: AsrMadhabId;
   };
   locationCustomized?: boolean;
+  onboardingCompleted?: boolean;
   reminderPromptDismissed?: boolean;
   spacingMin: Record<PrayerId, number>; // Post-Adhan Wird reminder offset per prayer
   spacingCustomized?: boolean;

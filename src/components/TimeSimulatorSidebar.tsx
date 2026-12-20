@@ -25,6 +25,7 @@ export interface TimeSimulatorSidebarProps {
   onTogglePlay: () => void;
   onSetSpeed: (speed: number) => void;
   onResetLive: () => void;
+  onReplayOnboarding?: () => void;
 }
 
 const SPEED_OPTIONS: readonly number[] = [1, 60, 300, 900, 1800, 3600];
@@ -100,6 +101,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
   onTogglePlay,
   onSetSpeed,
   onResetLive,
+  onReplayOnboarding,
 }) => {
   const isAr = strings.isArabic;
   const activeTz = resolveSafeTimeZone(timeZone);
@@ -356,6 +358,29 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
           {speed}x
         </button>
 
+        {onReplayOnboarding && (
+          <button
+            type="button"
+            data-testid="sim-replay-onboarding-compact-btn"
+            onClick={onReplayOnboarding}
+            className="qt-tap-btn"
+            title={isAr ? "إعادة جولة الترحيب (Onboarding)" : "Replay First-Time Onboarding"}
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 9,
+              backgroundColor: `${colors.accentEmerald}22`,
+              border: `1px solid ${colors.accentEmerald}66`,
+              color: colors.accentEmerald,
+              fontSize: 13,
+              fontWeight: 850,
+              flexShrink: 0,
+            }}
+          >
+            ✨
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => setIsCompact(false)}
@@ -394,7 +419,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
           : "calc(78px + env(safe-area-inset-bottom, 0px))",
         insetInlineEnd: 14,
         width: isWideScreen ? 314 : "min(336px, calc(100vw - 28px))",
-        maxHeight: isWideScreen ? "calc(100dvh - 90px)" : "47dvh",
+        maxHeight: isWideScreen ? "calc(100dvh - 90px)" : "60dvh",
         borderRadius: 22,
         backgroundColor: panelBg,
         backdropFilter: "blur(18px)",
@@ -760,6 +785,38 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
             );
           })}
         </div>
+
+        {/* Quick First-Time Onboarding Simulation Trigger */}
+        {onReplayOnboarding && (
+          <button
+            type="button"
+            data-testid="sim-replay-onboarding-btn"
+            onClick={onReplayOnboarding}
+            className="qt-tap-btn"
+            style={{
+              width: "100%",
+              minHeight: 36,
+              padding: "7px 11px",
+              borderRadius: 11,
+              backgroundColor: `${colors.accentEmerald}1C`,
+              border: `1.2px solid ${colors.accentEmerald}66`,
+              color: colors.accentEmerald,
+              fontSize: 11.8,
+              fontWeight: 850,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+            }}
+          >
+            <span>✨</span>
+            <span>
+              {isAr
+                ? "إعادة تجربة شاشة الترحيب (Onboarding)"
+                : "Replay First-Time Onboarding"}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* 3. Scrollable Vertical Interactive Day Timeline (Jump Directly to Any Milestone) */}

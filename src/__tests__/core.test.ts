@@ -2,7 +2,22 @@ import { describe, expect, it } from "vitest";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { DEFAULT_STATE, sanitizeState } from "../lib/storage";
+import {
+  DEFAULT_STATE,
+  hasEstablishedUserActivity,
+  sanitizeState,
+  shouldAutoOpenOnboarding,
+} from "../lib/storage";
+import {
+  computeKhatmPaceReflection,
+  distributeDailyPagesToPrayers,
+  resolveWordAudioPagesForScope,
+} from "../lib/onboarding";
+import {
+  buildBundledTafsirUrls,
+  buildMushafPageFontUrls,
+  buildQuranTextAssetUrls,
+} from "../data/offlineManager";
 import { isLoopbackHost, sha256PureJs } from "../engine/tilawaWebEngine";
 import {
   addCairoDays,
@@ -1263,5 +1278,91 @@ describe("Offline King Fahd Tajweed & Prayer Wird Reader Core", () => {
       omitEndMarker: true,
     });
     expect(parsedWithoutEnd.some((s) => s.isEndMarker)).toBe(false);
+  });
+
+  it("auto-opens onboarding for brand-new visitors while skipping established active readers", () => {
+    const fresh = sanitizeState({});
+    expect(fresh.onboardingCompleted).toBe(false);
+    expect(hasEstablishedUserActivity(fresh)).toBe(false);
+    expect(shouldAutoOpenOnboarding(fresh)).toBe(true);
+
+    const returningReader = sanitizeState({
+      cursorPage: 44,
+      completedSlots: { "2026-12-19": ["fajr", "dhuhr"] },
+    });
+    expect(returningReader.onboardingCompleted).toBe(true);
+    expect(shouldAutoOpenOnboarding(returningReader)).toBe(false);
+
+    const completedExplicit = sanitizeState({ onboardingCompleted: true });
+    expect(completedExplicit.onboardingCompleted).toBe(true);
+    expect(shouldAutoOpenOnboarding(completedExplicit)).toBe(false);
+  });
+
+  it("computes Khatm timeframe reflections with strictly Western numerals (0-9) for uniform and custom prayer paces", () => {
+    const now = new Date("2026-12-20T10:00:00Z");
+    const easternDigits = /[\u0660-\u0669\u06F0-\u06F9]/;
+
+    const monthly = computeKhatmPaceReflection(
+      distributeDailyPagesToPrayers(20),
+      now,
+      "Africa/Cairo",
+      true
+    );
+    expect(monthly.dailyPages).toBe(20);
+    expect(monthly.uniformPagesPerPrayer).toBe(4);
+    expect(monthly.daysForFullKhatm).toBe(31);
+    expect(monthly.timeframeHeadline).toContain("شهر واحد");
+    expect(easternDigits.test(monthly.reflectionSentence)).toBe(false);
+    expect(easternDigits.test(monthly.finishDateLabel)).toBe(false);
+
+    const gentle = computeKhatmPaceReflection(
+      distributeDailyPagesToPrayers(5),
+      now,
+      "Europe/London",
+      false
+    );
+    expect(gentle.dailyPages).toBe(5);
+    expect(gentle.daysForFullKhatm).toBe(121);
+    expect(gentle.timeframeHeadline).toContain("4 months");
+
+    const customMix = computeKhatmPaceReflection(
+      { fajr: 4, dhuhr: 0, asr: 2, maghrib: 2, isha: 2 },
+      now,
+      "Africa/Cairo",
+      true
+    );
+    expect(customMix.dailyPages).toBe(10);
+    expect(customMix.activePrayerCount).toBe(4);
+    expect(customMix.uniformPagesPerPrayer).toBeNull();
+    expect(customMix.daysForFullKhatm).toBe(61);
+    expect(easternDigits.test(customMix.reflectionSentence)).toBe(false);
+  });
+
+  it("builds modular offline asset packs (Quran text, 604 Mushaf fonts, multi-select Tafsirs, and WBW audio scopes) with zero AI model or reciter bloat", () => {
+    const textUrls = buildQuranTextAssetUrls("/");
+    const fontUrls = buildMushafPageFontUrls("/");
+    const saadiUrls = buildBundledTafsirUrls("ar-saadi", "/");
+    const mukhtasarUrls = buildBundledTafsirUrls("ar-mukhtasar", "/");
+    const cdnTafsirUrls = buildBundledTafsirUrls("ar-ibn-kathir", "/");
+
+    expect(fontUrls).toHaveLength(604);
+    expect(saadiUrls).toHaveLength(114);
+    expect(saadiUrls[0]).toBe("/assets/study/tafsir-opt/ar-saadi/s001.json");
+    expect(mukhtasarUrls).toHaveLength(114);
+    expect(mukhtasarUrls[0]).toBe("/assets/study/tafsir/ar-mukhtasar/s001.json");
+    expect(cdnTafsirUrls).toHaveLength(0);
+
+    const combined = [...textUrls, ...fontUrls, ...saadiUrls, ...mukhtasarUrls];
+    expect(combined.some((u) => u.includes("/ort/"))).toBe(false);
+    expect(combined.some((u) => u.includes("/model/"))).toBe(false);
+    expect(combined.some((u) => u.includes(".onnx"))).toBe(false);
+    expect(combined.some((u) => u.includes("/tilawa/"))).toBe(false);
+
+    expect(resolveWordAudioPagesForScope("upcoming20", 595)).toHaveLength(20);
+    expect(resolveWordAudioPagesForScope("upcoming20", 595).slice(0, 12)).toEqual([
+      595, 596, 597, 598, 599, 600, 601, 602, 603, 604, 1, 2,
+    ]);
+    expect(resolveWordAudioPagesForScope("juz_amma", 1)).toHaveLength(23);
+    expect(resolveWordAudioPagesForScope("all", 1)).toHaveLength(604);
   });
 });

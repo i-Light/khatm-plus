@@ -257,7 +257,8 @@ export const AuthenticBasmalahPreview: React.FC<{
   fontSizePx: number;
   isTajweedEnabled: boolean;
   colors: ThemeColors;
-}> = React.memo(({ fontSizePx, isTajweedEnabled, colors }) => {
+  surfaceColor?: string;
+}> = React.memo(({ fontSizePx, isTajweedEnabled, colors, surfaceColor }) => {
   const [fontReady, setFontReady] = useState<boolean>(
     () => quranRepo.isFontLoaded(1) && quranRepo.readerAssetsLoaded
   );
@@ -286,8 +287,8 @@ export const AuthenticBasmalahPreview: React.FC<{
       data-testid="authentic-basmalah-preview"
       style={{
         borderRadius: 14,
-        backgroundColor: colors.pillBackground,
-        border: `1px solid ${colors.pillBorder}`,
+        backgroundColor: surfaceColor ?? colors.pillBackground,
+        border: `1px solid ${colors.cardBorder}`,
         padding: "12px 10px",
         display: "flex",
         flexWrap: "wrap",

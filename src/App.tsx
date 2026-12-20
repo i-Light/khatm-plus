@@ -10,6 +10,7 @@ import {
 import { getThemeColors, type AppThemeId } from "./data/themes";
 import { tilawaEngine } from "./engine/tilawaWebEngine";
 import type { ActiveWirdReaderSlot } from "./components/ContinuousReaderScreen";
+import { FirstTimeOnboardingModal } from "./components/FirstTimeOnboardingModal";
 import { UnifiedHomeScreen } from "./components/UnifiedHomeScreen";
 import {
   SacredCelebrationOverlay,
@@ -43,9 +44,11 @@ import {
   DEFAULT_TADABBUR_KHATM,
   loadPersistedState,
   loadSyncFallbackState,
+  markOnboardingCompletedStorage,
   sanitizePrayerPages,
   savePersistedState,
   savePersistedStateSync,
+  shouldAutoOpenOnboarding,
 } from "./lib/storage";
 import {
   resolveNearestWorldCity,
@@ -159,6 +162,9 @@ function mutateKhatmTrack(
 export const App: React.FC = () => {
   const [isReady, setIsReady] = useState(quranRepo.isLoaded);
   const [state, setState] = useState<AppState>(() => loadSyncFallbackState());
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() =>
+    shouldAutoOpenOnboarding(state)
+  );
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
   const [scheduleClock, setScheduleClock] = useState<{
@@ -355,6 +361,9 @@ export const App: React.FC = () => {
 
       if (!cancelled) {
         setState(persisted);
+        if (!shouldAutoOpenOnboarding(persisted)) {
+          setShowOnboarding(false);
+        }
         setActiveWirdTrack(persisted.activeKhatmTrack ?? "tilawa");
         setNotifPermission(perm);
         if (modelReady) {
@@ -1852,6 +1861,10 @@ export const App: React.FC = () => {
             setSimPlaying(false);
             setSimNowMs(null);
           }}
+          onReplayOnboarding={() => {
+            setShowTimeSim(false);
+            setShowOnboarding(true);
+          }}
           onOpenWirdSlot={handleOpenWirdSlot}
           onToggleSlotDone={(slotId, track) =>
             handleToggleSlotDone(slotId, undefined, track)
@@ -2197,6 +2210,61 @@ export const App: React.FC = () => {
           };
           reader.readAsText(f);
           e.target.value = "";
+        }}
+      />
+
+      <FirstTimeOnboardingModal
+        isOpen={showOnboarding}
+        state={dualKhatm.tilawa.state}
+        todaySchedule={dualKhatm.tilawa.todaySchedule}
+        effectiveNow={effectiveNow}
+        currentLanguage={currentLanguage}
+        currentTheme={currentTheme}
+        isTajweedEnabled={isTajweedEnabled}
+        fontSizeSp={effectiveFontSize}
+        maxFontSize={maxFontSize}
+        strings={strings}
+        colors={colors}
+        onLanguageSelect={(lang) => {
+          setCurrentLanguage(lang);
+          quranRepo.saveAppLanguage(lang);
+        }}
+        onThemeSelect={handleThemeSelect}
+        onFontSizeChange={(sz) => {
+          setFontSizeSp(sz);
+          quranRepo.saveFontSizeSp(sz);
+          setState((prev) => ({
+            ...prev,
+            reader: { ...prev.reader, fontPx: sz },
+          }));
+        }}
+        onUpdateLocation={(location) =>
+          setState((prev) => ({
+            ...prev,
+            location,
+            locationCustomized: true,
+          }))
+        }
+        onUpdatePrayerVolume={(prayer, pages) =>
+          handleUpdatePrayerVolume("tilawa", prayer, pages)
+        }
+        onApplyVolumeToAllPrayers={(pagesEach) =>
+          handleApplyVolumeToAllPrayers("tilawa", pagesEach)
+        }
+        onApplyPrayerMap={(map) =>
+          setState((prev) =>
+            mutateKhatmTrack(prev, "tilawa", () => ({
+              prayerPages: map,
+            }))
+          )
+        }
+        onComplete={() => {
+          markOnboardingCompletedStorage();
+          setState((prev) => ({
+            ...prev,
+            onboardingCompleted: true,
+          }));
+          setShowOnboarding(false);
         }}
       />
 
