@@ -6,6 +6,7 @@ import type { ReaderStudyMode } from "../data/studyRepository";
 import { CheckCircleIcon } from "./AppIcons";
 import {
   buildCenteredSurahLines,
+  QuranAyahEndGlyph,
   SurahOrnamentHeaderBanner,
   TajweedCenteredLineRow,
   TajweedWordGlyph,
@@ -756,19 +757,17 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
                             fallbackColor={colors.textPrimary}
                           />
                         ))}
-                        <span
-                          className="tnum"
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 850,
-                            color: colors.accentGold,
-                            padding: "1px 6px",
-                            borderRadius: 999,
-                            border: `1px solid ${colors.accentGold}66`,
-                          }}
-                        >
-                          {strings.formatNumber(pv.verseNumber)}
-                        </span>
+                        <QuranAyahEndGlyph
+                          page={pv.page}
+                          endGlyph={pv.endGlyph}
+                          verseNumber={pv.verseNumber}
+                          fontSizePx={23}
+                          isDarkTheme={colors.isDark}
+                          themeId={colors.themeId}
+                          isTajweedEnabled={isTajweedEnabled}
+                          fontLoaded={isNextPeekFontReady}
+                          fallbackColor={colors.textPrimary}
+                        />
                       </React.Fragment>
                     );
                   })}

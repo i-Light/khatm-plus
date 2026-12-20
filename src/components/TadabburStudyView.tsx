@@ -18,10 +18,10 @@ import { AyahThreeLensPanel, type LensFilter } from "./AyahThreeLensPanel";
 import { SurahIntroCard } from "./SurahIntroCard";
 import {
   BismillahOrnamentBanner,
+  QuranAyahEndGlyph,
   SurahOrnamentHeaderBanner,
   TajweedWordGlyph,
 } from "./TajweedCanvasRenderer";
-import { OrnateAyahMedallion } from "./SacredIllustrationsAndVfx";
 import { useWordAudioState, wordAudioService } from "../engine/wordAudioService";
 
 export interface TadabburWordTapPayload {
@@ -598,7 +598,7 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
             );
           })}
 
-          {/* Ornate 8-Pointed Rub' el-Hizb End-of-Ayah Medallion */}
+          {/* Authentic Quran.com QCF V4 / UthmanicHafs End-of-Ayah Glyph */}
           <span
             onClick={
               isDesktop && onOpenAyahInSidebar
@@ -614,15 +614,26 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
             }
             style={{
               display: "inline-flex",
+              alignItems: "center",
+              padding: showInlineGlosses ? "5px 6px" : "2px 5px",
+              borderRadius: 10,
+              border: "1.5px solid transparent",
               cursor:
                 isDesktop && onOpenAyahInSidebar ? "pointer" : undefined,
             }}
           >
-            <OrnateAyahMedallion
+            <QuranAyahEndGlyph
+              page={v.page}
+              endGlyph={v.endGlyph}
               verseNumber={v.verseNumber}
-              colors={colors}
-              isActive={isVoiceActiveAyah || isPinnedInSidebar}
-              size={isDesktop ? 42 : 34}
+              fontSizePx={arabicFontSizePx}
+              isDarkTheme={colors.isDark}
+              themeId={colors.themeId}
+              isTajweedEnabled={isTajweedEnabled}
+              fontLoaded={pageFontReady}
+              isHighlighted={isVoiceActiveAyah || isPinnedInSidebar}
+              highlightColor={colors.accentEmerald}
+              fallbackColor={colors.textPrimary}
             />
           </span>
         </div>
@@ -2154,6 +2165,25 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
                   </button>
                 );
               })}
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  padding: "2px 4px",
+                }}
+              >
+                <QuranAyahEndGlyph
+                  page={verse.page}
+                  endGlyph={verse.endGlyph}
+                  verseNumber={verse.verseNumber}
+                  fontSizePx={24}
+                  isDarkTheme={colors.isDark}
+                  themeId={colors.themeId}
+                  isTajweedEnabled={isTajweedEnabled}
+                  fontLoaded={sheetFontReady && quranRepo.isFontLoaded(verse.page)}
+                  fallbackColor={colors.textPrimary}
+                />
+              </span>
             </div>
             {verseWbw?.enTrans && (
               <div

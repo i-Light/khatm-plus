@@ -149,6 +149,7 @@ class QuranRepository {
       const [colrBuf] = await Promise.all([
         fetch(`${BASE_URL}assets/data/colr_layers.bin`, { cache: "force-cache" }).then((r) => r.arrayBuffer()),
         this.loadNamedFont("QuranUthmani", `${BASE_URL}assets/fonts/uthmani.ttf`),
+        this.loadNamedFont("UthmanicHafs", `${BASE_URL}assets/fonts/UthmanicHafs1Ver18.woff2`),
         this.loadNamedFont("QuranSurahIcons", `${BASE_URL}assets/fonts/surah_icons.ttf`),
         this.ensureFontLoaded(605),
         this.ensureFontLoaded(606),

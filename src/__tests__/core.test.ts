@@ -86,9 +86,11 @@ import {
 } from "../data/quranComTajweed";
 import {
   getNormalTextColor,
+  getSurahHeaderLayerColor,
   getTajweedColor,
   getTajweedRuleSwatches,
 } from "../data/themes";
+import { encodeUthmanicHafsEndLigature } from "../components/TajweedCanvasRenderer";
 
 describe("Offline King Fahd Tajweed & Prayer Wird Reader Core", () => {
   it("computes strictly ordered Egyptian Survey prayer times for Cairo (30.0444, 31.2357)", () => {
@@ -1137,6 +1139,40 @@ describe("Offline King Fahd Tajweed & Prayer Wird Reader Core", () => {
     expect(getTajweedColor(8, "light")).toBe("#2FADFF");
     expect(getTajweedColor(8, "dark")).toBe("#00DEFF");
     expect(getTajweedColor(8, "sepia")).toBe("#00B4E0");
+
+    // Official Quran.com QCF V4 COLRv1 Ayah End Medallion CPAL entries (10..13) across Light (0), Dark (1), Sepia (2)
+    expect([10, 11, 12, 13].map((i) => getTajweedColor(i, "light"))).toEqual([
+      "#2CA4AB",
+      "#FF0080",
+      "#D8E9D8",
+      "#000000",
+    ]);
+    expect([10, 11, 12, 13].map((i) => getTajweedColor(i, "dark"))).toEqual([
+      "#009B68",
+      "#AA8A1C",
+      "#2E544F",
+      "#FFFFFF",
+    ]);
+    expect([10, 11, 12, 13].map((i) => getTajweedColor(i, "sepia"))).toEqual([
+      "#D52B5E",
+      "#56A977",
+      "#FFFFFF",
+      "#6C0000",
+    ]);
+
+    // Surah Header font (fontId 606) keeps white calligraphy on dark emerald banner across all themes
+    expect(getSurahHeaderLayerColor(13, "light")).toBe("#FFFFFF");
+    expect(getSurahHeaderLayerColor(13, "sepia")).toBe("#FFFFFF");
+    expect(getSurahHeaderLayerColor(13, "dark")).toBe("#FFFFFF");
+
+    // Quran.com UthmanicHafs1Ver18.woff2 pre-load fallback GSUB ligature sequence
+    expect(encodeUthmanicHafsEndLigature(1)).toBe("\u0661");
+    expect(encodeUthmanicHafsEndLigature(255)).toBe("\u0662\u0665\u0665");
+    expect(
+      fs.existsSync(
+        path.join(process.cwd(), "public/assets/fonts/UthmanicHafs1Ver18.woff2")
+      )
+    ).toBe(true);
   });
 
   it("verifies every Tajweed guide example word resolves to authentic single-rule QCF V4 glyphs and every Quranic quote matches QPC Uthmani Hafs", () => {

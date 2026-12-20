@@ -11,6 +11,13 @@
 }
 
 @font-face {
+  font-family: "UthmanicHafs";
+  src: local("KFGQPC HAFS Uthmanic Script"),
+    url("/assets/fonts/UthmanicHafs1Ver18.woff2") format("woff2");
+  font-display: swap;
+}
+
+@font-face {
   font-family: "QuranBismillah";
   src: url("/assets/fonts/bismillah.ttf") format("truetype");
   font-display: swap;

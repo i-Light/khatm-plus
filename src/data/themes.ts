@@ -144,7 +144,8 @@ export const TAJWEED_DARK_COLORS: readonly string[] = [
 
 /**
  * Official Quran.com QCF V4 Tajweed CPAL Palette 0 (Light)
- * Entries 1..9 & 15 match official QCF V4 CPAL Palette 0 & Quran.com `TajweedBar.module.scss` (`.light-*`).
+ * Entries 0..15 match `https://verses.quran.foundation/fonts/quran/hafs/v4/colrv1/ttf/p1.ttf` CPAL Palette 0
+ * (`@font-palette-values --Light { base-palette: 0; }` in `quran/quran.com-frontend-next`).
  */
 export const TAJWEED_LIGHT_COLORS: readonly string[] = [
   "#0F1C17", // 0: Normal Quran letters (Crisp Dark Ink)
@@ -157,11 +158,11 @@ export const TAJWEED_LIGHT_COLORS: readonly string[] = [
   "#3F48E6", // 7: Tafkhim (heavy) — tafkhim (CPAL 0: #3F48E6)
   "#2FADFF", // 8: Qalqala (echo) — qalqala (CPAL 0: #2FADFF)
   "#F40000", // 9: Connected / Obligatory madd (4/5) — mad-4-5 (CPAL 0: #F40000)
-  "#047857", // 10: Emerald (Ayah ornament outer ring)
-  "#B45309", // 11: Gold (Ayah ornament accents)
-  "#1E3A34", // 12: Dark Teal (Ayah ornament inner fill for crisp white Western digits)
-  "#FFFFFF", // 13: White (Ayah ornament digits / Surah header calligraphy)
-  "#0F1C17", // 14: Normal Ink
+  "#2CA4AB", // 10: Ayah end ornament crown jewel (CPAL 0: #2CA4AB)
+  "#FF0080", // 11: Ayah end ornament finial accent (CPAL 0: #FF0080)
+  "#D8E9D8", // 12: Ayah end ornament mint-sage inner fill (CPAL 0: #D8E9D8)
+  "#000000", // 13: Ayah end ornament KFGQPC rosette & calligraphic verse number (CPAL 0: #000000)
+  "#0F1C17", // 14: Normal Ink (CPAL 0: #040000)
   "#9FA5A5", // 15: Silent letter / Hamzat al-wasl variant (CPAL 0: #9FA5A5)
   "#B45309", // 16: Gold Accent
   "#09B000", // 17: Green Accent
@@ -171,7 +172,8 @@ export const TAJWEED_LIGHT_COLORS: readonly string[] = [
 
 /**
  * Official Quran.com QCF V4 Tajweed CPAL Palette 2 (Sepia / Madinah Parchment)
- * Entries 1..9 & 15 match official QCF V4 CPAL Palette 2 & Quran.com `TajweedBar.module.scss` (`.sepia-*`).
+ * Entries 0..15 match `https://verses.quran.foundation/fonts/quran/hafs/v4/colrv1/ttf/p1.ttf` CPAL Palette 2
+ * (`@font-palette-values --Sepia { base-palette: 2; }` in `quran/quran.com-frontend-next`).
  */
 export const TAJWEED_SEPIA_COLORS: readonly string[] = [
   "#21170D", // 0: Normal Quran letters (Warm Madinah Ink)
@@ -184,17 +186,41 @@ export const TAJWEED_SEPIA_COLORS: readonly string[] = [
   "#134FE1", // 7: Tafkhim (heavy) — tafkhim (CPAL 2: #134FE1)
   "#00B4E0", // 8: Qalqala (echo) — qalqala (CPAL 2: #00B4E0)
   "#FF0000", // 9: Connected / Obligatory madd (4/5) — mad-4-5 (CPAL 2: #FF0000)
-  "#0D7A5F", // 10: Emerald (Ayah ornament outer ring)
-  "#A36A0A", // 11: Mamluk Gold (Ayah ornament accents)
-  "#1E3A34", // 12: Dark Teal (Ayah ornament inner fill)
-  "#FFFFFF", // 13: White (Ayah ornament digits / Surah header calligraphy)
-  "#21170D", // 14: Warm Madinah Ink
+  "#D52B5E", // 10: Ayah end ornament crimson-rose jewel (CPAL 2: #D52B5E)
+  "#56A977", // 11: Ayah end ornament jade finial accent (CPAL 2: #56A977)
+  "#FFFFFF", // 12: Ayah end ornament crisp white inner fill (CPAL 2: #FFFFFF)
+  "#6C0000", // 13: Ayah end ornament KFGQPC rosette & calligraphic verse number (CPAL 2: #6C0000)
+  "#21170D", // 14: Warm Madinah Ink (CPAL 2: #000009)
   "#A6ABAB", // 15: Silent letter / Hamzat al-wasl variant (CPAL 2: #A6ABAB)
   "#A36A0A", // 16: Gold Accent
   "#09B000", // 17: Green Accent
   "#21170D", // 18: Dark fill
   "#163029", // 19: Deep Emerald fill
 ];
+
+export function getSurahHeaderLayerColor(
+  colorId: number,
+  themeOrIsDark: AppThemeId | boolean = true
+): string {
+  const isSepia = themeOrIsDark === "sepia";
+  const isLight = themeOrIsDark === "light" || themeOrIsDark === false;
+  switch (colorId) {
+    case 10:
+      return isSepia ? "#0D7A5F" : isLight ? "#047857" : "#009B68";
+    case 11:
+      return isSepia ? "#A36A0A" : isLight ? "#B45309" : "#AA8A1C";
+    case 13:
+      return "#FFFFFF";
+    case 16:
+      return isSepia ? "#A36A0A" : isLight ? "#B45309" : "#CC9E00";
+    case 18:
+      return isSepia ? "#21170D" : isLight ? "#18181B" : "#080808";
+    case 19:
+      return isSepia ? "#163029" : isLight ? "#132A24" : "#18322E";
+    default:
+      return getTajweedColor(colorId, themeOrIsDark);
+  }
+}
 
 export function resolveTajweedPalette(
   themeOrIsDark: AppThemeId | boolean = true

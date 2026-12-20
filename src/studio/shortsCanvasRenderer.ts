@@ -1431,39 +1431,17 @@ function drawMushafSlideLines(params: {
       }
 
       if (tok.isAyahEnd) {
-        const fontReady = quranRepo.isFontLoaded(tok.verse.page);
-        if (fontReady) {
-          drawAyahEndMedallion(
-            ctx,
-            tok.text,
-            tok.verse.verseNumber,
-            tokRightX,
-            baselineY,
-            tok.verse.page,
-            fontSizePx,
-            pal.tajweedTheme,
-            config.calligraphyMode === "tajweed"
-          );
-        } else {
-          // Western numeral medallion fallback while QCF font finishes loading
-          const r = fontSizePx * 0.38;
-          ctx.beginPath();
-          ctx.arc(tokCenterX, tokCenterY, r, 0, Math.PI * 2);
-          ctx.fillStyle = hexWithAlpha(pal.archStroke, 0.2);
-          ctx.fill();
-          ctx.strokeStyle = pal.archStroke;
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          ctx.font = `800 ${Math.round(fontSizePx * 0.36)}px system-ui, sans-serif`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillStyle = pal.textPrimary;
-          ctx.fillText(
-            toWesternNumerals(String(tok.verse.verseNumber)),
-            tokCenterX,
-            tokCenterY + 1
-          );
-        }
+        drawAyahEndMedallion(
+          ctx,
+          tok.text,
+          tok.verse.verseNumber,
+          tokRightX,
+          baselineY,
+          tok.verse.page,
+          fontSizePx,
+          pal.tajweedTheme,
+          config.calligraphyMode === "tajweed"
+        );
       } else if (quranRepo.isFontLoaded(tok.verse.page)) {
         drawShortsGlyphToken(
           ctx,

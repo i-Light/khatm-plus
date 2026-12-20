@@ -90,6 +90,7 @@ export function buildQuranTextAssetUrls(
     `${base}assets/data/verses.tsv`,
     `${base}assets/data/colr_layers.bin`,
     `${base}assets/fonts/uthmani.ttf`,
+    `${base}assets/fonts/UthmanicHafs1Ver18.woff2`,
     `${base}assets/fonts/surah_icons.ttf`,
     `${base}assets/fonts/bismillah.ttf`,
     `${base}assets/fonts/chapter_headers.ttf`,
@@ -305,6 +306,7 @@ class OfflineMushafManager {
       urlSet.add(`${base}assets/data/verses.tsv`);
       urlSet.add(`${base}assets/data/colr_layers.bin`);
       urlSet.add(`${base}assets/fonts/uthmani.ttf`);
+      urlSet.add(`${base}assets/fonts/UthmanicHafs1Ver18.woff2`);
       urlSet.add(`${base}assets/fonts/surah_icons.ttf`);
       urlSet.add(`${base}assets/fonts/bismillah.ttf`);
       urlSet.add(`${base}assets/fonts/chapter_headers.ttf`);

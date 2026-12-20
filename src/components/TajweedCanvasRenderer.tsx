@@ -3,6 +3,7 @@ import { quranRepo } from "../data/quranRepository";
 import type { SurahInfo, VerseData } from "../data/quranRepository";
 import {
   getNormalTextColor,
+  getSurahHeaderLayerColor,
   getTajweedColor,
   type AppThemeId,
 } from "../data/themes";
@@ -137,7 +138,10 @@ export function drawColoredGlyphString(
           const packed = layers[l];
           const layerCp = (packed >>> 8) & 0xffff;
           const colorId = packed & 0xff;
-          ctx.fillStyle = getTajweedColor(colorId, themeOrIsDark);
+          ctx.fillStyle =
+            fontId === 606
+              ? getSurahHeaderLayerColor(colorId, themeOrIsDark)
+              : getTajweedColor(colorId, themeOrIsDark);
           ctx.fillText(String.fromCharCode(layerCp), penX, baselineY);
         }
       } else {
@@ -151,6 +155,31 @@ export function drawColoredGlyphString(
   }
 }
 
+/**
+ * Encodes a 1-based verse number into the `text_qpc_hafs` codepoint sequence
+ * (`U+0660..U+0669`) that Quran.com's `UthmanicHafs1Ver18.woff2` (`GlyphWord` / `TextWord`)
+ * shapes via OpenType GSUB ligatures into the authentic KFGQPC end-of-ayah rosette
+ * while a page's QCF V4 font (`p001.ttf..p604.ttf`) is loading.
+ */
+export function encodeUthmanicHafsEndLigature(verseNumber: number): string {
+  const digits = String(Math.max(1, Math.floor(verseNumber)));
+  let out = "";
+  for (let i = 0; i < digits.length; i++) {
+    const d = digits.charCodeAt(i) - 48;
+    if (d >= 0 && d <= 9) {
+      out += String.fromCharCode(0x0660 + d);
+    }
+  }
+  return out;
+}
+
+/**
+ * Renders Quran.com's authentic Ayah end medallion (`CharType.End`) directly from the
+ * page's QCF V4 font (`v.endGlyph` / `code_v2`) and its COLRv1 vector layers + official
+ * CPAL palettes (or monochrome `code_v2` outline when Tajweed is disabled), falling back
+ * to Quran.com's `UthmanicHafs` (`UthmanicHafs1Ver18.woff2`) OpenType GSUB end-of-ayah
+ * ligature only before the page font finishes loading.
+ */
 export function drawAyahEndMedallion(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -162,95 +191,28 @@ export function drawAyahEndMedallion(
   themeOrIsDark: AppThemeId | boolean = true,
   isTajweedEnabled = true
 ): void {
-  const isDarkTheme =
-    typeof themeOrIsDark === "boolean"
-      ? themeOrIsDark
-      : themeOrIsDark === "dark" || themeOrIsDark === "oled";
-  const family = quranRepo.getFontFamilyForId(fontId);
-  ctx.font = `${textSizePx}px "${family}"`;
+  if (text.length > 0 && quranRepo.isFontLoaded(fontId)) {
+    drawColoredGlyphString(
+      ctx,
+      text,
+      rightX,
+      baselineY,
+      fontId,
+      textSizePx,
+      themeOrIsDark,
+      isTajweedEnabled
+    );
+    return;
+  }
+
+  const ligature = encodeUthmanicHafsEndLigature(verseNumber);
+  ctx.save();
+  ctx.font = `${textSizePx}px "UthmanicHafs", "QuranUthmani", serif`;
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-
-  let penX = rightX;
-  let circleCenterX = rightX;
-  let circleCenterY = baselineY - textSizePx * 0.28;
-  let innerDiameter = textSizePx * 0.58;
-  let drewOrnamentLayers = false;
-
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    const cp = ch.charCodeAt(0);
-    ctx.font = `${textSizePx}px "${family}"`;
-    const charAdvance = ctx.measureText(ch).width;
-    penX -= charAdvance;
-
-    const layers = quranRepo.getColrLayers(fontId, cp);
-    if (layers && layers.length > 0) {
-      for (let l = 0; l < layers.length; l++) {
-        const packed = layers[l];
-        const layerCp = (packed >>> 8) & 0xffff;
-        const colorId = packed & 0xff;
-        // Skip the font's built-in Eastern Indian digit layer (colorId 13 or 0)
-        if (colorId === 13 || colorId === 0) {
-          continue;
-        }
-        const layerCh = String.fromCharCode(layerCp);
-        if (colorId === 12) {
-          const m = ctx.measureText(layerCh);
-          if (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent > 2) {
-            innerDiameter =
-              m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-            circleCenterY =
-              baselineY -
-              (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) * 0.5;
-            circleCenterX =
-              penX +
-              (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) * 0.5;
-          } else {
-            circleCenterX = penX + charAdvance * 0.5;
-          }
-        }
-        ctx.fillStyle = isTajweedEnabled
-          ? getTajweedColor(colorId, themeOrIsDark)
-          : colorId === 12
-            ? isDarkTheme
-              ? "#263238"
-              : "#334155"
-            : getNormalTextColor(themeOrIsDark);
-        ctx.fillText(layerCh, penX, baselineY);
-        drewOrnamentLayers = true;
-      }
-    }
-  }
-
-  const numStr = String(verseNumber);
-  if (!drewOrnamentLayers) {
-    const r = textSizePx * 0.36;
-    circleCenterX = (penX + rightX) * 0.5;
-    circleCenterY = baselineY - textSizePx * 0.28;
-    innerDiameter = r * 1.75;
-    ctx.beginPath();
-    ctx.arc(circleCenterX, circleCenterY, r, 0, Math.PI * 2);
-    ctx.fillStyle = isDarkTheme ? "#2E544F" : "#1E3A34";
-    ctx.fill();
-    ctx.strokeStyle = isDarkTheme ? "#AA8A1C" : "#B45309";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  const scaleFactor =
-    numStr.length === 1 ? 0.56 : numStr.length === 2 ? 0.45 : 0.35;
-  const digitFontPx = Math.max(9, innerDiameter * scaleFactor);
-  ctx.save();
-  ctx.font = `800 ${digitFontPx}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  const dm = ctx.measureText(numStr);
-  const digitY =
-    circleCenterY +
-    (dm.actualBoundingBoxAscent - dm.actualBoundingBoxDescent) * 0.5;
-  ctx.fillStyle = "#FFFFFF";
-  ctx.fillText(numStr, circleCenterX, digitY);
+  const adv = ctx.measureText(ligature).width;
+  ctx.fillStyle = getNormalTextColor(themeOrIsDark);
+  ctx.fillText(ligature, rightX - adv, baselineY);
   ctx.restore();
 }
 
@@ -988,6 +950,9 @@ export interface TajweedWordGlyphProps {
   isTajweedEnabled: boolean;
   fontLoaded?: boolean;
   fallbackColor?: string;
+  monochromeColor?: string;
+  fallbackFontFamily?: string;
+  ariaLabel?: string;
 }
 
 export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
@@ -1001,6 +966,9 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
     isTajweedEnabled,
     fontLoaded,
     fallbackColor,
+    monochromeColor,
+    fallbackFontFamily,
+    ariaLabel,
   }) => {
     const paletteTarget = themeId ?? isDarkTheme;
     const ready = Boolean(
@@ -1012,8 +980,10 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
     if (!ready || !glyphText) {
       return (
         <span
+          aria-label={ariaLabel}
           style={{
             fontFamily:
+              fallbackFontFamily ??
               '"QuranUthmani", "Amiri Quran", "Traditional Arabic", serif',
             fontSize: fontSizePx,
             lineHeight: 1.9,
@@ -1026,13 +996,13 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
     }
 
     const family = quranRepo.getFontFamilyForId(page);
-    const normalColor = getNormalTextColor(paletteTarget);
+    const normalColor = monochromeColor ?? getNormalTextColor(paletteTarget);
     const bleedY = Math.round(fontSizePx * 0.24);
 
     if (!isTajweedEnabled) {
       return (
         <span
-          aria-label={fallbackUthmani}
+          aria-label={ariaLabel ?? fallbackUthmani}
           dir="rtl"
           style={{
             display: "inline-flex",
@@ -1117,7 +1087,7 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
 
     return (
       <span
-        aria-label={fallbackUthmani}
+        aria-label={ariaLabel ?? fallbackUthmani}
         dir="rtl"
         style={{
           display: "inline-flex",
@@ -1134,6 +1104,70 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
       >
         {nodes}
       </span>
+    );
+  }
+);
+
+export interface QuranAyahEndGlyphProps {
+  page: number;
+  endGlyph: string;
+  verseNumber: number;
+  fontSizePx: number;
+  isDarkTheme: boolean;
+  themeId?: AppThemeId;
+  isTajweedEnabled: boolean;
+  fontLoaded?: boolean;
+  isHighlighted?: boolean;
+  highlightColor?: string;
+  fallbackColor?: string;
+}
+
+/**
+ * Authentic Quran.com DOM Ayah End Medallion (`CharType.End` via `GlyphWord`).
+ * Renders `v.endGlyph` (`code_v2`) directly from the page's QCF V4 font (`p001.ttf..p604.ttf`)
+ * with its native COLRv1 layers + official CPAL palette (or monochrome `code_v2` outline when
+ * Tajweed is off), using Quran.com's `UthmanicHafs` (`UthmanicHafs1Ver18.woff2`) OpenType GSUB
+ * end-of-ayah ligature while the page font loads.
+ */
+export const QuranAyahEndGlyph: React.FC<QuranAyahEndGlyphProps> = React.memo(
+  ({
+    page,
+    endGlyph,
+    verseNumber,
+    fontSizePx,
+    isDarkTheme,
+    themeId,
+    isTajweedEnabled,
+    fontLoaded,
+    isHighlighted = false,
+    highlightColor,
+    fallbackColor,
+  }) => {
+    const paletteTarget = themeId ?? isDarkTheme;
+    const monochrome =
+      isHighlighted && !isTajweedEnabled && highlightColor
+        ? highlightColor
+        : getNormalTextColor(paletteTarget);
+    const fallbackInk =
+      isHighlighted && highlightColor
+        ? highlightColor
+        : fallbackColor ?? getNormalTextColor(paletteTarget);
+
+    return (
+      <TajweedWordGlyph
+        page={page}
+        glyphText={endGlyph}
+        fallbackUthmani={encodeUthmanicHafsEndLigature(verseNumber)}
+        fallbackFontFamily='"UthmanicHafs", "QuranUthmani", serif'
+        fontSizePx={fontSizePx}
+        isDarkTheme={isDarkTheme}
+        themeId={themeId}
+        isTajweedEnabled={isTajweedEnabled}
+        fontLoaded={fontLoaded}
+        fallbackColor={fallbackInk}
+        monochromeColor={monochrome}
+        ariaLabel={`Ayah ${verseNumber}`}
+      />
     );
   }
 );
