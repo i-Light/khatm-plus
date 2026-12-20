@@ -84,7 +84,7 @@ export const NIYYAH_INTENTIONS: NiyyahIntentionItem[] = [
     descEn:
       "Engaging the heart and mind to reflect deeply upon Allah's verses, meanings, and guidance.",
     evidenceAr:
-      "﴿كِتَابٌ أَنزَلْنَاهُ إِلَيْكَ مُبَارَكٌ لِّيَدَّبَّرُوا آيَاتِهِ وَلِيَتَذَكَّرَ أُولُو الْأَلْبَابِ﴾ • ﴿أَفَلَا يَتَدَبَّرُونَ الْقُرْآنَ أَمْ عَلَىٰ قُلُوبٍ أَقْفَالُهَا﴾",
+      "﴿كِتَٰبٌ أَنزَلۡنَٰهُ إِلَيۡكَ مُبَٰرَكٞ لِّيَدَّبَّرُوٓاْ ءَايَٰتِهِۦ وَلِيَتَذَكَّرَ أُوْلُواْ ٱلۡأَلۡبَٰبِ﴾ • ﴿أَفَلَا يَتَدَبَّرُونَ ٱلۡقُرۡءَانَ أَمۡ عَلَىٰ قُلُوبٍ أَقۡفَالُهَآ﴾",
     evidenceEn:
       '"[This is] a blessed Book which We have revealed to you, [O Muhammad], that they might reflect upon its verses and that those of understanding would be reminded." • "Then do they not reflect upon the Qur\'an?"',
     sourceAr: "سورة ص (29) • سورة محمد (24)",
@@ -163,7 +163,7 @@ export const NIYYAH_INTENTIONS: NiyyahIntentionItem[] = [
     descEn:
       "Seeking tranquility (Sakinah), enveloping mercy, angelic company, and healing for the heart.",
     evidenceAr:
-      "﴿وَنُنَزِّلُ مِنَ الْقُرْآنِ مَا هُوَ شِفَاءٌ وَرَحْمَةٌ لِّلْمُؤْمِنِينَ﴾ • «إِلَّا نَزَلَتْ عَلَيْهِمِ السَّكِينَةُ، وَغَشِيَتْهُمُ الرَّحْمَةُ وَحَفَّتْهُمُ المَلَائِكَةُ، وَذَكَرَهُمُ اللَّهُ فِيمَنْ عِنْدَهُ»",
+      "﴿وَنُنَزِّلُ مِنَ ٱلۡقُرۡءَانِ مَا هُوَ شِفَآءٞ وَرَحۡمَةٞ لِّلۡمُؤۡمِنِينَ﴾ • «إِلَّا نَزَلَتْ عَلَيْهِمِ السَّكِينَةُ، وَغَشِيَتْهُمُ الرَّحْمَةُ وَحَفَّتْهُمُ المَلَائِكَةُ، وَذَكَرَهُمُ اللَّهُ فِيمَنْ عِنْدَهُ»",
     evidenceEn:
       '"And We send down of the Qur\'an that which is healing and mercy for the believers." • "...Tranquility descends upon them, mercy envelops them, the angels surround them, and Allah mentions them among those with Him."',
     sourceAr: "سورة الإسراء (82) • صحيح مسلم (2699)",
@@ -330,7 +330,7 @@ export const AUTHENTIC_SPECIAL_REWARDS: SpecialQuranReward[] = [
     rewardEn:
       "Greatest verse in the Book of Allah; protection from Shaytan until morning when recited at bedtime, and reciting it after every obligatory prayer leaves nothing between the believer and entering Paradise except death.",
     hadithAr:
-      "«يَا أَبَا المُنْذِرِ، أَتَدْرِي أَيُّ آيَةٍ مِنْ كِتَابِ اللَّهِ مَعَكَ أَعْظَمُ؟» قَالَ: ﴿اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ﴾، فَضَرَبَ فِي صَدْرِي وَقَالَ: «وَاللَّهِ لِيَهْنِكَ العِلْمُ أَبَا المُنْذِرِ» • «مَنْ قَرَأَ آيَةَ الكُرْسِيِّ فِي دُبُرِ كُلِّ صَلَاةٍ مَكْتُوبَةٍ لَمْ يَمْنَعْهُ مِنْ دُخُولِ الجَنَّةِ إِلَّا أَنْ يَمُوتَ»",
+      "«يَا أَبَا المُنْذِرِ، أَتَدْرِي أَيُّ آيَةٍ مِنْ كِتَابِ اللَّهِ مَعَكَ أَعْظَمُ؟» قَالَ: ﴿ٱللَّهُ لَآ إِلَٰهَ إِلَّا هُوَ ٱلۡحَيُّ ٱلۡقَيُّومُ﴾، فَضَرَبَ فِي صَدْرِي وَقَالَ: «وَاللَّهِ لِيَهْنِكَ العِلْمُ أَبَا المُنْذِرِ» • «مَنْ قَرَأَ آيَةَ الكُرْسِيِّ فِي دُبُرِ كُلِّ صَلَاةٍ مَكْتُوبَةٍ لَمْ يَمْنَعْهُ مِنْ دُخُولِ الجَنَّةِ إِلَّا أَنْ يَمُوتَ»",
     hadithEn:
       '"O Abu al-Mundhir, do you know which verse from the Book of Allah with you is greatest?" He recited Ayat al-Kursi, so the Prophet ﷺ patted his chest and said: "By Allah, may knowledge bring you joy, O Abu al-Mundhir!" • "Whoever recites Ayat al-Kursi after every obligatory prayer, nothing prevents him from entering Paradise except death."',
     citationAr:
@@ -441,7 +441,7 @@ export const AUTHENTIC_SPECIAL_REWARDS: SpecialQuranReward[] = [
     rewardEn:
       "Revealed with glad tidings of forgiveness and divine pleasure—more beloved to the Prophet ﷺ than everything upon which the sun rises.",
     hadithAr:
-      "«لَقَدْ أُنْزِلَتْ عَلَيَّ اللَّيْلَةَ سُورَةٌ لَهِيَ أَحَبُّ إِلَيَّ مِمَّا طَلَعَتْ عَلَيْهِ الشَّمْسُ»، ثُمَّ قَرَأَ: ﴿إِنَّا فَتَحْنَا لَكَ فَتْحًا مُبِينًا﴾",
+      "«لَقَدْ أُنْزِلَتْ عَلَيَّ اللَّيْلَةَ سُورَةٌ لَهِيَ أَحَبُّ إِلَيَّ مِمَّا طَلَعَتْ عَلَيْهِ الشَّمْسُ»، ثُمَّ قَرَأَ: ﴿إِنَّا فَتَحۡنَا لَكَ فَتۡحٗا مُّبِينٗا﴾",
     hadithEn:
       '"Tonight a Surah has been revealed to me that is dearer to me than everything upon which the sun rises," then he recited: "Indeed, We have given you a clear conquest" (48:1).',
     citationAr: "صحيح البخاري (4177)",
@@ -462,7 +462,7 @@ export const AUTHENTIC_SPECIAL_REWARDS: SpecialQuranReward[] = [
     rewardEn:
       "The declaration of pure monotheism; reciting it before sleeping and concluding the night with it is an exoneration from shirk.",
     hadithAr:
-      "«اقْرَأْ ﴿قُلْ يَا أَيُّهَا الكَافِرُونَ﴾ ثُمَّ نَمْ عَلَى خَاتِمَتِهَا، فَإِنَّهَا بَرَاءَةٌ مِنَ الشِّرْكِ»",
+      "«اقْرَأْ ﴿قُلۡ يَٰٓأَيُّهَا ٱلۡكَٰفِرُونَ﴾ ثُمَّ نَمْ عَلَى خَاتِمَتِهَا، فَإِنَّهَا بَرَاءَةٌ مِنَ الشِّرْكِ»",
     hadithEn:
       '"Recite \'Say: O disbelievers\' (Surat al-Kafirun) and then sleep upon concluding it, for verily it is an exoneration from shirk."',
     citationAr: "سنن أبي داود (5055) وجامع الترمذي (3403 — صحيح)",
@@ -504,7 +504,7 @@ export const AUTHENTIC_SPECIAL_REWARDS: SpecialQuranReward[] = [
     rewardEn:
       "Verses unlike anything revealed before for seeking Allah's protection after obligatory prayers, morning and evening, and before sleep.",
     hadithAr:
-      "«أَلَمْ تَرَ آيَاتٍ أُنْزِلَتِ اللَّيْلَةَ لَمْ يُرَ مِثْلُهُنَّ قَطُّ: ﴿قُلْ أَعُوذُ بِرَبِّ الفَلَقِ﴾ وَ﴿قُلْ أَعُوذُ بِرَبِّ النَّاسِ﴾»",
+      "«أَلَمْ تَرَ آيَاتٍ أُنْزِلَتِ اللَّيْلَةَ لَمْ يُرَ مِثْلُهُنَّ قَطُّ: ﴿قُلۡ أَعُوذُ بِرَبِّ ٱلۡفَلَقِ﴾ وَ﴿قُلۡ أَعُوذُ بِرَبِّ ٱلنَّاسِ﴾»",
     hadithEn:
       '"Have you not seen verses revealed tonight the like of which has never been seen before: \'Say: I seek refuge in the Lord of daybreak\' and \'Say: I seek refuge in the Lord of mankind\'?"',
     citationAr: "صحيح مسلم (814) • سنن أبي داود (1523 — صحيح)",

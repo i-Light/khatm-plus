@@ -25,6 +25,7 @@ import {
   SurahOrnamentHeaderBanner,
   TajweedCenteredLineRow,
 } from "./TajweedCanvasRenderer";
+import { QuranComTajweedGuideChips } from "./QuranComTajweedGuideChips";
 import { QuickJumpModal } from "./QuickJumpModal";
 import {
   CheckCircleIcon,
@@ -151,79 +152,7 @@ type VirtualStreamItem = LineStreamItem | PageDividerStreamItem;
 const PAGE_DIVIDER_QUIET_H = 58;
 const EMPTY_WIRD_PAGES: number[] = [];
 
-const READER_TAJWEED_CHIPS: ReadonlyArray<{
-  darkColor: string;
-  lightColor: string;
-  ar: string;
-  en: string;
-  before: string;
-  colored: string;
-  after: string;
-}> = [
-  {
-    darkColor: "#E30000",
-    lightColor: "#D60000",
-    ar: "مد لازم (6)",
-    en: "Madd Lazim (6)",
-    before: "ٱلضَّ",
-    colored: "آلّ",
-    after: "ينَ",
-  },
-  {
-    darkColor: "#FF8E3B",
-    lightColor: "#E66E00",
-    ar: "مد واجب (4–5)",
-    en: "Madd Wajib",
-    before: "جَ",
-    colored: "آ",
-    after: "ءَ",
-  },
-  {
-    darkColor: "#FF5E8E",
-    lightColor: "#BE185D",
-    ar: "مد طبيعي / جائز",
-    en: "Normal Madd",
-    before: "ٱلرَّحْمَ",
-    colored: "ـٰ",
-    after: "نِ",
-  },
-  {
-    darkColor: "#26B55D",
-    lightColor: "#15803D",
-    ar: "غنة وإخفاء",
-    en: "Ghunnah / Ikhfa",
-    before: "مَ",
-    colored: "ن يَ",
-    after: "قُولُ",
-  },
-  {
-    darkColor: "#3C84D5",
-    lightColor: "#1D4ED8",
-    ar: "قلقلة (قطب جد)",
-    en: "Qalqalah",
-    before: "أَحَ",
-    colored: "دٌ",
-    after: "",
-  },
-  {
-    darkColor: "#00DEFF",
-    lightColor: "#0284C7",
-    ar: "إقلاب / تفخيم",
-    en: "Iqlab",
-    before: "مِ",
-    colored: "نۢ",
-    after: " بَعْدِ",
-  },
-  {
-    darkColor: "#9D9999",
-    lightColor: "#8E8E93",
-    ar: "لا يُنطق وصلاً",
-    en: "Silent Letter",
-    before: "وَ",
-    colored: "ٱل",
-    after: "شَّمْسِ",
-  },
-];
+// Official 8-rule Quran.com QCF V4 Tajweed chips are rendered via <QuranComTajweedGuideChips />
 
 interface WirdSurahRun {
   surahId: number;
@@ -544,6 +473,7 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
                       surah={run.surah}
                       availableWidthPx={containerWidth}
                       isDarkTheme={colors.isDark}
+                      themeId={colors.themeId}
                       onTap={onSingleTap}
                     />
                     <SurahIntroCard
@@ -570,6 +500,8 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
                           surahId={run.surahId}
                           availableWidthPx={containerWidth}
                           isDarkTheme={colors.isDark}
+                          themeId={colors.themeId}
+                          isTajweedEnabled={isTajweedEnabled}
                           onTap={onSingleTap}
                         />
                       </div>
@@ -650,6 +582,7 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
                           bookmarkedVerseNums={bookmarkedSet}
                           bookmarkedVerseKeys={bookmarkedKeySet}
                           isDarkTheme={colors.isDark}
+                          themeId={colors.themeId}
                           isTajweedEnabled={isTajweedEnabled}
                           activeVoiceWordKey={activeVoiceKey}
                           activeInspectedWordKey={activeInspectedWordKey}
@@ -3279,6 +3212,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                       surah={surah}
                       availableWidthPx={Math.min(620, containerWidth)}
                       isDarkTheme={colors.isDark}
+                      themeId={colors.themeId}
                       onTap={handleSingleTap}
                     />
                     <SurahIntroCard
@@ -3309,6 +3243,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                           surahId={surahId}
                           availableWidthPx={Math.min(620, containerWidth)}
                           isDarkTheme={colors.isDark}
+                          themeId={colors.themeId}
+                          isTajweedEnabled={isTajweedEnabled}
                           onTap={handleSingleTap}
                         />
                       </div>
@@ -3589,6 +3525,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                       surah={surah}
                       availableWidthPx={containerWidth}
                       isDarkTheme={colors.isDark}
+                      themeId={colors.themeId}
                       onTap={handleSingleTap}
                     />
 
@@ -3622,6 +3559,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                           surahId={surahId}
                           availableWidthPx={containerWidth}
                           isDarkTheme={colors.isDark}
+                          themeId={colors.themeId}
+                          isTajweedEnabled={isTajweedEnabled}
                           onTap={handleSingleTap}
                         />
                       </div>
@@ -3672,6 +3611,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                               bookmarkedVerseNums={bookmarkedSet}
                               bookmarkedVerseKeys={bookmarkedKeySet}
                               isDarkTheme={colors.isDark}
+                              themeId={colors.themeId}
                               isTajweedEnabled={isTajweedEnabled}
                               activeVoiceWordKey={activeVoiceKey}
                               activeInspectedWordKey={activeInspectedWordKey}
@@ -4439,80 +4379,12 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                   </button>
                 </div>
 
-                {/* Visual Color Key: Compact 2-Column Chips with Single Highlighted Letter (Zero Text Clutter!) */}
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                    gap: 6,
-                  }}
-                >
-                  {READER_TAJWEED_CHIPS.map((chip) => {
-                    const c = colors.isDark ? chip.darkColor : chip.lightColor;
-                    return (
-                      <div
-                        key={chip.en}
-                        style={{
-                          borderRadius: 10,
-                          backgroundColor: colors.cardSurface,
-                          border: `1px solid ${colors.cardBorder}`,
-                          padding: "6px 8px",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 5,
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 5,
-                            minWidth: 0,
-                          }}
-                        >
-                          <span
-                            style={{
-                              width: 8,
-                              height: 8,
-                              borderRadius: "50%",
-                              backgroundColor: c,
-                              flexShrink: 0,
-                            }}
-                          />
-                          <span
-                            style={{
-                              fontSize: 11.1,
-                              fontWeight: 750,
-                              color: colors.textPrimary,
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            {isAr ? chip.ar : chip.en}
-                          </span>
-                        </div>
-                        <span
-                          dir="rtl"
-                          style={{
-                            fontFamily: '"QuranUthmani", serif',
-                            fontSize: 15.5,
-                            color: colors.textPrimary,
-                            whiteSpace: "nowrap",
-                            flexShrink: 0,
-                          }}
-                        >
-                          <span>{chip.before}</span>
-                          <span style={{ color: c, fontWeight: 700 }}>
-                            {chip.colored}
-                          </span>
-                          <span>{chip.after}</span>
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                {/* Official 8-Rule Quran.com QCF V4 Tajweed Key with Authentic Mushaf Glyphs */}
+                <QuranComTajweedGuideChips
+                  variant="compact"
+                  isArabic={isAr}
+                  colors={colors}
+                />
               </div>
 
               {/* 5. Quick Actions Row */}

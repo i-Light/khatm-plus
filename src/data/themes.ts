@@ -40,6 +40,7 @@ export const APP_THEMES: AppThemeInfo[] = [
 ];
 
 export interface ThemeColors {
+  themeId: AppThemeId;
   isDark: boolean;
   background: string;
   cardSurface: string;
@@ -56,6 +57,7 @@ export function getThemeColors(theme: AppThemeId): ThemeColors {
   switch (theme) {
     case "oled":
       return {
+        themeId: "oled",
         isDark: true,
         background: "#000000",
         cardSurface: "#080C0B",
@@ -69,6 +71,7 @@ export function getThemeColors(theme: AppThemeId): ThemeColors {
       };
     case "dark":
       return {
+        themeId: "dark",
         isDark: true,
         background: "#0C1118",
         cardSurface: "#141C26",
@@ -82,6 +85,7 @@ export function getThemeColors(theme: AppThemeId): ThemeColors {
       };
     case "sepia":
       return {
+        themeId: "sepia",
         isDark: false,
         background: "#F8EED6",
         cardSurface: "#F1E3C3",
@@ -95,6 +99,7 @@ export function getThemeColors(theme: AppThemeId): ThemeColors {
       };
     case "light":
       return {
+        themeId: "light",
         isDark: false,
         background: "#F5F8F6",
         cardSurface: "#FFFFFF",
@@ -109,70 +114,132 @@ export function getThemeColors(theme: AppThemeId): ThemeColors {
   }
 }
 
+/**
+ * Official Quran.com QCF V4 Tajweed CPAL Palette 1 (Dark / OLED)
+ * Entries 0..15 match `https://verses.quran.foundation/fonts/quran/hafs/v4/colrv1/ttf/p1.ttf` CPAL Palette 1
+ * and `quran/quran.com-frontend-next` `TajweedBar.module.scss`.
+ */
 export const TAJWEED_DARK_COLORS: readonly string[] = [
-  "#FFFFFF", // 0: White (Normal Quran letters)
-  "#9D9999", // 1: Grey (Silent letters / Hamzat Wasl)
-  "#999999", // 2: Grey (Idgham / Silent)
-  "#E30000", // 3: Red (Madd Necessary / Lazim)
-  "#FF8E3B", // 4: Orange (Madd Obligatory / Wajib)
-  "#FFC1E0", // 5: Pink (Madd Permissible / Jaiz)
-  "#26B55D", // 6: Green (Ghunnah / Ikhfaa)
-  "#3C84D5", // 7: Blue (Qalqalah)
-  "#00DEFF", // 8: Cyan (Iqlab / Tafkheem)
-  "#FF5E8E", // 9: Rose (Madd Normal)
+  "#FFFFFF", // 0: Normal Quran letters (White)
+  "#9D9999", // 1: Silent letter / Hamzat al-wasl (CPAL 1: #9D9999)
+  "#999999", // 2: Silent letter / Idgham / Lam shamsiyyah (CPAL 1: #999999)
+  "#E30000", // 3: Necessary madd (6) — mad-6 (CPAL 1: #E30000)
+  "#FF8E3B", // 4: Separated / Permissible madd (2/4/6) — mad-2-4-6 (CPAL 1: #FF8E3B)
+  "#FFC1E0", // 5: Normal madd (2) — mad-2 (CPAL 1: #FFC1E0)
+  "#26B55D", // 6: Ghunna / Ikhfa' / Iqlab — ekhfa (CPAL 1: #26B55D)
+  "#3C84D5", // 7: Tafkhim (heavy) — tafkhim (CPAL 1: #3C84D5)
+  "#00DEFF", // 8: Qalqala (echo) — qalqala (CPAL 1: #00DEFF)
+  "#FF5E8E", // 9: Connected / Obligatory madd (4/5) — mad-4-5 (CPAL 1: #FF5E8E)
   "#009B68", // 10: Emerald (Ayah ornament outer ring / Surah header frame)
   "#AA8A1C", // 11: Gold (Ayah ornament accents / Surah header frame)
   "#2E544F", // 12: Dark Teal (Ayah ornament inner fill)
   "#FFFFFF", // 13: White (Ayah ornament digits / Surah header calligraphy)
-  "#FBFFFF", // 14: Pure White
-  "#919999", // 15: Grey
+  "#FBFFFF", // 14: Pure White (CPAL 1: #FBFFFF)
+  "#919999", // 15: Silent letter / Hamzat al-wasl variant (CPAL 1: #919999)
   "#CC9E00", // 16: Gold Accent (Surah header)
   "#00B000", // 17: Green Accent
   "#080808", // 18: Deep Dark fill
   "#18322E", // 19: Deep Emerald fill (Surah header background)
 ];
 
+/**
+ * Official Quran.com QCF V4 Tajweed CPAL Palette 0 (Light)
+ * Entries 1..9 & 15 match official QCF V4 CPAL Palette 0 & Quran.com `TajweedBar.module.scss` (`.light-*`).
+ */
 export const TAJWEED_LIGHT_COLORS: readonly string[] = [
-  "#18181B", // 0: Dark Charcoal (Normal Quran letters)
-  "#8E8E93", // 1: Grey (Silent letters / Hamzat Wasl)
-  "#8E8E93", // 2: Grey (Idgham / Silent)
-  "#D60000", // 3: Deep Red (Madd Necessary / Lazim)
-  "#E66E00", // 4: Deep Orange (Madd Obligatory / Wajib)
-  "#C2185B", // 5: Rose Pink (Madd Permissible / Jaiz)
-  "#15803D", // 6: Forest Green (Ghunnah / Ikhfaa)
-  "#1D4ED8", // 7: Deep Blue (Qalqalah)
-  "#0284C7", // 8: Deep Cyan (Iqlab / Tafkheem)
-  "#BE185D", // 9: Deep Rose (Madd Normal)
+  "#0F1C17", // 0: Normal Quran letters (Crisp Dark Ink)
+  "#A5A5A5", // 1: Silent letter / Hamzat al-wasl (CPAL 0: #A5A5A5)
+  "#A3A5A5", // 2: Silent letter / Idgham / Lam shamsiyyah (CPAL 0: #A3A5A5)
+  "#B50000", // 3: Necessary madd (6) — mad-6 (CPAL 0: #B50000)
+  "#FF7B00", // 4: Separated / Permissible madd (2/4/6) — mad-2-4-6 (CPAL 0: #FF7B00)
+  "#CE9E00", // 5: Normal madd (2) — mad-2 (CPAL 0: #CE9E00)
+  "#09B000", // 6: Ghunna / Ikhfa' / Iqlab — ekhfa (CPAL 0: #09B000)
+  "#3F48E6", // 7: Tafkhim (heavy) — tafkhim (CPAL 0: #3F48E6)
+  "#2FADFF", // 8: Qalqala (echo) — qalqala (CPAL 0: #2FADFF)
+  "#F40000", // 9: Connected / Obligatory madd (4/5) — mad-4-5 (CPAL 0: #F40000)
   "#047857", // 10: Emerald (Ayah ornament outer ring)
   "#B45309", // 11: Gold (Ayah ornament accents)
-  "#1E3A34", // 12: Dark Teal (Ayah ornament inner fill)
-  "#FFFFFF", // 13: White (Ayah ornament digits inside dark circle)
-  "#FFFFFF", // 14: White
-  "#8E8E93", // 15: Grey
+  "#1E3A34", // 12: Dark Teal (Ayah ornament inner fill for crisp white Western digits)
+  "#FFFFFF", // 13: White (Ayah ornament digits / Surah header calligraphy)
+  "#0F1C17", // 14: Normal Ink
+  "#9FA5A5", // 15: Silent letter / Hamzat al-wasl variant (CPAL 0: #9FA5A5)
   "#B45309", // 16: Gold Accent
-  "#15803D", // 17: Green Accent
+  "#09B000", // 17: Green Accent
   "#18181B", // 18: Dark fill
   "#132A24", // 19: Deep Emerald fill
 ];
 
-export function getTajweedColor(colorId: number, isDark = true): string {
-  const palette = isDark ? TAJWEED_DARK_COLORS : TAJWEED_LIGHT_COLORS;
+/**
+ * Official Quran.com QCF V4 Tajweed CPAL Palette 2 (Sepia / Madinah Parchment)
+ * Entries 1..9 & 15 match official QCF V4 CPAL Palette 2 & Quran.com `TajweedBar.module.scss` (`.sepia-*`).
+ */
+export const TAJWEED_SEPIA_COLORS: readonly string[] = [
+  "#21170D", // 0: Normal Quran letters (Warm Madinah Ink)
+  "#AFABAB", // 1: Silent letter / Hamzat al-wasl (CPAL 2: #AFABAB)
+  "#ABABAB", // 2: Silent letter / Idgham / Lam shamsiyyah (CPAL 2: #ABABAB)
+  "#B7001C", // 3: Necessary madd (6) — mad-6 (CPAL 2: #B7001C)
+  "#E67B00", // 4: Separated / Permissible madd (2/4/6) — mad-2-4-6 (CPAL 2: #E67B00)
+  "#C09725", // 5: Normal madd (2) — mad-2 (CPAL 2: #C09725)
+  "#09B000", // 6: Ghunna / Ikhfa' / Iqlab — ekhfa (CPAL 2: #09B000)
+  "#134FE1", // 7: Tafkhim (heavy) — tafkhim (CPAL 2: #134FE1)
+  "#00B4E0", // 8: Qalqala (echo) — qalqala (CPAL 2: #00B4E0)
+  "#FF0000", // 9: Connected / Obligatory madd (4/5) — mad-4-5 (CPAL 2: #FF0000)
+  "#0D7A5F", // 10: Emerald (Ayah ornament outer ring)
+  "#A36A0A", // 11: Mamluk Gold (Ayah ornament accents)
+  "#1E3A34", // 12: Dark Teal (Ayah ornament inner fill)
+  "#FFFFFF", // 13: White (Ayah ornament digits / Surah header calligraphy)
+  "#21170D", // 14: Warm Madinah Ink
+  "#A6ABAB", // 15: Silent letter / Hamzat al-wasl variant (CPAL 2: #A6ABAB)
+  "#A36A0A", // 16: Gold Accent
+  "#09B000", // 17: Green Accent
+  "#21170D", // 18: Dark fill
+  "#163029", // 19: Deep Emerald fill
+];
+
+export function resolveTajweedPalette(
+  themeOrIsDark: AppThemeId | boolean = true
+): readonly string[] {
+  if (typeof themeOrIsDark === "string") {
+    if (themeOrIsDark === "sepia") return TAJWEED_SEPIA_COLORS;
+    if (themeOrIsDark === "light") return TAJWEED_LIGHT_COLORS;
+    return TAJWEED_DARK_COLORS;
+  }
+  return themeOrIsDark ? TAJWEED_DARK_COLORS : TAJWEED_LIGHT_COLORS;
+}
+
+export function getTajweedColor(
+  colorId: number,
+  themeOrIsDark: AppThemeId | boolean = true
+): string {
+  const palette = resolveTajweedPalette(themeOrIsDark);
   if (colorId >= 0 && colorId < palette.length) {
     return palette[colorId];
   }
-  return isDark ? "#FFFFFF" : "#18181B";
+  return getNormalTextColor(themeOrIsDark);
 }
 
-export function getNormalTextColor(isDark = true): string {
-  return isDark ? "#FFFFFF" : "#18181B";
+export function getNormalTextColor(
+  themeOrIsDark: AppThemeId | boolean = true
+): string {
+  if (themeOrIsDark === "sepia") return "#21170D";
+  if (themeOrIsDark === "light" || themeOrIsDark === false) return "#0F1C17";
+  return "#FFFFFF";
 }
 
+/** Official 8 Quran.com Tajweed Rule Swatches (Dark default + theme-aware resolver) */
 export const TAJWEED_RULE_COLORS = [
-  "#E30000",
-  "#FF8E3B",
-  "#FF5E8E",
-  "#26B55D",
-  "#3C84D5",
-  "#00DEFF",
-  "#9D9999",
+  "#999999", // 1. Silent letter (edgham)
+  "#FFC1E0", // 2. Normal madd (2)
+  "#FF8E3B", // 3. Separated madd (2/4/6)
+  "#FF5E8E", // 4. Connected madd (4/5)
+  "#E30000", // 5. Necessary madd (6)
+  "#26B55D", // 6. Ghunna/ikhfa'
+  "#00DEFF", // 7. Qalqala (echo)
+  "#3C84D5", // 8. Tafkhim (heavy)
 ];
+
+export function getTajweedRuleSwatches(theme: AppThemeId): string[] {
+  const p = resolveTajweedPalette(theme);
+  const edghamSwatch = theme === "light" ? p[1] : p[2];
+  return [edghamSwatch, p[5], p[4], p[9], p[3], p[6], p[8], p[7]];
+}

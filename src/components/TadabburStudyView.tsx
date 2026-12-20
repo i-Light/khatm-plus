@@ -498,6 +498,7 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                   fallbackUthmani={w.text}
                   fontSizePx={arabicFontSizePx}
                   isDarkTheme={colors.isDark}
+                  themeId={colors.themeId}
                   isTajweedEnabled={isTajweedEnabled}
                   fontLoaded={pageFontReady}
                   fallbackColor={colors.textPrimary}
@@ -1406,6 +1407,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                     surah={vSurah}
                     availableWidthPx={Math.min(620, containerWidth)}
                     isDarkTheme={colors.isDark}
+                    themeId={colors.themeId}
                     onTap={() => {}}
                   />
                   <SurahIntroCard
@@ -1433,6 +1435,8 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                         surahId={vSid}
                         availableWidthPx={Math.min(620, containerWidth)}
                         isDarkTheme={colors.isDark}
+                        themeId={colors.themeId}
+                        isTajweedEnabled={isTajweedEnabled}
                         onTap={() => {}}
                       />
                     </div>
@@ -1988,6 +1992,7 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
                       fallbackUthmani={w.text}
                       fontSizePx={24}
                       isDarkTheme={colors.isDark}
+                      themeId={colors.themeId}
                       isTajweedEnabled={isTajweedEnabled}
                       fontLoaded={sheetFontReady && quranRepo.isFontLoaded(verse.page)}
                       fallbackColor={colors.textPrimary}

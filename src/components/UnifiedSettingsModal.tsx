@@ -3,11 +3,15 @@ import { quranRepo } from "../data/quranRepository";
 import type { AppLanguageCode, AppStrings } from "../data/strings";
 import {
   APP_THEMES,
+  getTajweedRuleSwatches,
   getThemeColors,
-  TAJWEED_RULE_COLORS,
   type AppThemeId,
   type ThemeColors,
 } from "../data/themes";
+import {
+  AuthenticBasmalahPreview,
+  QuranComTajweedGuideChips,
+} from "./QuranComTajweedGuideChips";
 import { offlineManager } from "../data/offlineManager";
 import {
   formatMegabytes,
@@ -108,95 +112,7 @@ interface UnifiedSettingsModalProps {
 const SPACING_PRESETS = [15, 20, 25, 30] as const;
 const EXTRA_PRESETS = [-90, -60, -45, -30] as const;
 
-export const VISUAL_TAJWEED_CHIPS: ReadonlyArray<{
-  darkColor: string;
-  lightColor: string;
-  arTitle: string;
-  enTitle: string;
-  badgeAr: string;
-  badgeEn: string;
-  before: string;
-  colored: string;
-  after: string;
-}> = [
-  {
-    darkColor: "#E30000",
-    lightColor: "#D60000",
-    arTitle: "مد لازم",
-    enTitle: "Madd Lazim",
-    badgeAr: "6 حركات",
-    badgeEn: "6 counts",
-    before: "ٱلضَّ",
-    colored: "آلّ",
-    after: "ينَ",
-  },
-  {
-    darkColor: "#FF8E3B",
-    lightColor: "#E66E00",
-    arTitle: "مد واجب",
-    enTitle: "Madd Wajib",
-    badgeAr: "4–5 حركات",
-    badgeEn: "4–5 counts",
-    before: "جَ",
-    colored: "آ",
-    after: "ءَ",
-  },
-  {
-    darkColor: "#FF5E8E",
-    lightColor: "#BE185D",
-    arTitle: "مد طبيعي / جائز",
-    enTitle: "Normal Madd",
-    badgeAr: "2–4 حركات",
-    badgeEn: "2–4 counts",
-    before: "ٱلرَّحْمَ",
-    colored: "ـٰ",
-    after: "نِ",
-  },
-  {
-    darkColor: "#26B55D",
-    lightColor: "#15803D",
-    arTitle: "غنة وإخفاء",
-    enTitle: "Ghunnah / Ikhfa",
-    badgeAr: "حركتان",
-    badgeEn: "2 counts",
-    before: "مَ",
-    colored: "ن يَ",
-    after: "قُولُ",
-  },
-  {
-    darkColor: "#3C84D5",
-    lightColor: "#1D4ED8",
-    arTitle: "قلقلة",
-    enTitle: "Qalqalah",
-    badgeAr: "قطب جد",
-    badgeEn: "ق ط ب ج د",
-    before: "أَحَ",
-    colored: "دٌ",
-    after: "",
-  },
-  {
-    darkColor: "#00DEFF",
-    lightColor: "#0284C7",
-    arTitle: "إقلاب / تفخيم",
-    enTitle: "Iqlab",
-    badgeAr: "ن ← م",
-    badgeEn: "n -> m",
-    before: "مِ",
-    colored: "نۢ",
-    after: " بَعْدِ",
-  },
-  {
-    darkColor: "#9D9999",
-    lightColor: "#8E8E93",
-    arTitle: "لا يُنطق وصلاً",
-    enTitle: "Silent Letter",
-    badgeAr: "إدغام / وصل",
-    badgeEn: "Silent",
-    before: "وَ",
-    colored: "ٱل",
-    after: "شَّمْسِ",
-  },
-];
+// Official 8-rule Quran.com QCF V4 Tajweed Guide is rendered via <QuranComTajweedGuideChips />
 
 const SwitchControl: React.FC<{
   checked: boolean;
@@ -1449,7 +1365,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                       {strings.tajweedGuideButton}
                     </span>
                     <div style={{ display: "flex", gap: 6 }}>
-                      {TAJWEED_RULE_COLORS.map((c, idx) => (
+                      {getTajweedRuleSwatches(currentTheme).map((c, idx) => (
                         <span
                           key={idx}
                           style={{
@@ -1501,21 +1417,11 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     </span>
                   </div>
 
-                  <div
-                    dir="rtl"
-                    style={{
-                      borderRadius: 14,
-                      backgroundColor: colors.pillBackground,
-                      border: `1px solid ${colors.pillBorder}`,
-                      padding: "12px 10px",
-                      textAlign: "center",
-                      fontFamily: '"QuranUthmani", serif',
-                      fontSize: Math.max(18, Math.min(44, fontSizeSp * 0.62)),
-                      color: colors.textPrimary,
-                    }}
-                  >
-                    بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
-                  </div>
+                  <AuthenticBasmalahPreview
+                    fontSizePx={Math.max(19, Math.min(42, Math.round(fontSizeSp * 0.65)))}
+                    isTajweedEnabled={isTajweedEnabled}
+                    colors={colors}
+                  />
 
                   <div
                     style={{ display: "flex", alignItems: "center", gap: 10 }}
@@ -2453,7 +2359,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
         onClose={() => setShowWorldLocationPicker(false)}
       />
 
-      {/* Interactive 7-Rule Tajweed Color Guide Modal */}
+      {/* Official 8-Rule Quran.com QCF V4 Tajweed Color Guide Modal */}
       {showTajweedGuide && (
         <div
           className="qt-modal-backdrop"
@@ -2464,7 +2370,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
             onClick={(e) => e.stopPropagation()}
             style={{
               width: "100%",
-              maxWidth: 480,
+              maxWidth: 500,
               maxHeight: "86dvh",
               overflowY: "auto",
               borderRadius: 24,
@@ -2473,7 +2379,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
               padding: 18,
               display: "flex",
               flexDirection: "column",
-              gap: 11,
+              gap: 12,
             }}
           >
             <div
@@ -2483,9 +2389,14 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                 alignItems: "center",
               }}
             >
-              <strong style={{ fontSize: 17 }}>
-                {strings.tajweedGuideButton}
-              </strong>
+              <div>
+                <strong style={{ fontSize: 17 }}>
+                  {strings.tajweedGuideButton}
+                </strong>
+                <div style={{ fontSize: 11.5, color: colors.textSubtle, marginTop: 2 }}>
+                  {strings.tajweedGuideSubheader}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowTajweedGuide(false)}
@@ -2501,74 +2412,11 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
               </button>
             </div>
 
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-                gap: 8,
-              }}
-            >
-              {VISUAL_TAJWEED_CHIPS.map((item) => {
-                const ruleColor = colors.isDark ? item.darkColor : item.lightColor;
-                return (
-                  <div
-                    key={item.enTitle}
-                    style={{
-                      borderRadius: 14,
-                      backgroundColor: colors.pillBackground,
-                      border: `1px solid ${colors.pillBorder}`,
-                      padding: "10px 12px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <span
-                          style={{
-                            width: 10,
-                            height: 10,
-                            borderRadius: "50%",
-                            backgroundColor: ruleColor,
-                            flexShrink: 0,
-                          }}
-                        />
-                        <strong style={{ fontSize: 12.8, color: colors.textPrimary }}>
-                          {isAr ? item.arTitle : item.enTitle}
-                        </strong>
-                      </div>
-                      <span
-                        style={{
-                          fontSize: 10.8,
-                          fontWeight: 700,
-                          color: ruleColor,
-                          paddingInlineStart: 16,
-                        }}
-                      >
-                        {isAr ? item.badgeAr : item.badgeEn}
-                      </span>
-                    </div>
-                    <span
-                      dir="rtl"
-                      style={{
-                        fontFamily: '"QuranUthmani", serif',
-                        fontSize: 18.5,
-                        color: colors.textPrimary,
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      <span>{item.before}</span>
-                      <span style={{ color: ruleColor, fontWeight: 700 }}>
-                        {item.colored}
-                      </span>
-                      <span>{item.after}</span>
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            <QuranComTajweedGuideChips
+              variant="detailed"
+              isArabic={isAr}
+              colors={colors}
+            />
           </div>
         </div>
       )}

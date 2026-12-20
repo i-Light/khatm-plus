@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { quranRepo } from "../data/quranRepository";
 import type { SurahInfo, VerseData } from "../data/quranRepository";
-import { getNormalTextColor, getTajweedColor } from "../data/themes";
+import {
+  getNormalTextColor,
+  getTajweedColor,
+  type AppThemeId,
+} from "../data/themes";
 
 export interface CenteredLineToken {
   verse: VerseData;
@@ -109,7 +113,7 @@ export function drawColoredGlyphString(
   baselineY: number,
   fontId: number,
   textSizePx: number,
-  isDarkTheme = true,
+  themeOrIsDark: AppThemeId | boolean = true,
   isTajweedEnabled = true
 ): void {
   const family = quranRepo.getFontFamilyForId(fontId);
@@ -117,7 +121,7 @@ export function drawColoredGlyphString(
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
 
-  const normalTextColor = getNormalTextColor(isDarkTheme);
+  const normalTextColor = getNormalTextColor(themeOrIsDark);
   let penX = rightX;
 
   for (let i = 0; i < text.length; i++) {
@@ -133,7 +137,7 @@ export function drawColoredGlyphString(
           const packed = layers[l];
           const layerCp = (packed >>> 8) & 0xffff;
           const colorId = packed & 0xff;
-          ctx.fillStyle = getTajweedColor(colorId, isDarkTheme);
+          ctx.fillStyle = getTajweedColor(colorId, themeOrIsDark);
           ctx.fillText(String.fromCharCode(layerCp), penX, baselineY);
         }
       } else {
@@ -155,9 +159,13 @@ export function drawAyahEndMedallion(
   baselineY: number,
   fontId: number,
   textSizePx: number,
-  isDarkTheme = true,
+  themeOrIsDark: AppThemeId | boolean = true,
   isTajweedEnabled = true
 ): void {
+  const isDarkTheme =
+    typeof themeOrIsDark === "boolean"
+      ? themeOrIsDark
+      : themeOrIsDark === "dark" || themeOrIsDark === "oled";
   const family = quranRepo.getFontFamilyForId(fontId);
   ctx.font = `${textSizePx}px "${family}"`;
   ctx.textAlign = "left";
@@ -203,12 +211,12 @@ export function drawAyahEndMedallion(
           }
         }
         ctx.fillStyle = isTajweedEnabled
-          ? getTajweedColor(colorId, isDarkTheme)
+          ? getTajweedColor(colorId, themeOrIsDark)
           : colorId === 12
             ? isDarkTheme
               ? "#263238"
               : "#334155"
-            : getNormalTextColor(isDarkTheme);
+            : getNormalTextColor(themeOrIsDark);
         ctx.fillText(layerCh, penX, baselineY);
         drewOrnamentLayers = true;
       }
@@ -403,6 +411,7 @@ interface TajweedCenteredLineRowProps {
   bookmarkedVerseNums: Set<number>;
   bookmarkedVerseKeys?: Set<string>;
   isDarkTheme: boolean;
+  themeId?: AppThemeId;
   isTajweedEnabled: boolean;
   activeVoiceWordKey: string | null;
   activeInspectedWordKey?: string | null;
@@ -423,6 +432,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
     bookmarkedVerseNums,
     bookmarkedVerseKeys,
     isDarkTheme,
+    themeId,
     isTajweedEnabled,
     activeVoiceWordKey,
     activeInspectedWordKey = null,
@@ -552,6 +562,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
           ctx.fill();
         }
 
+        const paletteTarget = themeId ?? isDarkTheme;
         if (t.isAyahEnd) {
           drawAyahEndMedallion(
             ctx,
@@ -561,7 +572,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
             baselineY,
             t.verse.page,
             fontSizePx,
-            isDarkTheme,
+            paletteTarget,
             isTajweedEnabled
           );
         } else {
@@ -572,7 +583,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
             baselineY,
             t.verse.page,
             fontSizePx,
-            isDarkTheme,
+            paletteTarget,
             isTajweedEnabled
           );
         }
@@ -586,6 +597,7 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
       bookmarkedVerseNums,
       bookmarkedVerseKeys,
       isDarkTheme,
+      themeId,
       isTajweedEnabled,
       activeVoiceWordKey,
       activeInspectedWordKey,
@@ -711,6 +723,7 @@ interface SurahOrnamentHeaderBannerProps {
   surah: SurahInfo;
   availableWidthPx: number;
   isDarkTheme: boolean;
+  themeId?: AppThemeId;
   onTap: () => void;
 }
 
@@ -718,6 +731,7 @@ export const SurahOrnamentHeaderBanner: React.FC<SurahOrnamentHeaderBannerProps>
   surah,
   availableWidthPx,
   isDarkTheme,
+  themeId,
   onTap,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -800,8 +814,17 @@ export const SurahOrnamentHeaderBanner: React.FC<SurahOrnamentHeaderBannerProps>
       ? (totalHeight + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent)) * 0.5
       : topPadPx + frameHeightPx * 0.5;
 
-    drawColoredGlyphString(ctx, surah.headerChar, rightX, baselineY, 606, drawTextSize, isDarkTheme, true);
-  }, [surah.headerChar, renderW, maxFrameWidthPx, totalHeight, targetTextSize, frameHeightPx, isDarkTheme, fontReady]);
+    drawColoredGlyphString(
+      ctx,
+      surah.headerChar,
+      rightX,
+      baselineY,
+      606,
+      drawTextSize,
+      themeId ?? isDarkTheme,
+      true
+    );
+  }, [surah.headerChar, renderW, maxFrameWidthPx, totalHeight, targetTextSize, frameHeightPx, isDarkTheme, themeId, fontReady]);
 
   return (
     <div ref={hostRef} style={{ width: "100%" }}>
@@ -824,6 +847,8 @@ interface BismillahOrnamentBannerProps {
   surahId: number;
   availableWidthPx: number;
   isDarkTheme: boolean;
+  themeId?: AppThemeId;
+  isTajweedEnabled?: boolean;
   onTap: () => void;
 }
 
@@ -831,6 +856,8 @@ export const BismillahOrnamentBanner: React.FC<BismillahOrnamentBannerProps> = (
   surahId,
   availableWidthPx,
   isDarkTheme,
+  themeId,
+  isTajweedEnabled = true,
   onTap,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -919,8 +946,17 @@ export const BismillahOrnamentBanner: React.FC<BismillahOrnamentBannerProps> = (
     const rightX = (renderW + finalW) * 0.5;
     const baselineY = topPadPx + drawTextSize * (3174 / 2500);
 
-    drawColoredGlyphString(ctx, bismillahText, rightX, baselineY, 605, drawTextSize, isDarkTheme, true);
-  }, [bismillahText, renderW, maxBismillahWidth, totalHeight, effectiveTextSize, isDarkTheme, fontReady]);
+    drawColoredGlyphString(
+      ctx,
+      bismillahText,
+      rightX,
+      baselineY,
+      605,
+      drawTextSize,
+      themeId ?? isDarkTheme,
+      isTajweedEnabled
+    );
+  }, [bismillahText, renderW, maxBismillahWidth, totalHeight, effectiveTextSize, isDarkTheme, themeId, isTajweedEnabled, fontReady]);
 
   return (
     <div ref={hostRef} style={{ width: "100%" }}>
@@ -945,6 +981,7 @@ export interface TajweedWordGlyphProps {
   fallbackUthmani: string;
   fontSizePx: number;
   isDarkTheme: boolean;
+  themeId?: AppThemeId;
   isTajweedEnabled: boolean;
   fontLoaded?: boolean;
   fallbackColor?: string;
@@ -957,10 +994,12 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
     fallbackUthmani,
     fontSizePx,
     isDarkTheme,
+    themeId,
     isTajweedEnabled,
     fontLoaded,
     fallbackColor,
   }) => {
+    const paletteTarget = themeId ?? isDarkTheme;
     const ready = Boolean(
       glyphText &&
         quranRepo.isFontLoaded(page) &&
@@ -975,7 +1014,7 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
               '"QuranUthmani", "Amiri Quran", "Traditional Arabic", serif',
             fontSize: fontSizePx,
             lineHeight: 1.9,
-            color: fallbackColor ?? getNormalTextColor(isDarkTheme),
+            color: fallbackColor ?? getNormalTextColor(paletteTarget),
           }}
         >
           {fallbackUthmani}
@@ -984,7 +1023,7 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
     }
 
     const family = quranRepo.getFontFamilyForId(page);
-    const normalColor = getNormalTextColor(isDarkTheme);
+    const normalColor = getNormalTextColor(paletteTarget);
     const bleedY = Math.round(fontSizePx * 0.24);
 
     if (!isTajweedEnabled) {
@@ -1027,7 +1066,7 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
         const layerCp = (packed >>> 8) & 0xffff;
         const colorId = packed & 0xff;
         nodes.push(
-          <span key={i} style={{ color: getTajweedColor(colorId, isDarkTheme) }}>
+          <span key={i} style={{ color: getTajweedColor(colorId, paletteTarget) }}>
             {String.fromCharCode(layerCp)}
           </span>
         );
@@ -1048,7 +1087,7 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
                 position: "absolute",
                 left: 0,
                 top: 0,
-                color: getTajweedColor(colorId, isDarkTheme),
+                color: getTajweedColor(colorId, paletteTarget),
                 pointerEvents: "none",
               }}
             >
@@ -1063,7 +1102,7 @@ export const TajweedWordGlyph: React.FC<TajweedWordGlyphProps> = React.memo(
             style={{
               position: "relative",
               display: "inline-block",
-              color: getTajweedColor(baseColorId, isDarkTheme),
+              color: getTajweedColor(baseColorId, paletteTarget),
             }}
           >
             {String.fromCharCode(baseLayerCp)}

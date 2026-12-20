@@ -62,6 +62,18 @@ import {
 } from "../data/niyyahRewardsData";
 import { ArabicStrings, resolveIsArabic, toArabicDigits } from "../data/strings";
 import { quranRepo } from "../data/quranRepository";
+import {
+  getQuranComRuleColor,
+  parseQuranComTajweedMarkup,
+  QURAN_COM_TAJWEED_RULES,
+  QURAN_COM_UTHMANI_TAJWEED_CLASS_MAP,
+  resolveSegmentColor,
+} from "../data/quranComTajweed";
+import {
+  getNormalTextColor,
+  getTajweedColor,
+  getTajweedRuleSwatches,
+} from "../data/themes";
 
 describe("Offline King Fahd Tajweed & Prayer Wird Reader Core", () => {
   it("computes strictly ordered Egyptian Survey prayer times for Cairo (30.0444, 31.2357)", () => {
@@ -1073,5 +1085,183 @@ describe("Offline King Fahd Tajweed & Prayer Wird Reader Core", () => {
       prevId = picked.id;
     }
     expect(seen.size).toBeGreaterThanOrEqual(8);
+  });
+
+  it("aligns all 8 Tajweed rules and Light/Dark/Sepia CPAL palettes with Quran.com QCF V4 specification", () => {
+    expect(QURAN_COM_TAJWEED_RULES).toHaveLength(8);
+    expect(QURAN_COM_TAJWEED_RULES.map((r) => r.id)).toEqual([
+      "edgham",
+      "mad-2",
+      "mad-2-4-6",
+      "mad-4-5",
+      "mad-6",
+      "ekhfa",
+      "qalqala",
+      "tafkhim",
+    ]);
+
+    // Verify all 3 official CPAL palettes (Light = CPAL 0, Dark/OLED = CPAL 1, Sepia = CPAL 2)
+    for (const theme of ["light", "dark", "oled", "sepia"] as const) {
+      const swatches = getTajweedRuleSwatches(theme);
+      expect(swatches).toHaveLength(8);
+      QURAN_COM_TAJWEED_RULES.forEach((rule, idx) => {
+        const expectedHex = getQuranComRuleColor(rule, theme);
+        expect(swatches[idx]).toBe(expectedHex);
+        // Representative CPAL index for each rule (1 in Light / 2 in Dark & Sepia for edgham, otherwise cpalColorIds[0])
+        const primaryCpal =
+          rule.id === "edgham" ? (theme === "light" ? 1 : 2) : rule.cpalColorIds[0];
+        expect(getTajweedColor(primaryCpal, theme)).toBe(expectedHex);
+      });
+    }
+
+    // Spot-check critical swapped/missing colors fixed in Turn 5:
+    // colorId 7 is Tafkhim (blue) and colorId 8 is Qalqala (sky/cyan), NOT Iqlab!
+    expect(getTajweedColor(7, "light")).toBe("#3F48E6");
+    expect(getTajweedColor(7, "dark")).toBe("#3C84D5");
+    expect(getTajweedColor(7, "sepia")).toBe("#134FE1");
+    expect(getTajweedColor(8, "light")).toBe("#2FADFF");
+    expect(getTajweedColor(8, "dark")).toBe("#00DEFF");
+    expect(getTajweedColor(8, "sepia")).toBe("#00B4E0");
+  });
+
+  it("verifies every Tajweed guide example word resolves to authentic single-rule QCF V4 glyphs and every Quranic quote matches QPC Uthmani Hafs", () => {
+    const versesRaw = fs.readFileSync(
+      path.join(process.cwd(), "public/assets/data/verses.tsv"),
+      "utf-8"
+    );
+    const verseMap = new Map<
+      string,
+      { page: number; words: string[]; uthmani: string }
+    >();
+    const allUthmaniJoined: string[] = [];
+    for (const line of versesRaw.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const parts = line.split("\t");
+      if (parts.length < 8) continue;
+      const key = `${parseInt(parts[0], 10)}:${parseInt(parts[1], 10)}`;
+      const page = parseInt(parts[2], 10);
+      const words = parts[5] ? parts[5].split("|") : [];
+      const uthmani = parts[7];
+      verseMap.set(key, { page, words, uthmani });
+      allUthmaniJoined.push(uthmani);
+    }
+    const fullCorpus = allUthmaniJoined.join(" ");
+
+    // Parse colr_layers.bin to verify pure single-rule CPAL layer indices on every sampleWordRef
+    const colrBuf = fs.readFileSync(
+      path.join(process.cwd(), "public/assets/data/colr_layers.bin")
+    );
+    const view = new DataView(
+      colrBuf.buffer,
+      colrBuf.byteOffset,
+      colrBuf.byteLength
+    );
+    let offset = 0;
+    const numFonts = view.getUint16(offset, true);
+    offset += 2;
+    const colrByFont = new Map<number, Map<number, number[]>>();
+    for (let f = 0; f < numFonts; f++) {
+      const fontId = view.getUint16(offset, true);
+      offset += 2;
+      const numGlyphs = view.getUint16(offset, true);
+      offset += 2;
+      const gMap = new Map<number, number[]>();
+      for (let g = 0; g < numGlyphs; g++) {
+        const baseCp = view.getUint16(offset, true);
+        offset += 2;
+        const numLayers = view.getUint8(offset);
+        offset += 1;
+        const colorIds: number[] = [];
+        for (let l = 0; l < numLayers; l++) {
+          offset += 2; // layerCp
+          const colorId = view.getUint8(offset);
+          offset += 1;
+          colorIds.push(colorId);
+        }
+        gMap.set(baseCp, colorIds);
+      }
+      colrByFont.set(fontId, gMap);
+    }
+
+    for (const rule of QURAN_COM_TAJWEED_RULES) {
+      const { surahId, verseNumber, page, wordIndex } = rule.sampleWordRef;
+      const v = verseMap.get(`${surahId}:${verseNumber}`);
+      expect(v, `Missing verse ${surahId}:${verseNumber}`).toBeDefined();
+      expect(v!.page).toBe(page);
+      const glyphWord = v!.words[wordIndex];
+      expect(glyphWord?.length).toBeGreaterThan(0);
+
+      const gMap = colrByFont.get(page)!;
+      const nonInkColors = new Set<number>();
+      for (let i = 0; i < glyphWord.length; i++) {
+        const cp = glyphWord.charCodeAt(i);
+        const layers = gMap.get(cp) ?? [];
+        for (const cid of layers) {
+          if (cid !== 0 && cid !== 14) {
+            nonInkColors.add(cid);
+          }
+        }
+      }
+      // Must exhibit at least 1 colored layer from this rule and ZERO layers from any other rule!
+      expect(nonInkColors.size).toBeGreaterThan(0);
+      for (const cid of nonInkColors) {
+        expect(
+          rule.cpalColorIds.includes(cid),
+          `Rule ${rule.id} sample ${surahId}:${verseNumber}[${wordIndex}] had unexpected colorId ${cid}`
+        ).toBe(true);
+      }
+    }
+
+    // Every ﴿...﴾ Quranic citation across src/ must appear verbatim in QPC Uthmani Hafs verses.tsv
+    const quoteRegex = /\uFD3F([^\uFD3E]+)\uFD3E/g;
+    const textsToCheck: string[] = [
+      ...NIYYAH_INTENTIONS.flatMap((n) => [n.evidenceAr, n.evidenceEn]),
+      ...AUTHENTIC_SPECIAL_REWARDS.flatMap((r) => [r.hadithAr, r.hadithEn]),
+    ];
+    let checkedQuotes = 0;
+    for (const t of textsToCheck) {
+      quoteRegex.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = quoteRegex.exec(t)) !== null) {
+        checkedQuotes++;
+        const quotedAyah = m[1].trim();
+        expect(
+          fullCorpus.includes(quotedAyah),
+          `Unauthentic or non-QPC-Hafs Quranic quote found: ${quotedAyah}`
+        ).toBe(true);
+      }
+    }
+    expect(checkedQuotes).toBeGreaterThanOrEqual(6);
+  });
+
+  it("parses all 19 official Quran Foundation text_uthmani_tajweed classes including nested custom-alef-maksora tags", () => {
+    expect(Object.keys(QURAN_COM_UTHMANI_TAJWEED_CLASS_MAP)).toHaveLength(19);
+
+    // Official nested example from Quran Foundation font-rendering tutorial + Basmalah 1:1 with <span class=end>
+    const nestedSample =
+      "بِسْمِ <tajweed class=ham_wasl>ٱ</tajweed>للَّهِ <rule class=madda_normal><rule class=custom-alef-maksora>ـٰ</rule></rule>نِ <tajweed class=qalaqah>دْ</tajweed> <span class=end>\u0661</span>";
+
+    const parsedWithEnd = parseQuranComTajweedMarkup(nestedSample);
+    const maddaSeg = parsedWithEnd.find((s) => s.ruleClass === "madda_normal");
+    expect(maddaSeg?.text).toBe("ـٰ");
+    expect(maddaSeg?.ruleId).toBe("mad-2");
+    expect(
+      resolveSegmentColor(maddaSeg!, "sepia", getNormalTextColor("sepia"))
+    ).toBe("#C09725");
+
+    const qalqalaSeg = parsedWithEnd.find((s) => s.ruleClass === "qalaqah");
+    expect(qalqalaSeg?.ruleId).toBe("qalqala");
+    expect(
+      resolveSegmentColor(qalqalaSeg!, "light", getNormalTextColor("light"))
+    ).toBe("#2FADFF");
+
+    const endSeg = parsedWithEnd.find((s) => s.isEndMarker);
+    expect(endSeg?.text).toBe("\u0661");
+    expect(endSeg?.ruleId).toBeNull();
+
+    const parsedWithoutEnd = parseQuranComTajweedMarkup(nestedSample, {
+      omitEndMarker: true,
+    });
+    expect(parsedWithoutEnd.some((s) => s.isEndMarker)).toBe(false);
   });
 });
