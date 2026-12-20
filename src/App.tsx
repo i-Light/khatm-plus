@@ -7,11 +7,18 @@ import {
   resolveIsArabic,
   type AppLanguageCode,
 } from "./data/strings";
+import { offlineManager, useOfflineState } from "./data/offlineManager";
 import { getThemeColors, type AppThemeId } from "./data/themes";
-import { tilawaEngine } from "./engine/tilawaWebEngine";
+import { isLoopbackHost, tilawaEngine } from "./engine/tilawaWebEngine";
+import { useWordAudioState, wordAudioService } from "./engine/wordAudioService";
 import type { ActiveWirdReaderSlot } from "./components/ContinuousReaderScreen";
-import { FirstTimeOnboardingModal } from "./components/FirstTimeOnboardingModal";
 import { UnifiedHomeScreen } from "./components/UnifiedHomeScreen";
+
+const FirstTimeOnboardingModal = React.lazy(() =>
+  import("./components/FirstTimeOnboardingModal").then((m) => ({
+    default: m.FirstTimeOnboardingModal,
+  }))
+);
 import {
   SacredCelebrationOverlay,
   type CelebrationBurstPayload,
@@ -279,6 +286,8 @@ export const App: React.FC = () => {
     getCairoDateParts(new Date(), state.location.tz).dateKey
   );
 
+  const offlineSnap = useOfflineState();
+  const wordAudioSnap = useWordAudioState();
   const isArabic = resolveIsArabic(currentLanguage);
   const strings = isArabic ? ArabicStrings : EnglishStrings;
   const colors = useMemo(() => getThemeColors(currentTheme), [currentTheme]);
@@ -356,8 +365,6 @@ export const App: React.FC = () => {
         loadPersistedState(),
         quranRepo.ensureLoaded(),
       ]);
-      const modelReady = await tilawaEngine.refreshModelStatus();
-      const perm = await getNotificationPermissionStatus();
 
       if (!cancelled) {
         setState(persisted);
@@ -365,20 +372,34 @@ export const App: React.FC = () => {
           setShowOnboarding(false);
         }
         setActiveWirdTrack(persisted.activeKhatmTrack ?? "tilawa");
-        setNotifPermission(perm);
-        if (modelReady) {
-          if (localStorage.getItem("quran_tajweed_web_voice_follow") === null) {
-            setVoiceFollowEnabled(true);
-            quranRepo.saveVoiceFollowEnabled(true);
-          }
-          // Warm up ONNX runtime + ref-v3 index + session during idle time so 1st recitation is instant!
-          tilawaEngine.preloadInBackground();
-        } else if (quranRepo.isVoiceFollowEnabled()) {
-          setVoiceFollowEnabled(false);
-        }
         setLastRead(quranRepo.getLastReadPosition());
         setBookmarks(quranRepo.getBookmarks());
         setIsReady(true);
+
+        // Defer model cache check & notification permission query out of critical first paint
+        void (async () => {
+          const [modelReady, perm] = await Promise.all([
+            tilawaEngine.refreshModelStatus(),
+            getNotificationPermissionStatus(),
+          ]);
+          if (cancelled) return;
+          setNotifPermission(perm);
+          if (modelReady) {
+            const explicitPref = localStorage.getItem(
+              "quran_tajweed_web_voice_follow"
+            );
+            if (explicitPref === null && !isLoopbackHost()) {
+              setVoiceFollowEnabled(true);
+              quranRepo.saveVoiceFollowEnabled(true);
+            }
+            // Only warm up heavy ONNX WASM automatically when user actually cached/enabled voice follow
+            if (!isLoopbackHost() || explicitPref === "true") {
+              tilawaEngine.preloadInBackground();
+            }
+          } else if (quranRepo.isVoiceFollowEnabled()) {
+            setVoiceFollowEnabled(false);
+          }
+        })();
 
         // If location has not been customized and browser geolocation permission is already granted, auto-anchor silently
         if (
@@ -2213,60 +2234,122 @@ export const App: React.FC = () => {
         }}
       />
 
-      <FirstTimeOnboardingModal
-        isOpen={showOnboarding}
-        state={dualKhatm.tilawa.state}
-        todaySchedule={dualKhatm.tilawa.todaySchedule}
-        effectiveNow={effectiveNow}
-        currentLanguage={currentLanguage}
-        currentTheme={currentTheme}
-        isTajweedEnabled={isTajweedEnabled}
-        fontSizeSp={effectiveFontSize}
-        maxFontSize={maxFontSize}
-        strings={strings}
-        colors={colors}
-        onLanguageSelect={(lang) => {
-          setCurrentLanguage(lang);
-          quranRepo.saveAppLanguage(lang);
-        }}
-        onThemeSelect={handleThemeSelect}
-        onFontSizeChange={(sz) => {
-          setFontSizeSp(sz);
-          quranRepo.saveFontSizeSp(sz);
-          setState((prev) => ({
-            ...prev,
-            reader: { ...prev.reader, fontPx: sz },
-          }));
-        }}
-        onUpdateLocation={(location) =>
-          setState((prev) => ({
-            ...prev,
-            location,
-            locationCustomized: true,
-          }))
-        }
-        onUpdatePrayerVolume={(prayer, pages) =>
-          handleUpdatePrayerVolume("tilawa", prayer, pages)
-        }
-        onApplyVolumeToAllPrayers={(pagesEach) =>
-          handleApplyVolumeToAllPrayers("tilawa", pagesEach)
-        }
-        onApplyPrayerMap={(map) =>
-          setState((prev) =>
-            mutateKhatmTrack(prev, "tilawa", () => ({
-              prayerPages: map,
-            }))
-          )
-        }
-        onComplete={() => {
-          markOnboardingCompletedStorage();
-          setState((prev) => ({
-            ...prev,
-            onboardingCompleted: true,
-          }));
-          setShowOnboarding(false);
-        }}
-      />
+      {showOnboarding && (
+        <Suspense fallback={null}>
+          <FirstTimeOnboardingModal
+            isOpen={showOnboarding}
+            state={dualKhatm.tilawa.state}
+            todaySchedule={dualKhatm.tilawa.todaySchedule}
+            effectiveNow={effectiveNow}
+            currentLanguage={currentLanguage}
+            currentTheme={currentTheme}
+            isTajweedEnabled={isTajweedEnabled}
+            fontSizeSp={effectiveFontSize}
+            maxFontSize={maxFontSize}
+            strings={strings}
+            colors={colors}
+            onLanguageSelect={(lang) => {
+              setCurrentLanguage(lang);
+              quranRepo.saveAppLanguage(lang);
+            }}
+            onThemeSelect={handleThemeSelect}
+            onFontSizeChange={(sz) => {
+              setFontSizeSp(sz);
+              quranRepo.saveFontSizeSp(sz);
+              setState((prev) => ({
+                ...prev,
+                reader: { ...prev.reader, fontPx: sz },
+              }));
+            }}
+            onUpdateLocation={(location) =>
+              setState((prev) => ({
+                ...prev,
+                location,
+                locationCustomized: true,
+              }))
+            }
+            onUpdatePrayerVolume={(prayer, pages) =>
+              handleUpdatePrayerVolume("tilawa", prayer, pages)
+            }
+            onApplyVolumeToAllPrayers={(pagesEach) =>
+              handleApplyVolumeToAllPrayers("tilawa", pagesEach)
+            }
+            onApplyPrayerMap={(map) =>
+              setState((prev) =>
+                mutateKhatmTrack(prev, "tilawa", () => ({
+                  prayerPages: map,
+                }))
+              )
+            }
+            onComplete={() => {
+              markOnboardingCompletedStorage();
+              setState((prev) => ({
+                ...prev,
+                onboardingCompleted: true,
+              }));
+              setShowOnboarding(false);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Non-Blocking Background Offline Download Pill */}
+      {!showOnboarding &&
+        (offlineSnap.isDownloading || wordAudioSnap.isPrecaching) && (
+          <div
+            dir={isArabic ? "rtl" : "ltr"}
+            className="tnum"
+            data-testid="background-offline-progress-pill"
+            style={{
+              position: "fixed",
+              bottom: "calc(82px + env(safe-area-inset-bottom, 0px))",
+              insetInlineEnd: 14,
+              zIndex: 108,
+              borderRadius: 999,
+              padding: "7px 13px",
+              backgroundColor: colors.cardSurface,
+              border: `1.2px solid ${colors.accentEmerald}88`,
+              boxShadow: "0 10px 28px rgba(0, 0, 0, 0.42)",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 9,
+              fontSize: 11.6,
+              fontWeight: 850,
+              color: colors.textPrimary,
+            }}
+          >
+            <span style={{ color: colors.accentEmerald }}>⬇</span>
+            <span>
+              {offlineSnap.isDownloading
+                ? isArabic
+                  ? `حفظ المصحف أوفلاين ${Math.round(offlineSnap.progress * 100)}%`
+                  : `Saving offline ${Math.round(offlineSnap.progress * 100)}%`
+                : isArabic
+                  ? `حفظ نطق الكلمات ${Math.round(wordAudioSnap.precacheProgress * 100)}%`
+                  : `Caching word audio ${Math.round(wordAudioSnap.precacheProgress * 100)}%`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                offlineManager.cancelDownload();
+                wordAudioService.cancelPrecache();
+              }}
+              aria-label={isArabic ? "إيقاف" : "Cancel"}
+              style={{
+                width: 20,
+                height: 20,
+                borderRadius: "50%",
+                padding: 0,
+                backgroundColor: colors.pillBackground,
+                color: colors.textSubtle,
+                fontSize: 10.5,
+                fontWeight: 900,
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
       <SacredCelebrationOverlay
         celebration={celebration}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { quranRepo } from "../data/quranRepository";
 import type {
   BookmarkEntry,
@@ -42,7 +42,9 @@ import {
   pickNextHeaderMessage,
   type HeaderMessageContext,
 } from "../data/headerMessages";
-import { WorldLocationModal } from "./WorldLocationModal";
+const WorldLocationModal = React.lazy(() =>
+  import("./WorldLocationModal").then((m) => ({ default: m.WorldLocationModal }))
+);
 import {
   CelestialMihrabBackdrop,
   FivePrayerSegmentedRing,
@@ -50,7 +52,11 @@ import {
   LiveVoiceEqualizer,
   resolveAstronomicalSkyPhase,
 } from "./SacredIllustrationsAndVfx";
-import { TimeSimulatorSidebar } from "./TimeSimulatorSidebar";
+const TimeSimulatorSidebar = React.lazy(() =>
+  import("./TimeSimulatorSidebar").then((m) => ({
+    default: m.TimeSimulatorSidebar,
+  }))
+);
 import {
   BellAlarmIcon,
   CalendarPlanIcon,
@@ -3998,24 +4004,28 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
         </nav>
       </div>
 
-      <TimeSimulatorSidebar
-        isOpen={showTimeSim}
-        onClose={onToggleTimeSim}
-        effectiveNow={effectiveNow}
-        timeZone={activeTz}
-        isSimulating={simulatedNowMs !== null}
-        isPlaying={simPlaying}
-        speed={simSpeed}
-        skyPhase={skyPhase}
-        todaySchedule={todaySchedule}
-        strings={strings}
-        colors={colors}
-        onSetSimulatedTime={onSetSimulatedTime}
-        onTogglePlay={onToggleSimPlay}
-        onSetSpeed={onSetSimSpeed}
-        onResetLive={onResetSimLive}
-        onReplayOnboarding={onReplayOnboarding}
-      />
+      {showTimeSim && (
+        <Suspense fallback={null}>
+          <TimeSimulatorSidebar
+            isOpen={showTimeSim}
+            onClose={onToggleTimeSim}
+            effectiveNow={effectiveNow}
+            timeZone={activeTz}
+            isSimulating={simulatedNowMs !== null}
+            isPlaying={simPlaying}
+            speed={simSpeed}
+            skyPhase={skyPhase}
+            todaySchedule={todaySchedule}
+            strings={strings}
+            colors={colors}
+            onSetSimulatedTime={onSetSimulatedTime}
+            onTogglePlay={onToggleSimPlay}
+            onSetSpeed={onSetSimSpeed}
+            onResetLive={onResetSimLive}
+            onReplayOnboarding={onReplayOnboarding}
+          />
+        </Suspense>
+      )}
 
       {(() => {
         const anchorPos = lastRead
@@ -4376,21 +4386,25 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
       })()}
 
       {/* Worldwide Location & Calculation Method Quick Modal (from Hero Location Pill) */}
-      <WorldLocationModal
-        isOpen={showWorldLocationModal}
-        location={state.location}
-        isArabic={isAr}
-        colors={colors}
-        onUpdateLocation={(loc) => {
-          onUpdateLocation(loc);
-          onShowToast(
-            isAr
-              ? `تم تحديث الموقع إلى ${localizeLocationLabel(loc.label, true, loc.country)}`
-              : `Location updated to ${localizeLocationLabel(loc.label, false, loc.country)}`
-          );
-        }}
-        onClose={() => setShowWorldLocationModal(false)}
-      />
+      {showWorldLocationModal && (
+        <Suspense fallback={null}>
+          <WorldLocationModal
+            isOpen={showWorldLocationModal}
+            location={state.location}
+            isArabic={isAr}
+            colors={colors}
+            onUpdateLocation={(loc) => {
+              onUpdateLocation(loc);
+              onShowToast(
+                isAr
+                  ? `تم تحديث الموقع إلى ${localizeLocationLabel(loc.label, true, loc.country)}`
+                  : `Location updated to ${localizeLocationLabel(loc.label, false, loc.country)}`
+              );
+            }}
+            onClose={() => setShowWorldLocationModal(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Interactive Circle Counter Sheet: Today's Target & Pushed-Back Wird Adjuster */}
       {todayGoalSheetOpen && (() => {

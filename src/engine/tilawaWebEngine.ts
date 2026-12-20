@@ -10,7 +10,7 @@ import type {
 import type { RecitationGuard as RecitationGuardType } from "./recitation-guard";
 
 interface TilawaRuntimeModules {
-  ort: typeof import("onnxruntime-web");
+  ort: typeof import("onnxruntime-web/wasm");
   createEngine: typeof import("./tilawa-core/index").createEngine;
   loadReferenceIndex: typeof import("./tilawa-core/index").loadReferenceIndex;
   MODEL_REGISTRY: typeof import("./tilawa-core/registry").MODEL_REGISTRY;
@@ -25,7 +25,7 @@ let tilawaRuntimePromise: Promise<TilawaRuntimeModules> | null = null;
 function loadTilawaRuntime(): Promise<TilawaRuntimeModules> {
   if (!tilawaRuntimePromise) {
     tilawaRuntimePromise = Promise.all([
-      import("onnxruntime-web"),
+      import("onnxruntime-web/wasm"),
       import("./tilawa-core/index"),
       import("./tilawa-core/registry"),
       import("./tilawa-core/tilawa"),

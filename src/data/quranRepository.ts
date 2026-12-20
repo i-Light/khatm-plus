@@ -122,8 +122,22 @@ class QuranRepository {
       this.parseVerses(versesText);
 
       this.isLoaded = true;
-      // Warm up COLR binary & reader fonts in the background without blocking Home screen
-      void this.ensureReaderAssetsLoaded();
+      // Defer heavy COLR binary & reader fonts to browser idle time so Home first-paint stays instant
+      if (typeof window !== "undefined") {
+        const ric = (
+          window as Window & {
+            requestIdleCallback?: (
+              cb: () => void,
+              opts?: { timeout: number }
+            ) => number;
+          }
+        ).requestIdleCallback;
+        if (typeof ric === "function") {
+          ric(() => void this.ensureReaderAssetsLoaded(), { timeout: 2400 });
+        } else {
+          window.setTimeout(() => void this.ensureReaderAssetsLoaded(), 1200);
+        }
+      }
     })();
     return this.loadPromise;
   }
@@ -145,8 +159,23 @@ class QuranRepository {
     return this.readerAssetsPromise;
   }
 
+  private findExistingCssFontFace(family: string): FontFace | null {
+    if (typeof document === "undefined" || !document.fonts) return null;
+    for (const f of document.fonts) {
+      if (f.family.replace(/["']/g, "") === family) {
+        return f;
+      }
+    }
+    return null;
+  }
+
   private async loadNamedFont(family: string, url: string): Promise<void> {
     try {
+      const existingCssFace = this.findExistingCssFontFace(family);
+      if (existingCssFace) {
+        await existingCssFace.load();
+        return;
+      }
       const face = new FontFace(family, `url(${url})`);
       const loaded = await face.load();
       document.fonts.add(loaded);
@@ -182,6 +211,14 @@ class QuranRepository {
           : `${BASE_URL}assets/fonts/pages/p${String(Math.max(1, Math.min(604, fontId))).padStart(3, "0")}.ttf`;
 
     const promise = (async () => {
+      if (fontId === 605 || fontId === 606) {
+        const cssFace = this.findExistingCssFontFace(family);
+        if (cssFace) {
+          await cssFace.load();
+          this.loadedFonts.add(fontId);
+          return family;
+        }
+      }
       const face = new FontFace(family, `url(${url})`);
       const loaded = await face.load();
       document.fonts.add(loaded);

@@ -1,0 +1,18 @@
+# Cloudflare Pages Edge Caching & Security Headers
+# HTML & Service Worker revalidate immediately so every deploy goes live worldwide in ~1s
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+/manifest.json
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Hashed Vite JS/CSS bundles, 604 Mushaf fonts, Quran TSVs, Study JSONs & ONNX WASM cached at all 330+ Cloudflare Edge nodes
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/ort/*
+  Cache-Control: public, max-age=31536000, immutable
+/model/*
+  Cache-Control: public, max-age=31536000, immutable

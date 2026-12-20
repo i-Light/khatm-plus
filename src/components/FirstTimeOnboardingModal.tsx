@@ -107,7 +107,7 @@ export const FirstTimeOnboardingModal: React.FC<
 
   // Step 4: Offline modular pack selection
   const [wantQuranText, setWantQuranText] = useState(true);
-  const [wantMushafFonts, setWantMushafFonts] = useState(true);
+  const [wantMushafFonts, setWantMushafFonts] = useState(false);
   const [selectedTafsirIds, setSelectedTafsirIds] = useState<string[]>(() => {
     const cached = offlineManager.getState().cachedTafsirIds;
     if (cached.length > 0) return cached;
@@ -293,49 +293,30 @@ export const FirstTimeOnboardingModal: React.FC<
     uncachedTafsirIds.length > 0 ||
     wantWordAudio;
 
-  const handleDownloadAndFinish = async () => {
+  const handleDownloadAndFinish = () => {
     syncPreferredTafsirFromSelection(selectedTafsirIds);
-    setDownloadPhaseNote(null);
+    const runPacks = needTextPack || needFontPack || uncachedTafsirIds.length > 0;
+    const runAudio = wantWordAudio;
+    const audioPages = runAudio
+      ? resolveWordAudioPagesForScope(wordAudioScope, state.cursorPage)
+      : [];
 
-    let allOk = true;
+    // Enter the sanctuary immediately with zero blocking wall while caching runs in background
+    onComplete();
 
-    if (needTextPack || needFontPack || uncachedTafsirIds.length > 0) {
-      setDownloadPhaseNote(
-        isAr
-          ? "جارٍ حفظ نصوص المصحف والخطوط والتفاسير المختارة..."
-          : "Saving Quran text, Mushaf fonts & selected Tafsirs..."
-      );
-      const packOk = await offlineManager.downloadSelectedPacks({
-        includeQuranText: needTextPack,
-        includeMushafFonts: needFontPack,
-        tafsirEditionIds: uncachedTafsirIds,
-      });
-      if (!packOk) allOk = false;
-    }
-
-    if (allOk && wantWordAudio) {
-      const pages = resolveWordAudioPagesForScope(
-        wordAudioScope,
-        state.cursorPage
-      );
-      if (wordAudioScope === "all") {
-        // Full-Quran 77k word MP3s run in the background so user enters immediately
-        void wordAudioService.precachePagesWordAudio(pages);
-        onComplete();
-        return;
+    void (async () => {
+      let ok = true;
+      if (runPacks) {
+        ok = await offlineManager.downloadSelectedPacks({
+          includeQuranText: needTextPack,
+          includeMushafFonts: needFontPack,
+          tafsirEditionIds: uncachedTafsirIds,
+        });
       }
-      setDownloadPhaseNote(
-        isAr
-          ? "جارٍ حفظ نطق كلمات القرآن من Quran.com..."
-          : "Caching Quran.com word-by-word pronunciation audio..."
-      );
-      const audioOk = await wordAudioService.precachePagesWordAudio(pages);
-      if (!audioOk) allOk = false;
-    }
-
-    if (allOk) {
-      onComplete();
-    }
+      if (ok && runAudio && audioPages.length > 0) {
+        await wordAudioService.precachePagesWordAudio(audioPages);
+      }
+    })();
   };
 
   const combinedProgressPct = (() => {
@@ -1611,8 +1592,8 @@ export const FirstTimeOnboardingModal: React.FC<
                     onToggle: () => setWantMushafFonts((v) => !v),
                     titleAr: "خطوط صفحات المصحف وتجويده (604 صفحة)",
                     titleEn: "Mushaf Calligraphy & Tajweed Fonts (604 Pages)",
-                    subAr: "خطوط المصحف الملونة لكامل الصفحات • ~158 MB",
-                    subEn: "Official QCF V4 Tajweed page fonts offline • ~158 MB",
+                    subAr: "تُحمَّل الصفحات تلقائياً عند القراءة — فعّل لحفظ الـ 604 صفحات مسبقاً • ~158 MB",
+                    subEn: "Pages load automatically as you read — enable to pre-save all 604 pages • ~158 MB",
                   },
                 ].map((item) => (
                   <button
@@ -2130,7 +2111,7 @@ export const FirstTimeOnboardingModal: React.FC<
               <button
                 type="button"
                 data-testid="onboarding-download-start-btn"
-                onClick={() => void handleDownloadAndFinish()}
+                onClick={handleDownloadAndFinish}
                 className="qt-tap-btn"
                 style={{
                   minHeight: 42,

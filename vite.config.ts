@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
@@ -21,6 +22,156 @@ const DISK_MODELS: Record<
   },
 };
 
+const MIME_BY_EXT: Readonly<Record<string, string>> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".tsv": "text/tab-separated-values; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".xml": "application/xml; charset=utf-8",
+};
+
+interface CachedCompressedAsset {
+  mtimeMs: number;
+  etag: string;
+  contentType: string;
+  cacheControl: string;
+  raw: Buffer;
+  br: Buffer;
+  gz: Buffer;
+}
+
+function resolveCacheControl(pathname: string): string {
+  if (
+    pathname === "/" ||
+    pathname === "/index.html" ||
+    pathname === "/sw.js" ||
+    pathname === "/manifest.json"
+  ) {
+    return "public, max-age=0, must-revalidate";
+  }
+  if (
+    pathname.startsWith("/assets/") ||
+    pathname.startsWith("/ort/") ||
+    pathname.startsWith("/model/")
+  ) {
+    return "public, max-age=31536000, immutable";
+  }
+  return "public, max-age=3600";
+}
+
+function createFastProductionPreviewMiddleware(rootDir: string) {
+  const distDir = path.join(rootDir, "dist");
+  const memCache = new Map<string, CachedCompressedAsset>();
+
+  return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      next();
+      return;
+    }
+
+    const rawUrl = req.url ?? "/";
+    let pathname = "/";
+    try {
+      pathname = decodeURIComponent(rawUrl.split("?")[0] || "/");
+    } catch {
+      next();
+      return;
+    }
+
+    res.setHeader("Cache-Control", resolveCacheControl(pathname));
+
+    // Skip range requests or binary fonts/wasm/onnx (already compact binaries handled by Sirv)
+    if (req.headers.range) {
+      next();
+      return;
+    }
+
+    const relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+    const ext = path.extname(relPath).toLowerCase();
+    const contentType = MIME_BY_EXT[ext];
+    if (!contentType) {
+      next();
+      return;
+    }
+
+    const diskPath = path.resolve(distDir, relPath);
+    if (!diskPath.startsWith(distDir)) {
+      next();
+      return;
+    }
+
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(diskPath);
+      if (!stat.isFile()) {
+        next();
+        return;
+      }
+    } catch {
+      next();
+      return;
+    }
+
+    let entry = memCache.get(diskPath);
+    if (!entry || entry.mtimeMs !== stat.mtimeMs) {
+      const raw = fs.readFileSync(diskPath);
+      const hash = crypto.createHash("sha1").update(raw).digest("hex").slice(0, 16);
+      const br = zlib.brotliCompressSync(raw, {
+        params: {
+          [zlib.constants.BROTLI_PARAM_QUALITY]: 5,
+        },
+      });
+      const gz = zlib.gzipSync(raw, { level: 6 });
+      entry = {
+        mtimeMs: stat.mtimeMs,
+        etag: `"${hash}"`,
+        contentType,
+        cacheControl: resolveCacheControl(pathname),
+        raw,
+        br,
+        gz,
+      };
+      memCache.set(diskPath, entry);
+    }
+
+    if (req.headers["if-none-match"] === entry.etag) {
+      res.statusCode = 304;
+      res.end();
+      return;
+    }
+
+    const acceptEnc = String(req.headers["accept-encoding"] ?? "");
+    let payload = entry.raw;
+    let encoding = "";
+    if (/\bbr\b/.test(acceptEnc) && entry.br.length < entry.raw.length) {
+      payload = entry.br;
+      encoding = "br";
+    } else if (/\bgzip\b/.test(acceptEnc) && entry.gz.length < entry.raw.length) {
+      payload = entry.gz;
+      encoding = "gzip";
+    }
+
+    res.statusCode = 200;
+    res.setHeader("Content-Type", entry.contentType);
+    res.setHeader("Cache-Control", entry.cacheControl);
+    res.setHeader("ETag", entry.etag);
+    res.setHeader("Vary", "Accept-Encoding");
+    if (encoding) {
+      res.setHeader("Content-Encoding", encoding);
+    }
+    res.setHeader("Content-Length", String(payload.length));
+
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    res.end(payload);
+  };
+}
+
 function createTilawaDiskModelMiddleware(rootDir: string) {
   const modelDir = path.join(rootDir, "public", "model");
 
@@ -28,13 +179,15 @@ function createTilawaDiskModelMiddleware(rootDir: string) {
     const rawUrl = req.url ?? "";
     const pathname = rawUrl.split("?")[0] ?? "";
 
-    // Mark immutable heavy binary assets cacheable across refreshes & browsers
+    // Mark immutable heavy binary assets & study chunks cacheable across refreshes & CDNs
     if (
       (req.method === "GET" || req.method === "HEAD") &&
       (pathname.startsWith("/model/") ||
         pathname.startsWith("/ort/") ||
         pathname.startsWith("/assets/tilawa/") ||
-        pathname.startsWith("/assets/fonts/"))
+        pathname.startsWith("/assets/fonts/") ||
+        pathname.startsWith("/assets/data/") ||
+        pathname.startsWith("/assets/study/"))
     ) {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     }
@@ -143,6 +296,7 @@ function tilawaDiskModelPlugin(): Plugin {
       server.middlewares.use(createTilawaDiskModelMiddleware(rootDir));
     },
     configurePreviewServer(server) {
+      server.middlewares.use(createFastProductionPreviewMiddleware(rootDir));
       server.middlewares.use(createTilawaDiskModelMiddleware(rootDir));
     },
   };
@@ -150,6 +304,10 @@ function tilawaDiskModelPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tilawaDiskModelPlugin()],
+  resolve: {
+    // Prevents Vite from bundling a redundant 29.5 MB WebGPU .jsep.wasm into dist/assets/
+    conditions: ["onnxruntime-web-use-extern-wasm"],
+  },
   optimizeDeps: {
     exclude: ["onnxruntime-web"],
   },
@@ -158,15 +316,20 @@ export default defineConfig({
     chunkSizeWarningLimit: 1600,
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ["react", "react-dom"],
-          prayer: [
-            "adhan",
-            "@capacitor/core",
-            "@capacitor/local-notifications",
-            "@capacitor/preferences",
-          ],
-          ort: ["onnxruntime-web"],
+        manualChunks(id) {
+          if (id.includes("node_modules/react-dom") || id.includes("node_modules/react/")) {
+            return "react";
+          }
+          if (
+            id.includes("node_modules/adhan") ||
+            id.includes("node_modules/@capacitor/")
+          ) {
+            return "prayer";
+          }
+          if (id.includes("node_modules/onnxruntime-web")) {
+            return "ort";
+          }
+          return undefined;
         },
       },
     },
