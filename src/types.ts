@@ -30,7 +30,9 @@ export interface AppState {
     tz: "Africa/Cairo";
     label: string;
   };
-  spacingMin: Record<PrayerId, number>; // default 20 each
+  locationCustomized?: boolean;
+  spacingMin: Record<PrayerId, number>; // Post-Adhan Wird reminder offset per prayer
+  spacingCustomized?: boolean;
   extraSlot: {
     enabled: boolean;
     offsetMin: number; // default -60 (Fajr - 60 min)

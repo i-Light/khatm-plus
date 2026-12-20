@@ -26,6 +26,7 @@ import type {
 } from "../types";
 import {
   addCairoDays,
+  computePagesReadOnDay,
   formatCairoTime,
   formatPageRange,
   getCairoDateParts,
@@ -33,6 +34,7 @@ import {
   resolvePrayerVolumes,
   type NextSlotCountdown,
 } from "../lib/prayers";
+import { localizeLocationLabel } from "../lib/storage";
 import {
   CelestialMihrabBackdrop,
   FivePrayerSegmentedRing,
@@ -184,6 +186,124 @@ const LiveCountdownText: React.FC<{
 
   return <>{formatCountdown(remainingSec, isAr)}</>;
 });
+
+const HeaderRotatingDhikr: React.FC<{
+  isAr: boolean;
+  colors: ThemeColors;
+  cairoHour: number;
+  cursorPage: number;
+  daysRemainingForKhatma: number;
+  didBetterToday: boolean;
+}> = React.memo(
+  ({
+    isAr,
+    colors,
+    cairoHour,
+    cursorPage,
+    daysRemainingForKhatma,
+    didBetterToday,
+  }) => {
+    const phrases = useMemo(() => {
+      const list: string[] = isAr
+        ? [
+            "سبحان الله وبحمده • سبحان الله العظيم",
+            "ما شاء الله لا قوة إلا بالله",
+            "اللهم بارك",
+            "اقرأ وارتقِ",
+            "استحضر النية واقرأ بإخلاص",
+            "اللهم صلِّ وسلِّم على نبينا محمد ﷺ",
+            "حافظ على صلاتك في وقتها",
+            "سارعوا إلى ذكر الله ورحمته ومغفرته",
+          ]
+        : [
+            "SubhanAllah",
+            "Masha'Allah",
+            "Allahumma barik",
+            "Read and ascend",
+            "Remember to read with intention and sincerity",
+            "May Allah’s peace and blessings be upon the Messenger of Allah",
+            "Never miss a prayer",
+            "Hasten for Allah's dhikr, mercy, and forgiveness",
+          ];
+
+      if (cairoHour >= 4 && cairoHour < 12) {
+        list.splice(
+          2,
+          0,
+          isAr ? "لا تنسَ أذكار الصباح" : "Remember your morning adhkar"
+        );
+      } else if (cairoHour >= 15 || cairoHour < 4) {
+        list.splice(
+          2,
+          0,
+          isAr ? "لا تنسَ أذكار المساء والليل" : "Remember your night dhikr"
+        );
+      }
+
+      if (didBetterToday) {
+        list.splice(
+          1,
+          0,
+          isAr
+            ? "قراءتك اليوم أفضل من معظم أيامك، اللهم بارك"
+            : "You did better today than most days"
+        );
+      }
+
+      if (cursorPage >= 450 || daysRemainingForKhatma <= 7) {
+        list.unshift(
+          isAr
+            ? "أنت قريب من إتمام ختمتك، أبشر"
+            : "You are close to finishing your Khatm",
+          isAr
+            ? "أحسنت، الختمة على الأبواب"
+            : "You are doing great — Khatm is around the corner"
+        );
+      }
+
+      return list;
+    }, [isAr, cairoHour, cursorPage, daysRemainingForKhatma, didBetterToday]);
+
+    const [idx, setIdx] = useState(0);
+
+    useEffect(() => {
+      if (phrases.length <= 1) return;
+      const id = window.setInterval(() => {
+        setIdx((prev) => (prev + 1) % phrases.length);
+      }, 6500);
+      return () => window.clearInterval(id);
+    }, [phrases.length]);
+
+    const currentPhrase = phrases[idx % phrases.length] ?? phrases[0] ?? "";
+
+    return (
+      <div
+        data-testid="header-rotating-dhikr"
+        style={{
+          color: colors.accentGold,
+          fontSize: 11.5,
+          fontWeight: 700,
+          marginTop: 2,
+          minWidth: 0,
+          overflow: "hidden",
+        }}
+      >
+        <span
+          key={idx}
+          className="qt-section-enter"
+          style={{
+            display: "block",
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          {currentPhrase}
+        </span>
+      </div>
+    );
+  }
+);
 
 export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   state,
@@ -449,14 +569,43 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   }, [isAr, countdown.slotId, countdown.label]);
 
   const localizedCountdownSublabel = useMemo(() => {
-    if (!isAr) return countdown.sublabel;
+    if (!isAr) {
+      return countdown.sublabel.replace(
+        /(?:Locked at\s*)?Fajr\s*-\s*(\d+)\s*m(?:in)?/i,
+        "Before Fajr"
+      );
+    }
     return toWesternNumerals(
       countdown.sublabel
         .replace(/Tomorrow\s*•\s*/i, "غداً • ")
-        .replace(/Adhan\s*\+\s*(\d+)m/i, "الأذان + $1 د")
-        .replace(/(?:Locked at\s*)?Fajr\s*-\s*(\d+)\s*m(?:in)?/i, "قبل الفجر بـ $1 د")
+        .replace(/Adhan\s+(.+)/i, "الأذان $1")
+        .replace(/(?:Locked at\s*)?Fajr\s*-\s*(\d+)\s*m(?:in)?/i, "قبل الفجر")
     );
   }, [isAr, countdown.sublabel]);
+
+  const cairoHourNow = useMemo(
+    () => getCairoDateParts(effectiveNow).hour,
+    [effectiveNow]
+  );
+
+  const didBetterToday = useMemo(() => {
+    if (pagesReadToday <= 0) return false;
+    let sumPrior = 0;
+    let recordedDays = 0;
+    for (let i = 1; i <= 7; i++) {
+      const dKey = getCairoDateParts(addCairoDays(effectiveNow, -i)).dateKey;
+      const p = computePagesReadOnDay(state, dKey);
+      sumPrior += p;
+      if (p > 0) recordedDays++;
+    }
+    if (recordedDays === 0) return pagesReadToday >= Math.max(4, Math.round(goalPages * 0.4));
+    return pagesReadToday > sumPrior / recordedDays;
+  }, [pagesReadToday, effectiveNow, state, goalPages]);
+
+  const localizedLocation = useMemo(
+    () => localizeLocationLabel(state.location.label, isAr),
+    [state.location.label, isAr]
+  );
 
   const formatRangeLocalized = (pages: number[], scheduledRest = false) => {
     if (!pages.length) {
@@ -660,41 +809,14 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       ? "محراب التلاوة والورد"
                       : "Quran & Prayer Wird"}
               </div>
-              <div
-                className="tnum"
-                style={{
-                  color: colors.textSubtle,
-                  fontSize: 11.5,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
-                  marginTop: 2,
-                }}
-              >
-                <span
-                  style={{
-                    color: colors.accentEmerald,
-                    display: "inline-flex",
-                  }}
-                >
-                  <PinLocationIcon size={12} />
-                </span>
-                <span
-                  style={{
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {state.location.label === "Imbaba, Giza" && isAr
-                    ? "إمبابة، الجيزة"
-                    : state.location.label}{" "}
-                  •{" "}
-                  {isAr
-                    ? `ص ${strings.formatNumber(state.cursorPage)}/604 (ج ${strings.formatNumber(currentJuz)})`
-                    : `p. ${state.cursorPage}/604 (Juz ${currentJuz})`}
-                </span>
-              </div>
+              <HeaderRotatingDhikr
+                isAr={isAr}
+                colors={colors}
+                cairoHour={cairoHourNow}
+                cursorPage={state.cursorPage}
+                daysRemainingForKhatma={daysRemainingForKhatma}
+                didBetterToday={didBetterToday}
+              />
             </div>
           </div>
 
@@ -847,7 +969,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   schedule={todaySchedule}
                 />
 
-                {/* 1. Top Metadata Row (Date + Streak) */}
+                {/* 1. Top Metadata Row (Date + Location in Card + Streak) */}
                 <div
                   style={{
                     position: "relative",
@@ -855,48 +977,95 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: 8,
+                    gap: 6,
+                    flexWrap: "wrap",
                   }}
                 >
                   <div
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
-                      gap: 5,
-                      padding: "4px 10px",
-                      borderRadius: 999,
-                      backgroundColor: colors.isDark
-                        ? "rgba(4, 11, 26, 0.76)"
-                        : "rgba(255, 253, 248, 0.90)",
-                      border: `1px solid ${
-                        colors.isDark
-                          ? "rgba(255, 255, 255, 0.14)"
-                          : "rgba(27, 66, 117, 0.15)"
-                      }`,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: colors.textPrimary,
+                      gap: 6,
                       minWidth: 0,
+                      flexWrap: "wrap",
                     }}
                   >
-                    <span
+                    <div
                       style={{
-                        color: colors.accentEmerald,
                         display: "inline-flex",
-                        flexShrink: 0,
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "4px 10px",
+                        borderRadius: 999,
+                        backgroundColor: colors.isDark
+                          ? "rgba(4, 11, 26, 0.76)"
+                          : "rgba(255, 253, 248, 0.90)",
+                        border: `1px solid ${
+                          colors.isDark
+                            ? "rgba(255, 255, 255, 0.14)"
+                            : "rgba(27, 66, 117, 0.15)"
+                        }`,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: colors.textPrimary,
+                        minWidth: 0,
                       }}
                     >
-                      <CalendarPlanIcon size={12} />
-                    </span>
-                    <span
+                      <span
+                        style={{
+                          color: colors.accentEmerald,
+                          display: "inline-flex",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <CalendarPlanIcon size={12} />
+                      </span>
+                      <span
+                        style={{
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {localizedHeaderDate}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid="hero-card-location"
+                      onClick={onOpenSettings}
+                      className="qt-tap-btn"
                       style={{
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        padding: "4px 10px",
+                        borderRadius: 999,
+                        backgroundColor: colors.isDark
+                          ? "rgba(4, 11, 26, 0.76)"
+                          : "rgba(255, 253, 248, 0.90)",
+                        border: `1px solid ${
+                          colors.isDark
+                            ? "rgba(255, 255, 255, 0.14)"
+                            : "rgba(27, 66, 117, 0.15)"
+                        }`,
+                        fontSize: 11,
+                        fontWeight: 750,
+                        color: colors.textPrimary,
                       }}
                     >
-                      {localizedHeaderDate}
-                    </span>
+                      <span
+                        style={{
+                          color: colors.accentEmerald,
+                          display: "inline-flex",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <PinLocationIcon size={11} />
+                      </span>
+                      <span>{localizedLocation}</span>
+                    </button>
                   </div>
 
                   {streakDays > 0 && (
@@ -1028,6 +1197,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     <BellAlarmIcon size={12} />
                     <span>
                       {localizedCountdownSublabel} •{" "}
+                      {isAr ? "الورد " : "Wird "}
                       <strong style={{ color: colors.textPrimary }}>
                         {formatCairoTime(countdown.targetTime)}
                       </strong>
@@ -3402,7 +3572,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 </div>
               </div>
 
-              {/* 7-Day Computed Imbaba Prayer & Reading Table */}
+              {/* 7-Day Computed Prayer & Reading Table */}
               <div
                 className="qt-sacred-card"
                 style={{

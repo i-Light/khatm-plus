@@ -14,6 +14,7 @@ import type {
   PrayerId,
 } from "../types";
 import {
+  DEFAULT_PRAYER_SPACING_MIN,
   DEFAULT_TADABBUR_KHATM,
   sanitizePrayerPages,
 } from "./storage";
@@ -793,7 +794,7 @@ export function buildDaySchedule(
 
   const slots: ComputedPrayerSlot[] = PRAYER_META.map((meta, idx) => {
     const prayerTime = raw[meta.id];
-    const spacing = state.spacingMin[meta.id] ?? 20;
+    const spacing = state.spacingMin[meta.id] ?? DEFAULT_PRAYER_SPACING_MIN[meta.id];
     const readingTime = addMinutes(prayerTime, spacing);
     const done = doneList.includes(meta.id);
     const basePageCount = baseAllocations[idx];
@@ -1017,7 +1018,7 @@ export function getNextSlotCountdown(
       ) {
         candidates.push({
           label: `${prefix}${s.nameEn} Reading`,
-          sublabel: `${formatCairoTime(s.prayerTime)} Adhan + ${s.spacingMin}m`,
+          sublabel: `Adhan ${formatCairoTime(s.prayerTime)}`,
           targetTime: s.readingTime,
           windowStart: s.prayerTime,
           pages: s.assignedPages,

@@ -46,7 +46,7 @@ export function build48HourAlarmPlan(
       ) {
         items.push({
           id: nextId++,
-          slotLabel: `${slot.nameEn} Wird (+${slot.spacingMin}m)`,
+          slotLabel: `${slot.nameEn} Wird`,
           dateKey: day.dateKey,
           fireAt: slot.readingTime,
           pagesLabel: formatPageRange(slot.assignedPages),
@@ -157,7 +157,7 @@ export async function reschedule48HourNotifications(
           Notification.permission === 'granted'
         ) {
           try {
-            new Notification(title, { body, icon: '/icon.svg' });
+            new Notification(title, { body, icon: '/assets/khatma-icon.png' });
           } catch {
             // ignore
           }

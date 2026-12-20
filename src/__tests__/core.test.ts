@@ -48,13 +48,13 @@ import {
 import { ArabicStrings, resolveIsArabic, toArabicDigits } from "../data/strings";
 import { quranRepo } from "../data/quranRepository";
 
-describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
-  it("computes strictly ordered Egyptian Survey prayer times for Imbaba (30.0763, 31.2089)", () => {
+describe("Offline King Fahd Tajweed & Prayer Wird Reader Core", () => {
+  it("computes strictly ordered Egyptian Survey prayer times for Cairo (30.0444, 31.2357)", () => {
     const sampleDay = new Date("2026-12-16T08:00:00Z");
     const times = computeEgyptianPrayerTimesForCairoDay(
       sampleDay,
-      30.0763,
-      31.2089
+      30.0444,
+      31.2357
     );
     expect(times.dateKey).toBe("2026-12-16");
     expect(times.fajr.getTime()).toBeLessThan(times.sunrise.getTime());
@@ -858,5 +858,37 @@ describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
     expect(formatFineRate(0.85)).toBe("0.85x");
     expect(formatFineRate(1.25)).toBe("1.25x");
     expect(/[\u0660-\u0669]/.test(formatFineRate(1.15))).toBe(false);
+  });
+
+  it("applies per-prayer reminder defaults (Iqama + prayer duration) and migrates legacy uniform 20m & legacy location cleanly", () => {
+    expect(DEFAULT_STATE.spacingMin).toEqual({
+      fajr: 25,
+      dhuhr: 20,
+      asr: 20,
+      maghrib: 15,
+      isha: 20,
+    });
+    expect(DEFAULT_STATE.location.label).toBe("Cairo");
+
+    const migrated = sanitizeState({
+      ...DEFAULT_STATE,
+      spacingMin: { fajr: 20, dhuhr: 20, asr: 20, maghrib: 20, isha: 20 },
+      spacingCustomized: false,
+    });
+    expect(migrated.spacingMin).toEqual({
+      fajr: 25,
+      dhuhr: 20,
+      asr: 20,
+      maghrib: 15,
+      isha: 20,
+    });
+
+    const customPreserved = sanitizeState({
+      ...DEFAULT_STATE,
+      spacingMin: { fajr: 20, dhuhr: 20, asr: 20, maghrib: 20, isha: 20 },
+      spacingCustomized: true,
+    });
+    expect(customPreserved.spacingMin.fajr).toBe(20);
+    expect(customPreserved.spacingMin.maghrib).toBe(20);
   });
 });

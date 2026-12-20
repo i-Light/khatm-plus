@@ -3,7 +3,7 @@
 Phone-first, 100% offline-capable Quran Tajweed & Egyptian Prayer Wird web app built with **React 19 + Vite + TypeScript + Capacitor**, uniting:
 
 1. **Authentic 604-Page King Fahd Complex COLR Tajweed Canvas Reader & `RecitationGuard`** from [`ksa402/quran-tajweed-android`](https://github.com/ksa402/quran-tajweed-android) / [`ksa402/Quran-Tajweed-Web`](https://github.com/ksa402/Quran-Tajweed-Web) (`p001.ttf`–`p604.ttf`, `colr_layers.bin` 7-rule Tajweed color layers, `chapter_headers.ttf`, `bismillah.ttf`, `surah_icons.ttf`, `ref-v3.bin`, voice-driven auto-scroll, and `RecitationGuard`).
-2. **Icon-Rich Imbaba Prayer & 20-Page Daily Wird Dashboard (`30.0763, 31.2089 • Africa/Cairo`)**:
+2. **Icon-Rich Prayer & 20-Page Daily Wird Dashboard**:
    - Offline `adhan` (`CalculationMethod.Egyptian()`) prayer times with custom duo-tone time-of-day squircle iconography (Pre-Fajr Extra Wird, Fajr, Sunrise divider, Dhuhr, Asr, Maghrib, Isha).
    - Live circular 20-page progress ring & next reading window countdown, 4-page modulo-604 auto-advance cursor (`+4p` per prayer), floating **Active Prayer Wird Strip** inside the reader, 114 Surahs search & bookmarks, Reading History log, and 7-Day Khatma projection & consistency matrix.
 3. **Polished Bilingual Settings (`OLED Black`, `Dark Slate`, `Warm Sepia`, `Daylight White` • `العربية / English`)**:

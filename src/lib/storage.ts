@@ -8,11 +8,73 @@ import type {
 
 export const STORAGE_KEY = "wird_tilawa_state_v2";
 
-export const IMBABA_ANCHOR = {
-  lat: 30.0763,
-  lng: 31.2089,
+export interface CityLocationPreset {
+  id: string;
+  lat: number;
+  lng: number;
+  tz: "Africa/Cairo";
+  labelEn: string;
+  labelAr: string;
+}
+
+export const CITY_LOCATION_PRESETS: ReadonlyArray<CityLocationPreset> = [
+  { id: "cairo", lat: 30.0444, lng: 31.2357, tz: "Africa/Cairo", labelEn: "Cairo", labelAr: "القاهرة" },
+  { id: "alexandria", lat: 31.2001, lng: 29.9187, tz: "Africa/Cairo", labelEn: "Alexandria", labelAr: "الإسكندرية" },
+  { id: "giza", lat: 30.0131, lng: 31.2089, tz: "Africa/Cairo", labelEn: "Giza", labelAr: "الجيزة" },
+  { id: "mansoura", lat: 31.0409, lng: 31.3785, tz: "Africa/Cairo", labelEn: "Mansoura", labelAr: "المنصورة" },
+  { id: "tanta", lat: 30.7865, lng: 31.0004, tz: "Africa/Cairo", labelEn: "Tanta", labelAr: "طنطا" },
+  { id: "asyut", lat: 27.1783, lng: 31.1859, tz: "Africa/Cairo", labelEn: "Asyut", labelAr: "أسيوط" },
+  { id: "aswan", lat: 24.0889, lng: 32.8998, tz: "Africa/Cairo", labelEn: "Aswan", labelAr: "أسوان" },
+];
+
+export const DEFAULT_LOCATION_ANCHOR = {
+  lat: 30.0444,
+  lng: 31.2357,
   tz: "Africa/Cairo" as const,
-  label: "Imbaba, Giza",
+  label: "Cairo",
+};
+
+export function resolveNearestCityLabel(lat: number, lng: number): string {
+  let best: CityLocationPreset | null = null;
+  let bestDistSq = Infinity;
+  for (const c of CITY_LOCATION_PRESETS) {
+    const dLat = lat - c.lat;
+    const dLng = lng - c.lng;
+    const distSq = dLat * dLat + dLng * dLng;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      best = c;
+    }
+  }
+  // Within ~0.42 deg (~45 km), use clean city name
+  if (best && bestDistSq <= 0.42 * 0.42) {
+    return best.labelEn;
+  }
+  return "Current Location";
+}
+
+export function localizeLocationLabel(rawLabel: string, isArabic: boolean): string {
+  const trimmed = (rawLabel || "").trim();
+  if (!trimmed) return isArabic ? "القاهرة" : "Cairo";
+  const found = CITY_LOCATION_PRESETS.find(
+    (c) =>
+      c.labelEn.toLowerCase() === trimmed.toLowerCase() ||
+      c.labelAr === trimmed ||
+      c.id === trimmed.toLowerCase()
+  );
+  if (found) return isArabic ? found.labelAr : found.labelEn;
+  if (trimmed === "Current Location" || trimmed.startsWith("GPS (")) {
+    return isArabic ? "موقعي الحالي" : "Current Location";
+  }
+  return trimmed;
+}
+
+export const DEFAULT_PRAYER_SPACING_MIN: Record<PrayerId, number> = {
+  fajr: 25,
+  dhuhr: 20,
+  asr: 20,
+  maghrib: 15,
+  isha: 20,
 };
 
 export const DEFAULT_TILAWA_PRAYER_PAGES: Record<PrayerId, number> = {
@@ -44,14 +106,10 @@ export const DEFAULT_TADABBUR_KHATM: KhatmTrackData = {
 };
 
 export const DEFAULT_STATE: AppState = {
-  location: { ...IMBABA_ANCHOR },
-  spacingMin: {
-    fajr: 20,
-    dhuhr: 20,
-    asr: 20,
-    maghrib: 20,
-    isha: 20,
-  },
+  location: { ...DEFAULT_LOCATION_ANCHOR },
+  locationCustomized: false,
+  spacingMin: { ...DEFAULT_PRAYER_SPACING_MIN },
+  spacingCustomized: false,
   extraSlot: {
     enabled: true,
     offsetMin: -60,
@@ -203,12 +261,18 @@ export function sanitizeState(raw: unknown): AppState {
     604
   );
 
-  const spacingMin = { ...DEFAULT_STATE.spacingMin };
+  const spacingCustomized = Boolean(r.spacingCustomized);
+  const spacingMin = { ...DEFAULT_PRAYER_SPACING_MIN };
   if (r.spacingMin && typeof r.spacingMin === "object") {
-    for (const p of PRAYER_IDS) {
-      const val = r.spacingMin[p];
-      if (typeof val === "number" && Number.isFinite(val)) {
-        spacingMin[p] = clampInt(val, 0, 180);
+    const isLegacyUniform20 =
+      !spacingCustomized &&
+      PRAYER_IDS.every((p) => r.spacingMin?.[p] === 20);
+    if (!isLegacyUniform20) {
+      for (const p of PRAYER_IDS) {
+        const val = r.spacingMin[p];
+        if (typeof val === "number" && Number.isFinite(val)) {
+          spacingMin[p] = clampInt(val, 0, 180);
+        }
       }
     }
   }
@@ -227,23 +291,33 @@ export function sanitizeState(raw: unknown): AppState {
       ? r.extraSlot.locked
       : false;
 
+  const locationCustomized = Boolean(r.locationCustomized);
+  const isLegacyHardcodedDistrict =
+    !locationCustomized &&
+    typeof r.location?.label === "string" &&
+    /^\x69mbaba/i.test(r.location.label.trim());
+
   return {
-    location: {
-      lat:
-        typeof r.location?.lat === "number" && Number.isFinite(r.location.lat)
-          ? r.location.lat
-          : IMBABA_ANCHOR.lat,
-      lng:
-        typeof r.location?.lng === "number" && Number.isFinite(r.location.lng)
-          ? r.location.lng
-          : IMBABA_ANCHOR.lng,
-      tz: "Africa/Cairo",
-      label:
-        typeof r.location?.label === "string" && r.location.label.trim()
-          ? r.location.label.trim()
-          : IMBABA_ANCHOR.label,
-    },
+    location: isLegacyHardcodedDistrict
+      ? { ...DEFAULT_LOCATION_ANCHOR }
+      : {
+          lat:
+            typeof r.location?.lat === "number" && Number.isFinite(r.location.lat)
+              ? r.location.lat
+              : DEFAULT_LOCATION_ANCHOR.lat,
+          lng:
+            typeof r.location?.lng === "number" && Number.isFinite(r.location.lng)
+              ? r.location.lng
+              : DEFAULT_LOCATION_ANCHOR.lng,
+          tz: "Africa/Cairo",
+          label:
+            typeof r.location?.label === "string" && r.location.label.trim()
+              ? r.location.label.trim()
+              : DEFAULT_LOCATION_ANCHOR.label,
+        },
+    locationCustomized,
     spacingMin,
+    spacingCustomized,
     extraSlot: {
       enabled:
         typeof r.extraSlot?.enabled === "boolean"

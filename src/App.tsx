@@ -43,6 +43,7 @@ import {
   DEFAULT_TADABBUR_KHATM,
   loadPersistedState,
   loadSyncFallbackState,
+  resolveNearestCityLabel,
   sanitizePrayerPages,
   savePersistedState,
   savePersistedStateSync,
@@ -341,6 +342,43 @@ export const App: React.FC = () => {
         setLastRead(quranRepo.getLastReadPosition());
         setBookmarks(quranRepo.getBookmarks());
         setIsReady(true);
+
+        // If location has not been customized and browser geolocation permission is already granted, auto-anchor silently
+        if (
+          !persisted.locationCustomized &&
+          typeof navigator !== "undefined" &&
+          navigator.geolocation &&
+          navigator.permissions?.query
+        ) {
+          navigator.permissions
+            .query({ name: "geolocation" })
+            .then((pStatus) => {
+              if (cancelled || pStatus.state !== "granted") return;
+              navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                  if (cancelled) return;
+                  const lat = Number(pos.coords.latitude.toFixed(4));
+                  const lng = Number(pos.coords.longitude.toFixed(4));
+                  setState((curr) =>
+                    curr.locationCustomized
+                      ? curr
+                      : {
+                          ...curr,
+                          location: {
+                            lat,
+                            lng,
+                            tz: "Africa/Cairo",
+                            label: resolveNearestCityLabel(lat, lng),
+                          },
+                        }
+                  );
+                },
+                () => {},
+                { enableHighAccuracy: false, timeout: 5000, maximumAge: 600_000 }
+              );
+            })
+            .catch(() => {});
+        }
       }
     })();
     return () => {
@@ -1665,8 +1703,8 @@ export const App: React.FC = () => {
           }}
         >
           {isArabic
-            ? "جارٍ تجهيز المصحف الشريف ومواقيت إمبابة..."
-            : "Loading King Fahd Mushaf & Imbaba Prayer Schedule…"}
+            ? "جارٍ تجهيز المصحف الشريف ومواقيت الصلاة..."
+            : "Loading Noble Mushaf & Prayer Schedule…"}
         </div>
       </div>
     );
@@ -1989,12 +2027,14 @@ export const App: React.FC = () => {
             onUpdateSpacing={(prayer, minutes) =>
               setState((prev) => ({
                 ...prev,
+                spacingCustomized: true,
                 spacingMin: { ...prev.spacingMin, [prayer]: minutes },
               }))
             }
             onApplySpacingToAll={(minutes) =>
               setState((prev) => ({
                 ...prev,
+                spacingCustomized: true,
                 spacingMin: {
                   fajr: minutes,
                   dhuhr: minutes,
@@ -2011,7 +2051,11 @@ export const App: React.FC = () => {
               }))
             }
             onUpdateLocation={(location) =>
-              setState((prev) => ({ ...prev, location }))
+              setState((prev) => ({
+                ...prev,
+                location,
+                locationCustomized: true,
+              }))
             }
             onRefreshNotifPermission={setNotifPermission}
             onExportBackupXml={handleExportXml}

@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Local-first mobile Offline Tajweed & Prayer Reader anchored to Imbaba, Giza with @tilawa/core/web read-along AI, Egyptian General Authority of Survey prayer calculation, and full 604-page Madani Mushaf.",
+  "description": "Local-first mobile Offline Tajweed & Prayer Reader with @tilawa/core/web read-along AI, offline prayer calculation, and full 604-page Madani Mushaf.",
   "scripts": {
     "dev": "vite --host",
     "build": "tsc -b && vite build",

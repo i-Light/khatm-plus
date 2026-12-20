@@ -27,7 +27,11 @@ import type {
   QueuedAlarmItem,
 } from "../types";
 import type { DualKhatmOverview } from "./UnifiedHomeScreen";
-import { IMBABA_ANCHOR } from "../lib/storage";
+import {
+  CITY_LOCATION_PRESETS,
+  localizeLocationLabel,
+  resolveNearestCityLabel,
+} from "../lib/storage";
 import {
   crossCheckAlAdhanMethod5,
   formatCairoTime,
@@ -95,7 +99,7 @@ interface UnifiedSettingsModalProps {
   onDismiss: () => void;
 }
 
-const SPACING_PRESETS = [10, 15, 20, 30] as const;
+const SPACING_PRESETS = [15, 20, 25, 30] as const;
 const EXTRA_PRESETS = [-90, -60, -45, -30] as const;
 
 export const VISUAL_TAJWEED_CHIPS: ReadonlyArray<{
@@ -366,16 +370,17 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
       (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(4));
         const lng = Number(pos.coords.longitude.toFixed(4));
+        const resolvedLabel = resolveNearestCityLabel(lat, lng);
         onUpdateLocation({
           lat,
           lng,
           tz: "Africa/Cairo",
-          label: `GPS (${lat}, ${lng})`,
+          label: resolvedLabel,
         });
         setGpsStatus(
           isAr
-            ? `تم التحديث إلى (${lat}, ${lng})`
-            : `Anchored to ${lat}, ${lng}`
+            ? `تم تحديث الموقع إلى ${localizeLocationLabel(resolvedLabel, true)} (${lat}, ${lng})`
+            : `Updated location to ${localizeLocationLabel(resolvedLabel, false)} (${lat}, ${lng})`
         );
       },
       (err) => {
@@ -855,13 +860,13 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                   <div>
                     <div style={{ fontSize: 15, fontWeight: 800 }}>
                       {isAr
-                        ? "مهلة القراءة بعد كل صلاة والتنبيهات"
-                        : "Post-Prayer Reading Spacing"}
+                        ? "مواعيد تذكير الورد بعد الصلاة"
+                        : "Wird Reminder Times"}
                     </div>
                     <div style={{ fontSize: 12, color: colors.textSubtle }}>
                       {isAr
-                        ? "اضبط دقائق الانتظار بعد الأذان لكل صلاة على حدة"
-                        : "Independent post-Adhan reading offset per prayer"}
+                        ? "موعد التنبيه لكل صلاة"
+                        : "Reminder timing for each prayer"}
                     </div>
                   </div>
                 </div>
@@ -1942,7 +1947,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                 )}
               </section>
 
-              {/* CARD 5: IMBABA COORDINATES, SURVEY VERIFICATION, OFFLINE CACHE & BACKUP */}
+              {/* CARD 5: LOCATION, PRAYER TIMING VERIFICATION, OFFLINE CACHE & BACKUP */}
               <section style={cardStyle}>
                 <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
                   <SquircleBadge color="#38BDF8" size={40} radius={13}>
@@ -1951,20 +1956,60 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                   <div>
                     <div style={{ fontSize: 15, fontWeight: 800 }}>
                       {isAr
-                        ? "الموقع، التحقق، والعمل بدون إنترنت"
-                        : "Coordinates, Offline Cache & Backup"}
+                        ? "الموقع، مواقيت الصلاة، والعمل بدون إنترنت"
+                        : "Location, Prayer Timings & Offline Cache"}
                     </div>
                     <div
                       className="tnum"
                       style={{ fontSize: 12, color: colors.textSubtle }}
                     >
-                      {isAr && state.location.label === "Imbaba, Giza"
-                        ? "إمبابة، الجيزة"
-                        : state.location.label}{" "}
-                      ({state.location.lat}, {state.location.lng}) •{" "}
-                      {isAr ? "توقيت القاهرة" : "Africa/Cairo"}
+                      {localizeLocationLabel(state.location.label, isAr)}{" "}
+                      ({state.location.lat}, {state.location.lng})
                     </div>
                   </div>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {CITY_LOCATION_PRESETS.map((city) => {
+                    const active =
+                      state.location.label.toLowerCase() ===
+                      city.labelEn.toLowerCase();
+                    return (
+                      <button
+                        key={city.id}
+                        type="button"
+                        onClick={() => {
+                          onUpdateLocation({
+                            lat: city.lat,
+                            lng: city.lng,
+                            tz: city.tz,
+                            label: city.labelEn,
+                          });
+                          setGpsStatus(
+                            isAr
+                              ? `تم اختيار ${city.labelAr}`
+                              : `Selected ${city.labelEn}`
+                          );
+                        }}
+                        className="qt-tap-btn"
+                        style={{
+                          padding: "6px 11px",
+                          borderRadius: 999,
+                          backgroundColor: active
+                            ? `${colors.accentEmerald}22`
+                            : colors.pillBackground,
+                          border: `1px solid ${
+                            active ? colors.accentEmerald : colors.pillBorder
+                          }`,
+                          color: active ? colors.accentEmerald : colors.textPrimary,
+                          fontSize: 11.8,
+                          fontWeight: active ? 850 : 700,
+                        }}
+                      >
+                        {isAr ? city.labelAr : city.labelEn}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
@@ -1981,30 +2026,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                       fontWeight: 750,
                     }}
                   >
-                    📍 {isAr ? "تحديث عبر GPS" : "GPS Re-anchor"}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUpdateLocation({ ...IMBABA_ANCHOR });
-                      setGpsStatus(
-                        isAr
-                          ? "تمت استعادة موقع إمبابة، الجيزة"
-                          : "Restored Imbaba, Giza (30.0763, 31.2089)"
-                      );
-                    }}
-                    className="qt-tap-btn"
-                    style={{
-                      padding: "8px 12px",
-                      borderRadius: 11,
-                      backgroundColor: colors.pillBackground,
-                      border: `1px solid ${colors.pillBorder}`,
-                      fontSize: 12,
-                      fontWeight: 750,
-                    }}
-                  >
-                    ↺ {isAr ? "إعادة لإمبابة" : "Reset to Imbaba"}
+                    📍 {isAr ? "تحديد موقعي عبر GPS" : "Detect via GPS"}
                   </button>
 
                   <button
