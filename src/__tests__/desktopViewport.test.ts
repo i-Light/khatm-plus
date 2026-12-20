@@ -99,6 +99,7 @@ describe("Desktop viewport tier engine & keyboard target guards", () => {
       "lib/useViewportTier.ts",
       "components/UnifiedHomeScreen.tsx",
       "components/ContinuousReaderScreen.tsx",
+      "components/DesktopReaderNavSidebar.tsx",
       "components/TadabburStudyView.tsx",
       "components/WordInspectorSheet.tsx",
       "components/SurahIntroCard.tsx",

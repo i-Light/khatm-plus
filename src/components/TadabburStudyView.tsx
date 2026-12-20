@@ -77,6 +77,8 @@ export interface TadabburStudyViewProps {
   onTogglePageBookmark?: (page: number) => void;
   isPageBookmarked?: (page: number) => boolean;
   khatmStoppedAtVerseKey?: string | null;
+  selectedSidebarVerseKey?: string | null;
+  onOpenAyahInSidebar?: (verse: VerseData) => void;
   headerSlot?: React.ReactNode;
   footerSlot?: React.ReactNode;
 }
@@ -173,6 +175,9 @@ interface TadabburVerseCardProps {
   onSelectEdition: (editionId: string) => void;
   onChangeLangFilter: (filter: "ar" | "en" | "all") => void;
   isKhatmStopVerse?: boolean;
+  isDesktop?: boolean;
+  isPinnedInSidebar?: boolean;
+  onOpenAyahInSidebar?: (verse: VerseData) => void;
   onStopKhatmAtAyah?: (surahId: number, verseNumber: number) => void;
   onToggleBookmark: (surahId: number, verseNumber: number) => void;
   onWordTap: (payload: TadabburWordTapPayload) => void;
@@ -211,6 +216,9 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
     onSelectEdition,
     onChangeLangFilter,
     isKhatmStopVerse = false,
+    isDesktop = false,
+    isPinnedInSidebar = false,
+    onOpenAyahInSidebar,
     onStopKhatmAtAyah,
     onToggleBookmark,
     onWordTap,
@@ -261,53 +269,75 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
         data-page={v.page}
         data-verse-key={v.verseKey}
         style={{
-          marginBottom: 14,
-          padding: "13px 14px",
-          borderRadius: 16,
+          marginBottom: isDesktop ? 18 : 14,
+          padding: isDesktop ? "20px 26px" : "13px 14px",
+          borderRadius: isDesktop ? 20 : 16,
           background: colors.cardSurface,
           border: `1.5px solid ${
-            isVoiceActiveAyah ? colors.accentEmerald : colors.cardBorder
+            isVoiceActiveAyah
+              ? colors.accentEmerald
+              : isPinnedInSidebar
+                ? `${colors.accentGold}88`
+                : colors.cardBorder
           }`,
           boxShadow: colors.isDark
-            ? "0 3px 14px rgba(0, 0, 0, 0.22)"
-            : "0 2px 10px rgba(0, 0, 0, 0.04)",
+            ? "0 4px 18px rgba(0, 0, 0, 0.24)"
+            : "0 2px 12px rgba(0, 0, 0, 0.04)",
           contentVisibility:
             activeTab === null && !isVoiceActiveAyah ? "auto" : "visible",
-          containIntrinsicSize: "auto 210px",
+          containIntrinsicSize: isDesktop ? "auto 250px" : "auto 210px",
         }}
       >
-        {/* Clean Ayah Top Row */}
+        {/* Clean Ayah Top Row (with Quran.com Verse Key Badge on Desktop) */}
         <div
           dir={isAr ? "rtl" : "ltr"}
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 8,
+            gap: 10,
             flexWrap: "wrap",
-            marginBottom: 6,
+            marginBottom: isDesktop ? 12 : 6,
           }}
         >
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 6,
+              gap: 8,
               minWidth: 0,
+              flexWrap: "wrap",
             }}
           >
+            {isDesktop && (
+              <span
+                className="tnum"
+                style={{
+                  padding: "3px 10px",
+                  borderRadius: 9,
+                  backgroundColor: `${colors.accentEmerald}18`,
+                  border: `1px solid ${colors.accentEmerald}55`,
+                  color: colors.accentEmerald,
+                  fontSize: 12.2,
+                  fontWeight: 850,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {vSid}:{v.verseNumber} • {isAr ? `ص ${v.page}` : `p.${v.page}`}
+              </span>
+            )}
             {topicAr && (
               <span
                 dir="rtl"
                 style={{
-                  padding: "2px 9px",
+                  padding: isDesktop ? "3px 11px" : "2px 9px",
                   borderRadius: 999,
                   background: colors.pillBackground,
                   border: `1px solid ${topicColor || colors.pillBorder}`,
-                  fontSize: 11.1,
+                  fontSize: isDesktop ? 11.8 : 11.1,
                   fontWeight: 650,
                   color: colors.textSubtle,
-                  maxWidth: 250,
+                  maxWidth: isDesktop ? 360 : 250,
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
@@ -392,6 +422,43 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                   : "☆ Save"}
             </button>
 
+            {isDesktop && onOpenAyahInSidebar && (
+              <button
+                type="button"
+                onClick={() => onOpenAyahInSidebar(v)}
+                className="qt-tap-btn"
+                title={
+                  isAr
+                    ? "فتح تفسير وعدسات هذه الآية في الشريط الجانبي"
+                    : "Open this verse's Tafsir & 3-Lens study in sidebar"
+                }
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  border: `1px solid ${
+                    isPinnedInSidebar ? colors.accentGold : colors.pillBorder
+                  }`,
+                  background: isPinnedInSidebar
+                    ? `${colors.accentGold}24`
+                    : colors.pillBackground,
+                  color: isPinnedInSidebar
+                    ? colors.accentGold
+                    : colors.textSubtle,
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                {isPinnedInSidebar
+                  ? isAr
+                    ? "◫ معروضة جانبياً"
+                    : "◫ In Sidebar"
+                  : isAr
+                    ? "◫ لوحة جانبية"
+                    : "◫ Sidebar"}
+              </button>
+            )}
+
             {onStopKhatmAtAyah && (
               <button
                 type="button"
@@ -438,8 +505,14 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
             display: "flex",
             flexWrap: "wrap",
             alignItems: "flex-start",
-            gap: showInlineGlosses ? "8px 7px" : "4px 6px",
-            padding: "4px 2px 6px",
+            gap: showInlineGlosses
+              ? isDesktop
+                ? "12px 10px"
+                : "8px 7px"
+              : isDesktop
+                ? "8px 11px"
+                : "4px 6px",
+            padding: isDesktop ? "8px 4px 12px" : "4px 2px 6px",
             textAlign: "right",
           }}
         >
@@ -508,14 +581,14 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                   <span
                     dir={isAr ? "rtl" : "ltr"}
                     style={{
-                      fontSize: 10.6,
-                      lineHeight: 1.35,
+                      fontSize: isDesktop ? 12 : 10.6,
+                      lineHeight: 1.38,
                       color: colors.textSubtle,
-                      maxWidth: 112,
+                      maxWidth: isDesktop ? 156 : 112,
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       whiteSpace: "nowrap",
-                      marginTop: 2,
+                      marginTop: isDesktop ? 4 : 2,
                     }}
                   >
                     {gloss}
@@ -526,12 +599,32 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
           })}
 
           {/* Ornate 8-Pointed Rub' el-Hizb End-of-Ayah Medallion */}
-          <OrnateAyahMedallion
-            verseNumber={v.verseNumber}
-            colors={colors}
-            isActive={isVoiceActiveAyah}
-            size={34}
-          />
+          <span
+            onClick={
+              isDesktop && onOpenAyahInSidebar
+                ? () => onOpenAyahInSidebar(v)
+                : undefined
+            }
+            title={
+              isDesktop
+                ? isAr
+                  ? "فتح التفسير في الشريط الجانبي"
+                  : "Open Tafsir in sidebar"
+                : undefined
+            }
+            style={{
+              display: "inline-flex",
+              cursor:
+                isDesktop && onOpenAyahInSidebar ? "pointer" : undefined,
+            }}
+          >
+            <OrnateAyahMedallion
+              verseNumber={v.verseNumber}
+              colors={colors}
+              isActive={isVoiceActiveAyah || isPinnedInSidebar}
+              size={isDesktop ? 42 : 34}
+            />
+          </span>
         </div>
 
         {/* Optional English Meaning Line */}
@@ -539,14 +632,14 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
           <div
             dir="ltr"
             style={{
-              marginTop: 6,
-              padding: "7px 10px",
-              borderRadius: 10,
+              marginTop: isDesktop ? 10 : 6,
+              padding: isDesktop ? "11px 14px" : "7px 10px",
+              borderRadius: 12,
               background: colors.isDark
-                ? "rgba(255, 255, 255, 0.02)"
-                : "rgba(0, 0, 0, 0.015)",
-              fontSize: 13.6,
-              lineHeight: 1.62,
+                ? "rgba(255, 255, 255, 0.025)"
+                : "rgba(0, 0, 0, 0.018)",
+              fontSize: isDesktop ? 15.8 : 13.6,
+              lineHeight: isDesktop ? 1.72 : 1.62,
               color: colors.textPrimary,
               textAlign: "left",
             }}
@@ -784,6 +877,8 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
   onTogglePageBookmark,
   isPageBookmarked,
   khatmStoppedAtVerseKey = null,
+  selectedSidebarVerseKey = null,
+  onOpenAyahInSidebar,
   headerSlot,
   footerSlot,
 }) => {
@@ -1192,10 +1287,13 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
     [activeEditionId]
   );
 
-  const { isDesktop } = useViewportTier();
+  const { isDesktop, isWideDesktop } = useViewportTier();
   const arabicFontSizePx = Math.max(
     22,
-    Math.min(isDesktop ? 46 : 40, Math.round(fontSizeSp * 1.05))
+    Math.min(
+      isDesktop ? 62 : 40,
+      Math.round(fontSizeSp * (isWideDesktop ? 1.36 : isDesktop ? 1.26 : 1.05))
+    )
   );
   const wirdPages = effectiveWirdPages ?? activeWirdSlot?.pages ?? [];
 
@@ -1209,11 +1307,11 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
         overflowX: "hidden",
         overscrollBehaviorY: "contain",
         overflowAnchor: "none",
-        padding: isDesktop ? "18px 24px 36px" : "10px 12px 24px",
+        padding: isDesktop ? "20px 32px 44px" : "10px 12px 24px",
         WebkitOverflowScrolling: "touch",
       }}
     >
-      <div style={{ maxWidth: isDesktop ? 860 : 650, margin: "0 auto" }}>
+      <div style={{ width: "100%", maxWidth: isDesktop ? 1180 : 650, margin: "0 auto" }}>
         {headerSlot}
 
         {/* Compact Study Mode Toolbar */}
@@ -1407,7 +1505,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                 <div style={{ margin: idx === 0 ? "0 0 10px" : "20px 0 10px" }}>
                   <SurahOrnamentHeaderBanner
                     surah={vSurah}
-                    availableWidthPx={Math.min(620, containerWidth)}
+                    availableWidthPx={isDesktop ? Math.min(960, containerWidth) : Math.min(620, containerWidth)}
                     isDarkTheme={colors.isDark}
                     themeId={colors.themeId}
                     onTap={() => {}}
@@ -1435,7 +1533,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                     <div style={{ paddingTop: 4, paddingBottom: 10 }}>
                       <BismillahOrnamentBanner
                         surahId={vSid}
-                        availableWidthPx={Math.min(620, containerWidth)}
+                        availableWidthPx={isDesktop ? Math.min(960, containerWidth) : Math.min(620, containerWidth)}
                         isDarkTheme={colors.isDark}
                         themeId={colors.themeId}
                         isTajweedEnabled={isTajweedEnabled}
@@ -1566,6 +1664,9 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                 onSelectEdition={handleSelectEdition}
                 onChangeLangFilter={handleChangeLangFilter}
                 isKhatmStopVerse={khatmStoppedAtVerseKey === v.verseKey}
+                isDesktop={isDesktop}
+                isPinnedInSidebar={selectedSidebarVerseKey === v.verseKey}
+                onOpenAyahInSidebar={onOpenAyahInSidebar}
                 onStopKhatmAtAyah={onStopKhatmAtAyah}
                 onToggleBookmark={stableToggleBookmark}
                 onWordTap={stableWordTap}

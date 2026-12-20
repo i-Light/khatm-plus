@@ -449,7 +449,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
       data-testid="wird-end-unlock-footer"
       style={{
         width: "100%",
-        maxWidth: 760,
+        maxWidth: 1080,
         margin: "18px auto 12px",
         display: "flex",
         flexDirection: "column",

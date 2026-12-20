@@ -775,7 +775,10 @@ export const SurahOrnamentHeaderBanner: React.FC<SurahOrnamentHeaderBannerProps>
     180,
     measuredHostW > 0 ? measuredHostW : availableWidthPx
   );
-  const maxFrameWidthPx = Math.min(490, Math.max(172, renderW - 8));
+  const maxFrameWidthPx = Math.min(
+    renderW >= 720 ? 640 : 490,
+    Math.max(172, renderW - 8)
+  );
   const targetTextSize = maxFrameWidthPx / (8256 / 2500);
   const frameHeightPx = targetTextSize * (1026 / 2500);
   const topPadPx = 14;
@@ -902,7 +905,7 @@ export const BismillahOrnamentBanner: React.FC<BismillahOrnamentBannerProps> = (
     measuredHostW > 0 ? measuredHostW : availableWidthPx
   );
   const maxBismillahWidth = Math.min(
-    440,
+    renderW >= 720 ? 560 : 440,
     renderW * 0.88,
     Math.max(160, renderW - 12)
   );

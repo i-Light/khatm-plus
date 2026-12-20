@@ -182,6 +182,7 @@ export const NiyyahSessionPill: React.FC<NiyyahSessionPillProps> = ({
 
 export interface NiyyahRewardsModalProps {
   isOpen: boolean;
+  docked?: boolean;
   surahId: number;
   currentPage: number;
   activePages: number[];
@@ -194,6 +195,7 @@ export interface NiyyahRewardsModalProps {
 
 export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
   isOpen,
+  docked = false,
   surahId,
   currentPage,
   activePages,
@@ -400,29 +402,34 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
     </div>
   );
 
-  return (
-    <div
-      dir={isAr ? "rtl" : "ltr"}
-      onClick={onClose}
-      className="qt-bottom-sheet-backdrop"
-      style={{ zIndex: 75 }}
-    >
+  const modalBody = (
       <div
         onClick={(e) => e.stopPropagation()}
-        className="qt-responsive-sheet"
-        style={{
-          width: "100%",
-          maxWidth: 660,
-          maxHeight: "88vh",
-          display: "flex",
-          flexDirection: "column",
-          borderTopLeftRadius: 22,
-          borderTopRightRadius: 22,
-          background: colors.background,
-          border: `1px solid ${colors.cardBorder}`,
-          boxShadow: "0 -10px 36px rgba(0, 0, 0, 0.42)",
-          overflow: "hidden",
-        }}
+        className={docked ? undefined : "qt-responsive-sheet"}
+        style={
+          docked
+            ? {
+                width: "100%",
+                height: "100%",
+                display: "flex",
+                flexDirection: "column",
+                background: colors.background,
+                overflow: "hidden",
+              }
+            : {
+                width: "100%",
+                maxWidth: 660,
+                maxHeight: "88vh",
+                display: "flex",
+                flexDirection: "column",
+                borderTopLeftRadius: 22,
+                borderTopRightRadius: 22,
+                background: colors.background,
+                border: `1px solid ${colors.cardBorder}`,
+                boxShadow: "0 -10px 36px rgba(0, 0, 0, 0.42)",
+                overflow: "hidden",
+              }
+        }
       >
         {/* Header */}
         <div
@@ -849,6 +856,27 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
           </button>
         </div>
       </div>
+  );
+
+  if (docked) {
+    return (
+      <div
+        dir={isAr ? "rtl" : "ltr"}
+        style={{ width: "100%", height: "100%", overflow: "hidden" }}
+      >
+        {modalBody}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      dir={isAr ? "rtl" : "ltr"}
+      onClick={onClose}
+      className="qt-bottom-sheet-backdrop"
+      style={{ zIndex: 75 }}
+    >
+      {modalBody}
     </div>
   );
 };

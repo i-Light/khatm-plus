@@ -391,6 +391,7 @@ export const SheikhRecitationMiniPlayer: React.FC<SheikhMiniPlayerProps> =
 
 export interface SheikhRecitationSheetProps {
   isOpen: boolean;
+  docked?: boolean;
   onClose: () => void;
   currentSurahId: number;
   currentAyah: number;
@@ -402,6 +403,7 @@ export interface SheikhRecitationSheetProps {
 
 export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
   isOpen,
+  docked = false,
   onClose,
   currentSurahId,
   currentAyah,
@@ -530,53 +532,57 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
     }
   })();
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={isAr ? "اختيار القارئ" : "Choose Reciter"}
-      dir={isAr ? "rtl" : "ltr"}
-      onClick={onClose}
-      className="qt-bottom-sheet-backdrop"
-      style={{ zIndex: 110 }}
-    >
+  const sheetBody = (
       <div
         onClick={(e) => e.stopPropagation()}
-        className="qt-responsive-sheet"
-        style={{
-          width: "100%",
-          maxWidth: isDesktop ? 680 : 480,
-          maxHeight: "84dvh",
-          borderTopLeftRadius: 22,
-          borderTopRightRadius: 22,
-          backgroundColor: colors.cardSurface,
-          borderTop: `1px solid ${colors.cardBorder}`,
-          boxShadow: "0 -12px 36px rgba(0, 0, 0, 0.45)",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        }}
+        className={docked ? undefined : "qt-responsive-sheet"}
+        style={
+          docked
+            ? {
+                width: "100%",
+                height: "100%",
+                backgroundColor: colors.background,
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+              }
+            : {
+                width: "100%",
+                maxWidth: isDesktop ? 680 : 480,
+                maxHeight: "84dvh",
+                borderTopLeftRadius: 22,
+                borderTopRightRadius: 22,
+                backgroundColor: colors.cardSurface,
+                borderTop: `1px solid ${colors.cardBorder}`,
+                boxShadow: "0 -12px 36px rgba(0, 0, 0, 0.45)",
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+              }
+        }
       >
         {/* Drag Handle Pill */}
-        <div
-          className="qt-sheet-grabber"
-          style={{
-            paddingTop: 8,
-            paddingBottom: 2,
-            display: "flex",
-            justifyContent: "center",
-            flexShrink: 0,
-          }}
-        >
-          <span
+        {!docked && (
+          <div
+            className="qt-sheet-grabber"
             style={{
-              width: 36,
-              height: 4,
-              borderRadius: 999,
-              backgroundColor: colors.pillBorder,
+              paddingTop: 8,
+              paddingBottom: 2,
+              display: "flex",
+              justifyContent: "center",
+              flexShrink: 0,
             }}
-          />
-        </div>
+          >
+            <span
+              style={{
+                width: 36,
+                height: 4,
+                borderRadius: 999,
+                backgroundColor: colors.pillBorder,
+              }}
+            />
+          </div>
+        )}
 
         {/* Clean Minimal Single-Row Header */}
         <div
@@ -889,20 +895,22 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
               </button>
             </div>
 
-            {/* Responsive Reciters List (2-Column Studio Cards on Desktop, Clean Flat List on Phone) */}
+            {/* Responsive Reciters List (2-Column Studio Cards on Desktop Dialog, 1-Column Cards in Docked Sidebar, Flat List on Phone) */}
             <div
               style={{
                 flex: 1,
                 overflowY: "auto",
-                padding: isDesktop ? "12px 16px 16px" : undefined,
-                paddingBottom: isDesktop
+                padding: isDesktop || docked ? "12px 14px 16px" : undefined,
+                paddingBottom: isDesktop || docked
                   ? 16
                   : "calc(14px + env(safe-area-inset-bottom, 0px))",
-                display: isDesktop ? "grid" : undefined,
-                gridTemplateColumns: isDesktop
-                  ? "repeat(2, minmax(0, 1fr))"
-                  : undefined,
-                gap: isDesktop ? 10 : undefined,
+                display: isDesktop || docked ? "grid" : undefined,
+                gridTemplateColumns: docked
+                  ? "minmax(0, 1fr)"
+                  : isDesktop
+                    ? "repeat(2, minmax(0, 1fr))"
+                    : undefined,
+                gap: isDesktop || docked ? 8 : undefined,
                 alignContent: "start",
               }}
             >
@@ -1412,12 +1420,37 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
           </div>
         )}
       </div>
+  );
+
+  if (docked) {
+    return (
+      <div
+        dir={isAr ? "rtl" : "ltr"}
+        style={{ width: "100%", height: "100%", overflow: "hidden" }}
+      >
+        {sheetBody}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isAr ? "اختيار القارئ" : "Choose Reciter"}
+      dir={isAr ? "rtl" : "ltr"}
+      onClick={onClose}
+      className="qt-bottom-sheet-backdrop"
+      style={{ zIndex: 110 }}
+    >
+      {sheetBody}
     </div>
   );
 };
 
 export interface SpeedAndListeningSheetProps {
   isOpen: boolean;
+  docked?: boolean;
   onClose: () => void;
   currentSurahId: number;
   currentAyah: number;
@@ -1436,6 +1469,7 @@ const FINE_SCROLL_PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0] as const;
 
 export const SpeedAndListeningSheet: React.FC<SpeedAndListeningSheetProps> = ({
   isOpen,
+  docked = false,
   onClose,
   currentSurahId,
   currentAyah,
@@ -1482,53 +1516,57 @@ export const SpeedAndListeningSheet: React.FC<SpeedAndListeningSheetProps> = ({
     { id: "surah", ar: "تكرار السورة", en: "Surah" },
   ];
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={isAr ? "إعدادات السرعة والاستماع" : "Speed & Listening Settings"}
-      dir={isAr ? "rtl" : "ltr"}
-      onClick={onClose}
-      className="qt-bottom-sheet-backdrop"
-      style={{ zIndex: 112 }}
-    >
+  const speedBody = (
       <div
         onClick={(e) => e.stopPropagation()}
-        className="qt-responsive-sheet"
-        style={{
-          width: "100%",
-          maxWidth: 520,
-          maxHeight: "84dvh",
-          borderTopLeftRadius: 22,
-          borderTopRightRadius: 22,
-          backgroundColor: colors.cardSurface,
-          borderTop: `1px solid ${colors.cardBorder}`,
-          boxShadow: "0 -12px 36px rgba(0, 0, 0, 0.45)",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        }}
+        className={docked ? undefined : "qt-responsive-sheet"}
+        style={
+          docked
+            ? {
+                width: "100%",
+                height: "100%",
+                backgroundColor: colors.background,
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+              }
+            : {
+                width: "100%",
+                maxWidth: 520,
+                maxHeight: "84dvh",
+                borderTopLeftRadius: 22,
+                borderTopRightRadius: 22,
+                backgroundColor: colors.cardSurface,
+                borderTop: `1px solid ${colors.cardBorder}`,
+                boxShadow: "0 -12px 36px rgba(0, 0, 0, 0.45)",
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+              }
+        }
       >
         {/* Drag Handle */}
-        <div
-          className="qt-sheet-grabber"
-          style={{
-            paddingTop: 8,
-            paddingBottom: 2,
-            display: "flex",
-            justifyContent: "center",
-            flexShrink: 0,
-          }}
-        >
-          <span
+        {!docked && (
+          <div
+            className="qt-sheet-grabber"
             style={{
-              width: 36,
-              height: 4,
-              borderRadius: 999,
-              backgroundColor: colors.pillBorder,
+              paddingTop: 8,
+              paddingBottom: 2,
+              display: "flex",
+              justifyContent: "center",
+              flexShrink: 0,
             }}
-          />
-        </div>
+          >
+            <span
+              style={{
+                width: 36,
+                height: 4,
+                borderRadius: 999,
+                backgroundColor: colors.pillBorder,
+              }}
+            />
+          </div>
+        )}
 
         {/* Header */}
         <div
@@ -1668,7 +1706,7 @@ export const SpeedAndListeningSheet: React.FC<SpeedAndListeningSheetProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onClose();
+                  if (!docked) onClose();
                   onOpenReciterPicker();
                 }}
                 className="qt-tap-btn"
@@ -2095,6 +2133,30 @@ export const SpeedAndListeningSheet: React.FC<SpeedAndListeningSheetProps> = ({
           </div>
         </div>
       </div>
+  );
+
+  if (docked) {
+    return (
+      <div
+        dir={isAr ? "rtl" : "ltr"}
+        style={{ width: "100%", height: "100%", overflow: "hidden" }}
+      >
+        {speedBody}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isAr ? "إعدادات السرعة والاستماع" : "Speed & Listening Settings"}
+      dir={isAr ? "rtl" : "ltr"}
+      onClick={onClose}
+      className="qt-bottom-sheet-backdrop"
+      style={{ zIndex: 112 }}
+    >
+      {speedBody}
     </div>
   );
 };
