@@ -1534,13 +1534,23 @@ export const App: React.FC = () => {
           : Array.from({ length: extraLen }, (_, idx) =>
               wrapMushafPage(slotState.cursorPage + idx)
             );
+      const savedTodayExtra =
+        slotState.slotPagesRead?.[slotSchedule.dateKey]?.extra;
+      const isOpeningAheadOfSavedExtra = Boolean(
+        activeWirdSeedPages &&
+          activeWirdSeedPages.length > 0 &&
+          savedTodayExtra &&
+          savedTodayExtra.length > 0 &&
+          activeWirdSeedPages[0] !== savedTodayExtra[0]
+      );
+      const isCurrentExtraDone =
+        slotSchedule.extraSlot.done && !isOpeningAheadOfSavedExtra;
       const savedExtraPages =
-        slotSchedule.extraSlot.done &&
-        slotState.slotPagesRead?.[slotSchedule.dateKey]?.extra?.length
-          ? slotState.slotPagesRead[slotSchedule.dateKey]!.extra!
+        isCurrentExtraDone && savedTodayExtra?.length
+          ? savedTodayExtra
           : basePages;
       const pendingKey = `${slotTrack}:extra`;
-      const pendingExtras = slotSchedule.extraSlot.done
+      const pendingExtras = isCurrentExtraDone
         ? []
         : (pendingExtraBySlot[pendingKey] ?? []).filter(
             (p) => !savedExtraPages.includes(p)
@@ -1557,7 +1567,7 @@ export const App: React.FC = () => {
         basePageCount: basePages.length,
         pages: effectivePages,
         extraCount,
-        done: slotSchedule.extraSlot.done,
+        done: isCurrentExtraDone,
         onToggleDone: (pagesOverride) =>
           handleToggleExtraDone(pagesOverride ?? effectivePages, slotTrack),
         onUnlockExtraPage: (nextPg) =>

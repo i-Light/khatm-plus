@@ -9,9 +9,11 @@ import { toWesternNumerals, type AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
 import { tilawaEngine, useTilawaReaderState } from "../engine/tilawaWebEngine";
 import {
+  getReciterById,
   useSheikhWordTrackingState,
 } from "../engine/sheikhRecitationService";
 import {
+  HeadphoneReciterIcon,
   SheikhRecitationMiniPlayer,
   SheikhRecitationSheet,
 } from "./SheikhRecitationSheet";
@@ -35,6 +37,7 @@ import {
   CelestialMihrabBackdrop,
   FivePrayerSegmentedRing,
   getPrayerAtmosphereCaption,
+  LiveVoiceEqualizer,
   resolveAstronomicalSkyPhase,
 } from "./SacredIllustrationsAndVfx";
 import { TimeSimulatorSidebar } from "./TimeSimulatorSidebar";
@@ -49,10 +52,10 @@ import {
   OpenMushafIcon,
   PRAYER_VISUALS,
   PinLocationIcon,
-  RubElHizbIcon,
   SearchLensIcon,
   SlidersGearIcon,
   SquircleBadge,
+  VoiceWaveIcon,
 } from "./AppIcons";
 
 export interface DualKhatmTrackBundle {
@@ -189,7 +192,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   onSelectKhatmTrack,
   onUpdatePrayerVolume,
   onApplyVolumeToAllPrayers,
-  onStartVoiceFromHome: _onStartVoiceFromHome,
+  onStartVoiceFromHome,
   strings,
   colors,
   todaySchedule,
@@ -267,6 +270,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     onOpenSurahFromVoice,
   ]);
 
+  const isDirectActive =
+    tilawaState.isFreeMode &&
+    (tilawaState.isListening || tilawaState.isInitializing);
   const activeTrack = dualKhatm.activeTrack;
 
   const openCustomLogSheet = (
@@ -614,14 +620,21 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               minWidth: 0,
             }}
           >
-            <SquircleBadge
-              color={colors.accentEmerald}
-              size={40}
-              radius={13}
-              glow
-            >
-              <RubElHizbIcon size={21} />
-            </SquircleBadge>
+            <img
+              src="/assets/khatma-icon.png"
+              alt={isAr ? "شعار ختمة" : "Khatma App Emblem"}
+              width={40}
+              height={40}
+              draggable={false}
+              style={{
+                width: 40,
+                height: 40,
+                objectFit: "contain",
+                pointerEvents: "none",
+                userSelect: "none",
+                flexShrink: 0,
+              }}
+            />
             <div style={{ minWidth: 0 }}>
               <div
                 style={{
@@ -693,46 +706,73 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               flexShrink: 0,
             }}
           >
-            {simulatedNowMs !== null && (
-              <button
-                type="button"
-                onClick={onResetSimLive}
-                className="qt-tap-btn tnum"
-                title={isAr ? "إيقاف محاكاة الوقت" : "Exit Time Simulation"}
-                style={{
-                  height: 36,
-                  padding: "0 9px",
-                  borderRadius: 11,
-                  backgroundColor: `${colors.accentGold}24`,
-                  border: `1px solid ${colors.accentGold}`,
-                  color: colors.accentGold,
-                  fontSize: 11.2,
-                  fontWeight: 850,
-                }}
-              >
-                {toWesternNumerals(formatCairoTime(effectiveNow))} ✕
-              </button>
-            )}
-
             <button
               type="button"
-              onClick={onOpenHistory}
+              data-testid="top-time-sim-btn"
+              onClick={onToggleTimeSim}
               className="qt-tap-btn"
-              title={strings.historyTitle}
-              aria-label={strings.historyTitle}
+              title={
+                simulatedNowMs !== null
+                  ? `${isAr ? "محاكاة: " : "SIM: "}${toWesternNumerals(
+                      formatCairoTime(effectiveNow)
+                    )}`
+                  : isAr
+                    ? "محاكي الوقت والخط الزمني"
+                    : "Time-of-Day Timeline Simulator"
+              }
+              aria-label={isAr ? "محاكي الوقت" : "Time Simulator"}
               style={{
+                position: "relative",
                 width: 38,
                 height: 38,
                 borderRadius: 12,
-                backgroundColor: colors.pillBackground,
-                border: `1px solid ${colors.pillBorder}`,
-                color: colors.textPrimary,
-                display: "flex",
+                backgroundColor:
+                  showTimeSim || simulatedNowMs !== null
+                    ? `${colors.accentGold}26`
+                    : colors.pillBackground,
+                border: `1px solid ${
+                  showTimeSim || simulatedNowMs !== null
+                    ? colors.accentGold
+                    : colors.pillBorder
+                }`,
+                color:
+                  showTimeSim || simulatedNowMs !== null
+                    ? colors.accentGold
+                    : colors.textPrimary,
+                display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              <HistoryIcon size={18} />
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15.5 14" />
+              </svg>
+              {simulatedNowMs !== null && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    top: -2,
+                    insetInlineEnd: -2,
+                    width: 9,
+                    height: 9,
+                    borderRadius: "50%",
+                    backgroundColor: colors.accentGold,
+                    border: `2px solid ${colors.background}`,
+                    boxShadow: `0 0 8px ${colors.accentGold}`,
+                  }}
+                />
+              )}
             </button>
 
             <button
@@ -891,29 +931,20 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   )}
                 </div>
 
-                {/* 2. High-Contrast Full-Width Hero Counter Block (No cramped mobile squeeze or overlapping background glare) */}
+                {/* 2. Open Scenic Sanctuary Copy Block (Zero Opaque Box Hiding the Riwaq Illustration & Animations) */}
                 <div
                   style={{
                     position: "relative",
                     zIndex: 1,
-                    marginTop: 14,
-                    marginBottom: 14,
-                    width: "100%",
-                    borderRadius: 18,
-                    padding: "13px 14px",
-                    backgroundColor: colors.isDark
-                      ? "rgba(5, 13, 30, 0.68)"
-                      : "rgba(255, 254, 250, 0.84)",
-                    backdropFilter: "blur(8px)",
-                    WebkitBackdropFilter: "blur(8px)",
-                    border: `1px solid ${
-                      colors.isDark
-                        ? "rgba(255, 255, 255, 0.10)"
-                        : "rgba(27, 66, 117, 0.12)"
-                    }`,
+                    marginTop: 22,
+                    marginBottom: 18,
+                    maxWidth: "min(100%, 340px)",
                     display: "flex",
                     flexDirection: "column",
-                    gap: 10,
+                    gap: 8,
+                    textShadow: colors.isDark
+                      ? "0 2px 12px rgba(2, 8, 24, 0.85), 0 1px 3px rgba(2, 8, 24, 0.92)"
+                      : "0 1px 8px rgba(255, 253, 247, 0.92)",
                   }}
                 >
                   <div
@@ -929,17 +960,17 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       pagesReadToday={pagesReadToday}
                       dailyPagesGoal={goalPages}
                       colors={colors}
-                      size={62}
+                      size={68}
                     />
 
-                    <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ minWidth: 0 }}>
                       <div
                         style={{
-                          display: "flex",
+                          display: "inline-flex",
                           alignItems: "center",
-                          gap: 6,
+                          gap: 5,
                           color: colors.isDark ? "#FCE08D" : colors.accentGold,
-                          fontSize: 11.2,
+                          fontSize: 11.4,
                           fontWeight: 800,
                         }}
                       >
@@ -952,8 +983,11 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                           fontSize: "clamp(17px, 4.8vw, 20px)",
                           fontWeight: 900,
                           color: colors.textPrimary,
-                          lineHeight: 1.2,
+                          lineHeight: 1.18,
                           marginTop: 2,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
                         }}
                       >
                         {localizedCountdownLabel}
@@ -962,10 +996,10 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       <div
                         className="tnum"
                         style={{
-                          fontSize: "clamp(18px, 5vw, 21px)",
+                          fontSize: "clamp(18.5px, 5vw, 21.5px)",
                           fontWeight: 900,
                           color: colors.accentEmerald,
-                          lineHeight: 1.25,
+                          lineHeight: 1.22,
                           marginTop: 2,
                         }}
                       >
@@ -981,237 +1015,359 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   <div
                     className="tnum"
                     style={{
-                      fontSize: 11.6,
+                      fontSize: 11.5,
                       color: colors.isDark
-                        ? "rgba(232, 240, 252, 0.88)"
+                        ? "rgba(232, 240, 252, 0.90)"
                         : colors.textSubtle,
-                      display: "flex",
+                      display: "inline-flex",
                       alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
+                      gap: 5,
                       flexWrap: "wrap",
-                      paddingTop: 8,
-                      borderTop: `1px solid ${
-                        colors.isDark
-                          ? "rgba(255, 255, 255, 0.09)"
-                          : "rgba(15, 28, 23, 0.08)"
-                      }`,
                     }}
                   >
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                      <BellAlarmIcon size={12} />
-                      <span>
-                        {localizedCountdownSublabel} •{" "}
-                        <strong style={{ color: colors.textPrimary }}>
-                          {formatCairoTime(countdown.targetTime)}
-                        </strong>
-                      </span>
-                    </span>
-                    <span style={{ fontWeight: 800, color: colors.accentGold }}>
-                      {state.cursorAyah
-                        ? isAr
-                          ? `موضع الوقوف: آية ${state.cursorAyah.verseNumber} (ص ${state.cursorAyah.page})`
-                          : `Saved stop: v.${state.cursorAyah.verseNumber} (p.${state.cursorAyah.page})`
-                        : isAr
-                          ? `اليوم ${pagesReadToday}/${goalPages} ص (${mushafPct}%)`
-                          : `Today ${pagesReadToday}/${goalPages}p (${mushafPct}%)`}
+                    <BellAlarmIcon size={12} />
+                    <span>
+                      {localizedCountdownSublabel} •{" "}
+                      <strong style={{ color: colors.textPrimary }}>
+                        {formatCairoTime(countdown.targetTime)}
+                      </strong>
                     </span>
                   </div>
                 </div>
 
-                {/* 3. Clean 2-Button Hero Footer: Primary Start Wird + Custom Pages Logger (No extra stray icons) */}
+                {/* 3. Compact Inline-Start Footer: Tight Start Wird Button + Mic & Headset Icons Only */}
                 <div
                   style={{
                     position: "relative",
                     zIndex: 1,
                     display: "flex",
+                    flexDirection: "column",
+                    alignItems: "flex-start",
                     gap: 8,
-                    width: "100%",
-                  }}
-                >
-                  {(() => {
-                    const firstUnreadSlot =
-                      countdown.slotId === "extra"
-                        ? null
-                        : todaySchedule.slots.find(
-                            (s) =>
-                              !s.done &&
-                              !s.coveredByExtra &&
-                              !s.scheduledRest &&
-                              s.assignedPages.length > 0
-                          ) ?? null;
-                    const startPages = firstUnreadSlot
-                      ? firstUnreadSlot.assignedPages
-                      : countdown.pages;
-                    const startSlotId = firstUnreadSlot
-                      ? firstUnreadSlot.id
-                      : countdown.slotId;
-                    return (
-                      <button
-                        type="button"
-                        data-testid="hero-start-wird-btn"
-                        className="qt-tap-btn"
-                        onClick={() =>
-                          onOpenWirdSlot(startPages, startSlotId, activeTrack)
-                        }
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          minHeight: 46,
-                          borderRadius: 14,
-                          background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
-                          color: "#FFFFFF",
-                          fontSize: 13.6,
-                          fontWeight: 850,
-                          padding: "0 14px",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          gap: 7,
-                          boxShadow: `0 8px 22px ${colors.accentEmerald}44`,
-                        }}
-                      >
-                        <OpenMushafIcon size={17} />
-                        <span
-                          style={{
-                            whiteSpace: "nowrap",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {isAr
-                            ? `ابدأ الورد (${formatRangeLocalized(startPages)})`
-                            : `Start Wird (${formatRangeLocalized(startPages)})`}
-                        </span>
-                      </button>
-                    );
-                  })()}
-
-                  <button
-                    type="button"
-                    data-testid="hero-log-pages-btn"
-                    className="qt-tap-btn"
-                    onClick={() => openCustomLogSheet("extra")}
-                    style={{
-                      minHeight: 46,
-                      borderRadius: 14,
-                      padding: "0 13px",
-                      backgroundColor: colors.isDark
-                        ? "rgba(6, 15, 34, 0.82)"
-                        : "rgba(255, 253, 248, 0.92)",
-                      border: `1.2px solid ${
-                        colors.isDark
-                          ? "rgba(246, 195, 84, 0.44)"
-                          : "rgba(39, 89, 150, 0.24)"
-                      }`,
-                      color: colors.isDark ? "#FCE397" : colors.accentGold,
-                      fontSize: 12.4,
-                      fontWeight: 850,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 5,
-                      whiteSpace: "nowrap",
-                      flexShrink: 0,
-                    }}
-                  >
-                    <span>+</span>
-                    <span>{isAr ? "تسجيل صفحات" : "Log Pages"}</span>
-                  </button>
-                </div>
-              </section>
-
-              {/* Quick-Resume Ribbon only when saved reading verse differs from current Khatm cursor page */}
-              {lastRead &&
-                (quranRepo
-                  .getVersesForSurah(lastRead.surahId)
-                  .find((v) => v.verseNumber === lastRead.verseNumber)?.page ??
-                  0) !== state.cursorPage && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenSurah(lastRead.surahId, lastRead.verseNumber)
-                  }
-                  className="qt-card-hover"
-                  style={{
-                    borderRadius: 16,
-                    backgroundColor: colors.cardSurface,
-                    border: `1px solid ${colors.accentGold}55`,
-                    padding: "9px 13px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    textAlign: "start",
                   }}
                 >
                   <div
                     style={{
-                      display: "flex",
+                      display: "inline-flex",
+                      maxWidth: "100%",
                       alignItems: "center",
-                      gap: 10,
-                      minWidth: 0,
+                      gap: 8,
                     }}
                   >
-                    <span
+                    {(() => {
+                      const firstUnreadSlot =
+                        countdown.slotId === "extra"
+                          ? null
+                          : todaySchedule.slots.find(
+                              (s) =>
+                                !s.done &&
+                                !s.coveredByExtra &&
+                                !s.scheduledRest &&
+                                s.assignedPages.length > 0
+                            ) ?? null;
+                      const startPages = firstUnreadSlot
+                        ? firstUnreadSlot.assignedPages
+                        : countdown.pages;
+                      const startSlotId = firstUnreadSlot
+                        ? firstUnreadSlot.id
+                        : countdown.slotId;
+                      return (
+                        <button
+                          type="button"
+                          data-testid="hero-start-wird-btn"
+                          className="qt-tap-btn"
+                          onClick={() =>
+                            onOpenWirdSlot(startPages, startSlotId, activeTrack)
+                          }
+                          style={{
+                            flex: "0 1 auto",
+                            minWidth: 0,
+                            minHeight: 44,
+                            borderRadius: 14,
+                            background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
+                            color: "#FFFFFF",
+                            fontSize: 13.5,
+                            fontWeight: 850,
+                            padding: "0 17px",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 7,
+                            whiteSpace: "nowrap",
+                            boxShadow: `0 8px 22px ${colors.accentEmerald}44`,
+                          }}
+                        >
+                          <OpenMushafIcon size={17} />
+                          <span
+                            style={{
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {isAr
+                              ? `ابدأ الورد (${formatRangeLocalized(startPages)})`
+                              : `Start Wird (${formatRangeLocalized(startPages)})`}
+                          </span>
+                        </button>
+                      );
+                    })()}
+
+                    <button
+                      type="button"
+                      data-testid="hero-mic-btn"
+                      onClick={onStartVoiceFromHome}
+                      className={`qt-tap-btn ${isDirectActive ? "qt-pulse" : ""}`}
+                      title={
+                        isAr
+                          ? "افتح المصحف وابدأ التسميع فوراً"
+                          : "Open Quran & start live recitation immediately"
+                      }
+                      aria-label={isAr ? "تسميع فوري" : "Instant Recite"}
                       style={{
-                        width: 30,
-                        height: 30,
-                        borderRadius: 10,
-                        backgroundColor: `${colors.accentGold}1E`,
-                        border: `1px solid ${colors.accentGold}55`,
-                        color: colors.accentGold,
-                        display: "inline-flex",
+                        width: 44,
+                        height: 44,
+                        borderRadius: 14,
+                        backgroundColor: isDirectActive
+                          ? colors.accentEmerald
+                          : colors.isDark
+                            ? "rgba(6, 15, 36, 0.72)"
+                            : "rgba(255, 253, 248, 0.88)",
+                        backdropFilter: "blur(10px)",
+                        WebkitBackdropFilter: "blur(10px)",
+                        border: `1.2px solid ${
+                          isDirectActive
+                            ? colors.accentEmerald
+                            : colors.isDark
+                              ? "rgba(246, 195, 84, 0.36)"
+                              : "rgba(39, 89, 150, 0.22)"
+                        }`,
+                        color: isDirectActive ? "#FFFFFF" : colors.accentEmerald,
+                        display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        fontSize: 13,
                         flexShrink: 0,
                       }}
                     >
-                      🔖
-                    </span>
-                    <div style={{ minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontSize: 10.8,
-                          fontWeight: 750,
-                          color: colors.accentGold,
-                        }}
-                      >
-                        {isAr ? "متابعة آخر موضع تلاوة" : "Resume Last Verse"}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 13.4,
-                          fontWeight: 800,
-                          color: colors.textPrimary,
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {strings.surahName(
-                          quranRepo.getSurah(lastRead.surahId)
-                        )}{" "}
-                        • {strings.verseNumberLabel(lastRead.verseNumber)}
-                      </div>
-                    </div>
+                      {isDirectActive ? (
+                        <LiveVoiceEqualizer color="#FFFFFF" />
+                      ) : (
+                        <VoiceWaveIcon size={19} />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowHomeSheikhSheet(true)}
+                      className="qt-tap-btn"
+                      data-testid="home-sheikh-recitations-btn"
+                      title={
+                        isAr
+                          ? "تلاوات أشهر القراء والتحميل بدون إنترنت"
+                          : "Popular Sheikh Recitations & Offline Downloads"
+                      }
+                      aria-label={
+                        isAr
+                          ? "تلاوات أشهر القراء"
+                          : "Popular Sheikh Recitations"
+                      }
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 14,
+                        backgroundColor: sheikhState.isPlaying
+                          ? getReciterById(sheikhState.selectedReciterId).accent
+                          : colors.isDark
+                            ? "rgba(6, 15, 36, 0.72)"
+                            : "rgba(255, 253, 248, 0.88)",
+                        backdropFilter: "blur(10px)",
+                        WebkitBackdropFilter: "blur(10px)",
+                        border: `1.2px solid ${
+                          sheikhState.isPlaying
+                            ? getReciterById(sheikhState.selectedReciterId).accent
+                            : colors.isDark
+                              ? "rgba(246, 195, 84, 0.36)"
+                              : "rgba(39, 89, 150, 0.22)"
+                        }`,
+                        color: sheikhState.isPlaying
+                          ? "#FFFFFF"
+                          : colors.accentGold,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <HeadphoneReciterIcon size={18} />
+                    </button>
                   </div>
-                  <span
+
+                  {isDirectActive && (
+                    <div
+                      style={{
+                        width: "100%",
+                        borderRadius: 12,
+                        backgroundColor: `${colors.accentEmerald}22`,
+                        border: `1px solid ${colors.accentEmerald}66`,
+                        padding: "8px 12px",
+                        fontSize: 12.2,
+                        fontWeight: 700,
+                        color: colors.accentEmerald,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                      }}
+                    >
+                      <span>
+                        {isAr
+                          ? "🎙️ استمع لتلاوتك لفتح الآية تلقائيًا..."
+                          : "🎙️ Listening… recite any verse to open"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => tilawaEngine.stopListening()}
+                        style={{ fontWeight: 850 }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Paired Row: Continue From Last Point of Tilawa + Record Pages Next to It */}
+              {(() => {
+                const resumeTarget =
+                  state.cursorAyah
+                    ? {
+                        surahId: state.cursorAyah.surahId,
+                        verseNumber: state.cursorAyah.verseNumber,
+                      }
+                    : lastRead ?? quranRepo.getFirstVerseForPage(state.cursorPage);
+                return (
+                  <div
                     style={{
-                      fontSize: 11.8,
-                      fontWeight: 800,
-                      color: colors.accentGold,
-                      padding: "4px 10px",
-                      borderRadius: 999,
-                      backgroundColor: `${colors.accentGold}1A`,
-                      flexShrink: 0,
+                      display: "flex",
+                      alignItems: "stretch",
+                      gap: 8,
                     }}
                   >
-                    {strings.continueArrow}
-                  </span>
-                </button>
-              )}
+                    <button
+                      type="button"
+                      data-testid="resume-last-tilawa-btn"
+                      onClick={() =>
+                        onOpenSurah(resumeTarget.surahId, resumeTarget.verseNumber)
+                      }
+                      className="qt-card-hover"
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        borderRadius: 16,
+                        backgroundColor: colors.cardSurface,
+                        border: `1px solid ${colors.accentGold}55`,
+                        padding: "9px 12px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        textAlign: "start",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 9,
+                          minWidth: 0,
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: 10,
+                            backgroundColor: `${colors.accentGold}1E`,
+                            border: `1px solid ${colors.accentGold}55`,
+                            color: colors.accentGold,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontSize: 13,
+                            flexShrink: 0,
+                          }}
+                        >
+                          🔖
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontSize: 10.6,
+                              fontWeight: 750,
+                              color: colors.accentGold,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {isAr ? "متابعة آخر موضع تلاوة" : "Continue Last Tilawa"}
+                          </div>
+                          <div
+                            className="tnum"
+                            style={{
+                              fontSize: 13,
+                              fontWeight: 800,
+                              color: colors.textPrimary,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {strings.surahName(
+                              quranRepo.getSurah(resumeTarget.surahId)
+                            )}{" "}
+                            • {strings.verseNumberLabel(resumeTarget.verseNumber)}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 11.6,
+                          fontWeight: 800,
+                          color: colors.accentGold,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {strings.continueArrow}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="hero-log-pages-btn"
+                      className="qt-tap-btn"
+                      onClick={() => openCustomLogSheet("extra")}
+                      style={{
+                        borderRadius: 16,
+                        padding: "0 13px",
+                        backgroundColor: colors.cardSurface,
+                        border: `1.2px solid ${colors.accentEmerald}66`,
+                        color: colors.accentEmerald,
+                        fontSize: 12.2,
+                        fontWeight: 850,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 5,
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <span>+</span>
+                      <span>{isAr ? "تسجيل صفحات" : "Log Pages"}</span>
+                    </button>
+                  </div>
+                );
+              })()}
 
               {/* Friday Surah Al-Kahf Sunnah Banner directly visible on Friday */}
               {isFriday && (
@@ -2904,6 +3060,55 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   </div>
                 </div>
               </div>
+
+              {/* Reading Record & Progress Log inside Plans Tab */}
+              <button
+                type="button"
+                data-testid="plans-open-reading-record-btn"
+                onClick={onOpenHistory}
+                className="qt-card-hover qt-sacred-card"
+                style={{
+                  width: "100%",
+                  borderRadius: 18,
+                  backgroundColor: colors.cardSurface,
+                  border: `1px solid ${colors.cardBorder}`,
+                  padding: "12px 14px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  textAlign: "start",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+                  <SquircleBadge color={colors.accentEmerald} size={40} radius={13}>
+                    <HistoryIcon size={18} />
+                  </SquircleBadge>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13.8, fontWeight: 850, color: colors.textPrimary }}>
+                      {strings.historyTitle}
+                    </div>
+                    <div className="tnum" style={{ fontSize: 11.6, color: colors.textSubtle, marginTop: 2 }}>
+                      {isAr
+                        ? `${strings.formatNumber(quranRepo.getReadingSessions().length)} جلسة قراءة مسجّلة • مراجعة السجل الكامل`
+                        : `${quranRepo.getReadingSessions().length} recorded reading sessions • View full log`}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 850,
+                    color: colors.accentEmerald,
+                    padding: "5px 11px",
+                    borderRadius: 999,
+                    backgroundColor: `${colors.accentEmerald}1c`,
+                    flexShrink: 0,
+                  }}
+                >
+                  {isAr ? "عرض السجل" : "Open Log"}
+                </span>
+              </button>
 
               {/* Illuminated 30-Juz' Khatma Journey Mosaic */}
               <div

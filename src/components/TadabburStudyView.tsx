@@ -1144,19 +1144,19 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
           scrollProbeRafRef.current = null;
           const targetEl = internalRef.current;
           if (!targetEl) return;
-          const nowMs = performance.now();
-          if (nowMs - lastProbeMsRef.current < 96) return;
-          lastProbeMsRef.current = nowMs;
-
+          lastProbeMsRef.current = performance.now();
           const cards = targetEl.querySelectorAll<HTMLElement>("[data-verse-key]");
-          const probeY = targetEl.getBoundingClientRect().top + 96;
-          let currentAyah = initialVerse;
-          let currentSid = surahId;
+          if (cards.length === 0) return;
+          const probeY =
+            targetEl.getBoundingClientRect().top +
+            Math.min(220, targetEl.clientHeight * 0.34);
+          let currentAyah = Number(cards[0].dataset.ayah) || initialVerse;
+          let currentSid = Number(cards[0].dataset.surah) || surahId;
           for (let i = 0; i < cards.length; i++) {
             const rect = cards[i].getBoundingClientRect();
             const num = Number(cards[i].dataset.ayah);
             const sid = Number(cards[i].dataset.surah);
-            if (rect.top <= probeY && Number.isInteger(num)) {
+            if (rect.top <= probeY && Number.isInteger(num) && num > 0) {
               currentAyah = num;
               if (Number.isInteger(sid) && sid > 0) currentSid = sid;
             } else if (rect.top > probeY) {
@@ -1588,8 +1588,8 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                   <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                     <span style={{ fontWeight: 800, color: colors.textPrimary }}>
                       {isAr
-                        ? `ص ${strings.formatNumber(v.page)} / 604 • ج ${strings.formatNumber(v.juz)}`
-                        : `p. ${v.page} / 604 • Juz ${v.juz}`}
+                        ? `ص ${strings.formatNumber(v.page)} • ج ${strings.formatNumber(v.juz)}`
+                        : `p. ${v.page} • Juz ${v.juz}`}
                     </span>
                     {stepInWird !== null && totalWirdPages > 0 && (
                       <span
@@ -1653,7 +1653,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                           fontWeight: 800,
                         }}
                       >
-                        {isAr ? "✓ أنهيت هنا" : "✓ Finished Here"}
+                        {isAr ? "✓ الاكتفاء هنا" : "✓ Finish Here"}
                       </button>
                     )}
                   </div>

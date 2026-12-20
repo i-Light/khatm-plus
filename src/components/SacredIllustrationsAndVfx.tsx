@@ -854,7 +854,7 @@ export const CelestialMihrabBackdrop: React.FC<{
     >
       <svg
         viewBox="0 0 600 340"
-        preserveAspectRatio="xMinYMid slice"
+        preserveAspectRatio="xMaxYMid slice"
         style={{
           position: "absolute",
           inset: 0,
@@ -959,12 +959,12 @@ export const CelestialMihrabBackdrop: React.FC<{
             <stop offset="100%" stopColor={sky.beamEnd} />
           </linearGradient>
 
-          {/* 9. Copy-Safe Directional Sanctuary Scrim (Protects Typography Across All Mobile Widths) */}
+          {/* 9. Copy-Safe Directional Sanctuary Scrim (Protects Typography While Leaving Scenic Arches 100% Open) */}
           <linearGradient id={`${uid}-copy-scrim`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor={sky.quietScrim} stopOpacity="0.97" />
-            <stop offset="56%" stopColor={sky.quietScrim} stopOpacity="0.90" />
-            <stop offset="78%" stopColor={sky.quietScrimMid} stopOpacity="0.72" />
-            <stop offset="100%" stopColor={sky.quietScrimMid} stopOpacity="0.46" />
+            <stop offset="0%" stopColor={sky.quietScrim} stopOpacity="0.92" />
+            <stop offset="38%" stopColor={sky.quietScrim} stopOpacity="0.74" />
+            <stop offset="58%" stopColor={sky.quietScrimMid} stopOpacity="0.28" />
+            <stop offset="68%" stopColor={sky.quietScrimMid} stopOpacity="0" />
           </linearGradient>
 
           {/* 10. Fine Gouache Paper Chalk Grain (Smooth, Non-Static) */}
@@ -1264,14 +1264,7 @@ export const CelestialMihrabBackdrop: React.FC<{
           />
         </g>
 
-        {/* LAYER 4: Calm Full-Card Contrast Veil + Directional Copy-Safe Scrim (Zero Glare on Mobile) */}
-        <rect
-          x="0"
-          y="0"
-          width="600"
-          height="340"
-          fill={isDark ? "rgba(4, 9, 22, 0.42)" : "rgba(247, 244, 236, 0.52)"}
-        />
+        {/* LAYER 4: Localized Copy-Side Gradient Scrim (Scenic Riwaq & Sky Stay 100% Vibrant) */}
         <rect
           x="0"
           y="0"
@@ -1348,19 +1341,16 @@ export const FivePrayerSegmentedRing: React.FC<{
       }}
     >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        {/* Subtle inner decorative ring */}
         <circle
           cx={cx}
           cy={cy}
-          r={r - 7}
-          fill={colors.isDark ? "rgba(0,0,0,0.34)" : "rgba(255,255,255,0.62)"}
-          stroke={`${colors.accentGold}33`}
-          strokeWidth="0.9"
+          r={r - 6.5}
+          fill={colors.isDark ? "rgba(4, 11, 28, 0.52)" : "rgba(255, 255, 255, 0.72)"}
         />
 
         {order.map((pid, idx) => {
-          const startAngle = idx * 72 + 6;
-          const endAngle = (idx + 1) * 72 - 6;
+          const startAngle = idx * 72 + 7;
+          const endAngle = (idx + 1) * 72 - 7;
           const isDone = Boolean(completedPrayers[pid]);
           const isCurrent = activePrayerId === pid && !isDone;
           const stroke = isDone
@@ -1368,39 +1358,29 @@ export const FivePrayerSegmentedRing: React.FC<{
             : isCurrent
               ? colors.accentGold
               : colors.isDark
-                ? "rgba(255,255,255,0.15)"
-                : "rgba(15, 28, 23, 0.14)";
+                ? "rgba(255, 255, 255, 0.18)"
+                : "rgba(15, 28, 23, 0.16)";
 
           const arcD = buildArcPath(startAngle, endAngle);
           return (
-            <g key={pid}>
-              {(isDone || isCurrent) && (
-                <path
-                  d={arcD}
-                  fill="none"
-                  stroke={stroke}
-                  strokeOpacity={0.28}
-                  strokeWidth={8.5}
-                  strokeLinecap="round"
-                />
-              )}
-              <path
-                d={arcD}
-                fill="none"
-                stroke={stroke}
-                strokeWidth={isDone || isCurrent ? 5.2 : 4}
-                strokeLinecap="round"
-                style={{
-                  transition: "stroke 0.3s ease, stroke-width 0.25s ease",
-                }}
-              />
-            </g>
+            <path
+              key={pid}
+              d={arcD}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={isDone || isCurrent ? 5 : 4.2}
+              strokeLinecap="round"
+              style={{
+                transition: "stroke 0.3s ease, stroke-width 0.25s ease",
+              }}
+            />
           );
         })}
       </svg>
 
-      {/* Center Readout (Strictly 0-9 Western Arabic Digits) */}
+      {/* Center Readout: Counter Big & Alone Inside the Ring (Strictly 0-9 Western Arabic Digits, LTR slash) */}
       <div
+        dir="ltr"
         className="tnum"
         style={{
           position: "absolute",
@@ -1409,30 +1389,23 @@ export const FivePrayerSegmentedRing: React.FC<{
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          lineHeight: 1.06,
+          lineHeight: 1,
+          gap: 1,
         }}
       >
         <span
           style={{
-            fontSize: size <= 72 ? 8.5 : 9.5,
-            color: colors.accentGold,
-            marginBottom: 1,
-          }}
-        >
-          ۞
-        </span>
-        <span
-          style={{
-            fontSize: size <= 72 ? 14.8 : 17,
+            fontSize: size <= 72 ? 19.5 : 22,
             fontWeight: 900,
             color: colors.textPrimary,
+            letterSpacing: "-0.02em",
           }}
         >
           {String(pagesReadToday)}
         </span>
         <span
           style={{
-            fontSize: size <= 72 ? 9.2 : 10,
+            fontSize: size <= 72 ? 9.8 : 10.8,
             fontWeight: 750,
             color: colors.textSubtle,
           }}

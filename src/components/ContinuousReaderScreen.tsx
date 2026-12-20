@@ -246,6 +246,7 @@ interface WirdPageBlock {
 interface WirdPageBlockViewProps {
   block: WirdPageBlock;
   blockIdx: number;
+  prevBlockPage: number | null;
   totalWirdPages: number;
   wirdLabel: string;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
@@ -283,8 +284,9 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
   ({
     block,
     blockIdx,
-    totalWirdPages,
-    wirdLabel,
+    prevBlockPage,
+    totalWirdPages: _totalWirdPages,
+    wirdLabel: _wirdLabel,
     scrollContainerRef,
     containerWidth,
     fontSizeSp,
@@ -311,7 +313,6 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
     onUndoExtraPage,
   }) => {
     const isAr = strings.isArabic;
-    const isLastWirdPage = blockIdx === totalWirdPages - 1;
     const wrapperRef = useRef<HTMLDivElement | null>(null);
     const [isNearViewport, setIsNearViewport] = useState<boolean>(
       () => typeof IntersectionObserver === "undefined" || blockIdx < 2
@@ -404,36 +405,62 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onTogglePageBookmark(block.page)}
-            className="qt-tap-btn"
-            aria-label={
-              isAr
-                ? `حفظ علامة صفحة ${strings.formatNumber(block.page)}`
-                : `Bookmark Page ${block.page}`
-            }
-            style={{
-              height: 26,
-              padding: "0 9px",
-              borderRadius: 999,
-              backgroundColor: isPageBookmarked
-                ? `${colors.accentGold}24`
-                : colors.pillBackground,
-              border: `1px solid ${
-                isPageBookmarked ? colors.accentGold : colors.pillBorder
-              }`,
-              color: isPageBookmarked ? colors.accentGold : colors.textSubtle,
-              fontSize: 11,
-              fontWeight: 800,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-            }}
-          >
-            <span>{isPageBookmarked ? "★" : "☆"}</span>
-            <span>{isAr ? "علامة" : "Mark"}</span>
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            {prevBlockPage !== null && (
+              <button
+                type="button"
+                onClick={() => onFinishPageAt(prevBlockPage)}
+                className="qt-tap-btn tnum"
+                style={{
+                  height: 26,
+                  padding: "0 10px",
+                  borderRadius: 999,
+                  backgroundColor: `${colors.accentEmerald}1e`,
+                  border: `1px solid ${colors.accentEmerald}77`,
+                  color: colors.accentEmerald,
+                  fontSize: 11,
+                  fontWeight: 800,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                <span>✓</span>
+                <span>{isAr ? "الاكتفاء هنا" : "Finish Here"}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onTogglePageBookmark(block.page)}
+              className="qt-tap-btn"
+              aria-label={
+                isAr
+                  ? `حفظ علامة صفحة ${strings.formatNumber(block.page)}`
+                  : `Bookmark Page ${block.page}`
+              }
+              style={{
+                height: 26,
+                padding: "0 9px",
+                borderRadius: 999,
+                backgroundColor: isPageBookmarked
+                  ? `${colors.accentGold}24`
+                  : colors.pillBackground,
+                border: `1px solid ${
+                  isPageBookmarked ? colors.accentGold : colors.pillBorder
+                }`,
+                color: isPageBookmarked ? colors.accentGold : colors.textSubtle,
+                fontSize: 11,
+                fontWeight: 800,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+              }}
+            >
+              <span>{isPageBookmarked ? "★" : "☆"}</span>
+              <span>{isAr ? "علامة" : "Mark"}</span>
+            </button>
+          </div>
         </div>
 
         {block.isExtraPage && (
@@ -642,79 +669,6 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
           })
         )}
 
-        {/* Intermediate Wird Page Footer: End-of-Page 1-Tap Stop/Complete + Step Counter */}
-        {!isLastWirdPage && (
-          <div
-            dir={isAr ? "rtl" : "ltr"}
-            style={{
-              margin: "12px auto",
-              width: "100%",
-              maxWidth: 560,
-              borderRadius: 16,
-              backgroundColor: colors.cardSurface,
-              border: `1px solid ${
-                block.isExtraPage ? `${colors.accentGold}66` : colors.cardBorder
-              }`,
-              padding: "7px 12px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              flexWrap: "wrap",
-              fontSize: 11.5,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                color: colors.textSubtle,
-                fontWeight: 750,
-              }}
-            >
-              <span className="tnum" style={{ color: colors.textPrimary }}>
-                {isAr
-                  ? `نهاية ص ${strings.formatNumber(block.page)}`
-                  : `End of p. ${block.page}`}
-              </span>
-              <span>•</span>
-              <span
-                className="tnum"
-                style={{
-                  color: block.isExtraPage
-                    ? colors.accentGold
-                    : colors.accentEmerald,
-                  fontWeight: 800,
-                }}
-              >
-                {isAr
-                  ? `${strings.formatNumber(block.stepIndex)}/${strings.formatNumber(totalWirdPages)}`
-                  : `${block.stepIndex}/${totalWirdPages}`}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onFinishPageAt(block.page)}
-              className="qt-tap-btn tnum"
-              style={{
-                height: 28,
-                padding: "0 11px",
-                borderRadius: 999,
-                backgroundColor: `${colors.accentEmerald}1e`,
-                border: `1px solid ${colors.accentEmerald}77`,
-                color: colors.accentEmerald,
-                fontSize: 11.3,
-                fontWeight: 800,
-              }}
-            >
-              {isAr
-                ? `✓ الاكتفاء هنا (ص ${strings.formatNumber(block.page)})`
-                : `✓ Stop Here (p. ${block.page})`}
-            </button>
-          </div>
-        )}
       </div>
     );
   }
@@ -941,6 +895,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     useState<number>(surahId);
   const [currentReadingVerseNumber, setCurrentReadingVerseNumber] =
     useState<number>(initialVerse);
+  const [visibleMushafPage, setVisibleMushafPage] = useState<number | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => {
     if (typeof document === "undefined") return false;
@@ -1140,6 +1095,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     setAutoScrollActive(false);
     setCurrentReadingSurahId(surahId);
     setCurrentReadingVerseNumber(initialVerse);
+    setVisibleMushafPage(null);
     setStudyJumpTarget({ surahId, verseNumber: initialVerse });
     setRequestedChunks(getChunkForVerse(initialVerse));
     pendingJumpVerseRef.current = null;
@@ -2218,13 +2174,30 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       const st = targetEl.scrollTop;
 
       if (isWirdStream) {
-        const nowMs = performance.now();
-        if (nowMs - lastWirdProbeMsRef.current < 96) return;
-        lastWirdProbeMsRef.current = nowMs;
-
+        lastWirdProbeMsRef.current = performance.now();
         const probeY =
           targetEl.getBoundingClientRect().top + targetEl.clientHeight * 0.36;
-        const rows = targetEl.querySelectorAll<HTMLElement>("[data-first-ayah]");
+        const pageBlocks = targetEl.querySelectorAll<HTMLElement>("[data-wird-page]");
+        let matchedBlock: HTMLElement | null = null;
+        for (let i = 0; i < pageBlocks.length; i++) {
+          const rect = pageBlocks[i].getBoundingClientRect();
+          if (rect.bottom >= probeY) {
+            matchedBlock = pageBlocks[i];
+            break;
+          }
+        }
+        if (!matchedBlock && pageBlocks.length > 0) {
+          matchedBlock = pageBlocks[pageBlocks.length - 1];
+        }
+        if (matchedBlock) {
+          const blockPg = Number(matchedBlock.dataset.wirdPage);
+          if (Number.isInteger(blockPg) && blockPg >= 1 && blockPg <= 604) {
+            setVisibleMushafPage((curr) => (curr === blockPg ? curr : blockPg));
+          }
+        }
+
+        const searchRoot = matchedBlock ?? targetEl;
+        const rows = searchRoot.querySelectorAll<HTMLElement>("[data-first-ayah]");
         let matchedRow: HTMLElement | null = null;
         for (let i = 0; i < rows.length; i++) {
           const rect = rows[i].getBoundingClientRect();
@@ -2236,6 +2209,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         if (!matchedRow && rows.length > 0) {
           matchedRow = rows[rows.length - 1];
         }
+
         if (matchedRow) {
           const sid = Number(matchedRow.dataset.surahId);
           const ay = Number(matchedRow.dataset.firstAyah);
@@ -2252,6 +2226,17 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             ay !== lastReportedPosRef.current.verseNumber
           ) {
             setCurrentReadingVerseNumber(ay);
+          }
+        } else if (matchedBlock) {
+          const pg = Number(matchedBlock.dataset.wirdPage);
+          if (Number.isInteger(pg) && pg >= 1 && pg <= 604) {
+            const firstV = quranRepo.getFirstVerseForPage(pg);
+            if (firstV.surahId !== lastReportedPosRef.current.surahId) {
+              setCurrentReadingSurahId(firstV.surahId);
+            }
+            if (firstV.verseNumber !== lastReportedPosRef.current.verseNumber) {
+              setCurrentReadingVerseNumber(firstV.verseNumber);
+            }
           }
         }
         return;
@@ -2283,6 +2268,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
       const viewportCenterY = st + targetEl.clientHeight * 0.48;
       if (viewportCenterY < headerHeightPx) {
+        const firstLinePg = centeredLines[0]?.page ?? null;
+        if (firstLinePg !== null) {
+          setVisibleMushafPage((curr) => (curr === firstLinePg ? curr : firstLinePg));
+        }
         if (lastReportedPosRef.current.verseNumber !== 1) {
           setCurrentReadingVerseNumber(1);
         }
@@ -2292,7 +2281,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           lineHeightPx,
           viewportCenterY - headerHeightPx
         );
-        const vNum = centeredLines[lineIdx]?.tokens[0]?.verse.verseNumber ?? 1;
+        const lineObj = centeredLines[lineIdx];
+        if (lineObj && lineObj.page >= 1) {
+          setVisibleMushafPage((curr) => (curr === lineObj.page ? curr : lineObj.page));
+        }
+        const vNum = lineObj?.tokens[0]?.verse.verseNumber ?? lineObj?.firstVerseNumber ?? 1;
         if (vNum > 0 && vNum !== lastReportedPosRef.current.verseNumber) {
           setCurrentReadingVerseNumber(vNum);
         }
@@ -2375,6 +2368,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
   const currentVisibleVerse = useMemo(() => {
     return (
+      quranRepo
+        .getVersesForSurah(currentReadingSurahId)
+        .find((v) => v.verseNumber === currentReadingVerseNumber) ??
       activeStreamVerses.find(
         (v) =>
           v.surahId === currentReadingSurahId &&
@@ -2385,7 +2381,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     );
   }, [activeStreamVerses, currentReadingSurahId, currentReadingVerseNumber]);
 
-  const currentPage = currentVisibleVerse?.page ?? initialAnchorPage;
+  const currentPage =
+    readerMode === "mushaf" && visibleMushafPage !== null
+      ? visibleMushafPage
+      : (currentVisibleVerse?.page ?? initialAnchorPage);
   const currentJuz = currentVisibleVerse?.juz ?? 1;
 
   // Track genuine active reading dwell per page (>= 7.5s calm non-skimming presence)
@@ -2520,6 +2519,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           `[data-wird-page="${targetPage}"]`
         );
         if (block) {
+          setVisibleMushafPage(targetPage);
           block.scrollIntoView({ behavior: "smooth", block: "start" });
           const firstV = wirdVerses.find((v) => v.page === targetPage);
           if (firstV) {
@@ -2537,6 +2537,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const jumpToVerseDirect = useCallback(
     (targetSurahId: number, targetVerseNum: number) => {
       setAutoScrollActive(false);
+      setVisibleMushafPage(null);
 
       if (isWirdStream) {
         const inWird = wirdVerses.find(
@@ -2795,7 +2796,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
   const renderQuietFreePageDivider = (item: PageDividerStreamItem) => {
     const pageSaved = checkPageBookmarked(item.page);
-    const prevPageFinished = Math.max(1, item.page - 1);
+    const prevPageFinished = item.page;
     return (
       <div
         key={item.id}
@@ -2883,21 +2884,20 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               className="qt-tap-btn tnum"
               style={{
                 height: 27,
-                padding: "0 9px",
+                padding: "0 10px",
                 borderRadius: 999,
                 backgroundColor: `${colors.accentEmerald}1e`,
                 border: `1px solid ${colors.accentEmerald}77`,
                 color: colors.accentEmerald,
                 fontSize: 11,
                 fontWeight: 800,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
               }}
             >
               <CheckCircleIcon size={12} />
-              <span style={{ marginInlineStart: 3 }}>
-                {isAr
-                  ? `أنهيت ص ${strings.formatNumber(prevPageFinished)}`
-                  : `Done p. ${prevPageFinished}`}
-              </span>
+              <span>{isAr ? "الاكتفاء هنا" : "Finish Here"}</span>
             </button>
           </div>
         </div>
@@ -3044,8 +3044,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 }}
               >
                 {isAr
-                  ? `ص ${strings.formatNumber(currentPage)}/604 • جزء ${strings.formatNumber(currentJuz)} • آية ${strings.formatNumber(currentReadingVerseNumber)}`
-                  : `p. ${currentPage}/604 • Juz ${currentJuz} • Ayah ${currentReadingVerseNumber}`}
+                  ? `ص ${strings.formatNumber(currentPage)} • جزء ${strings.formatNumber(currentJuz)} • آية ${strings.formatNumber(currentReadingVerseNumber)}`
+                  : `p. ${currentPage} • Juz ${currentJuz} • Ayah ${currentReadingVerseNumber}`}
               </div>
             </button>
 
@@ -3256,6 +3256,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 quranRepo.breakReadingSession();
               }
               lastTadabburEmitSampleRef.current = { ayah: vNum, ms: nowWall };
+              setVisibleMushafPage(null);
               if (vSid) setCurrentReadingSurahId(vSid);
               setCurrentReadingVerseNumber(vNum);
             }}
@@ -3469,6 +3470,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                         key={`wird_pg_${block.page}`}
                         block={block}
                         blockIdx={blockIdx}
+                        prevBlockPage={blockIdx > 0 ? wirdPageBlocks[blockIdx - 1].page : null}
                         totalWirdPages={wirdPages.length}
                         wirdLabel={activeWirdSlot?.label ?? (isAr ? "الورد" : "Wird")}
                         scrollContainerRef={scrollContainerRef}
