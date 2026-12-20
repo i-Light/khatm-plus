@@ -31,28 +31,31 @@ export function resolvePrayerSkyPhase(
   }
 }
 
-function dateToCairoMinutes(d: Date): number {
-  const p = getCairoDateParts(d);
+function dateToCairoMinutes(d: Date, tz?: string): number {
+  const p = getCairoDateParts(d, tz);
   return p.hour * 60 + p.minute + d.getUTCSeconds() / 60;
 }
 
 /**
- * Computes the true astronomical Cairo sky phase for `now` against today's
+ * Computes the true astronomical local sky phase for `now` against today's
  * prayer & sunrise timestamps (including the Islamic Last Third of the Night / Sahar),
  * preventing post-Isha night hours from prematurely showing tomorrow's Fajr dawn sky.
  */
 export function resolveAstronomicalSkyPhase(
   now: Date,
   schedule?: ComputedDaySchedule | null,
-  fallbackSlotId?: PrayerId | "extra" | null
+  fallbackSlotId?: PrayerId | "extra" | null,
+  tz?: string
 ): PrayerSkyPhase {
   if (!schedule || schedule.slots.length < 5) {
     return resolvePrayerSkyPhase(fallbackSlotId);
   }
-  const minNow = dateToCairoMinutes(now);
-  const byId = new Map(schedule.slots.map((s) => [s.id, dateToCairoMinutes(s.prayerTime)]));
+  const minNow = dateToCairoMinutes(now, tz);
+  const byId = new Map(
+    schedule.slots.map((s) => [s.id, dateToCairoMinutes(s.prayerTime, tz)])
+  );
   const fajrM = byId.get("fajr") ?? 313;
-  const sunriseM = dateToCairoMinutes(schedule.sunrise);
+  const sunriseM = dateToCairoMinutes(schedule.sunrise, tz);
   const asrM = byId.get("asr") ?? 880;
   const maghribM = byId.get("maghrib") ?? 1019;
   const ishaM = byId.get("isha") ?? 1102;
@@ -588,7 +591,8 @@ export const CelestialMihrabBackdrop: React.FC<{
   isArabic?: boolean;
   currentTime?: Date;
   schedule?: ComputedDaySchedule | null;
-}> = ({ phase, isDark, isArabic = true, currentTime, schedule }) => {
+  timeZone?: string;
+}> = ({ phase, isDark, isArabic = true, currentTime, schedule, timeZone }) => {
   const reactId = useId().replace(/:/g, "");
   const uid = `sacred-${reactId}`;
   const yFloor = 244;
@@ -614,12 +618,17 @@ export const CelestialMihrabBackdrop: React.FC<{
       };
     }
 
-    const minNow = dateToCairoMinutes(currentTime);
+    const minNow = dateToCairoMinutes(currentTime, timeZone);
     const byId = new Map(
-      (schedule?.slots ?? []).map((s) => [s.id, dateToCairoMinutes(s.prayerTime)])
+      (schedule?.slots ?? []).map((s) => [
+        s.id,
+        dateToCairoMinutes(s.prayerTime, timeZone),
+      ])
     );
     const fajrM = byId.get("fajr") ?? 313;
-    const sunriseM = schedule ? dateToCairoMinutes(schedule.sunrise) : 406;
+    const sunriseM = schedule
+      ? dateToCairoMinutes(schedule.sunrise, timeZone)
+      : 406;
     const dhuhrM = byId.get("dhuhr") ?? 713;
     const asrM = byId.get("asr") ?? 880;
     const maghribM = byId.get("maghrib") ?? 1019;
@@ -1305,6 +1314,9 @@ export const FivePrayerSegmentedRing: React.FC<{
   dailyPagesGoal: number;
   colors: ThemeColors;
   size?: number;
+  onClick?: () => void;
+  ariaLabel?: string;
+  testId?: string;
 }> = ({
   completedPrayers,
   activePrayerId,
@@ -1312,6 +1324,9 @@ export const FivePrayerSegmentedRing: React.FC<{
   dailyPagesGoal,
   colors,
   size = 86,
+  onClick,
+  ariaLabel,
+  testId,
 }) => {
   const order: PrayerId[] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
   const cx = size / 2;
@@ -1328,12 +1343,30 @@ export const FivePrayerSegmentedRing: React.FC<{
     return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
   };
 
+  const WrapperTag = onClick ? "button" : "div";
+
   return (
-    <div
+    <WrapperTag
+      {...(onClick
+        ? {
+            type: "button" as const,
+            onClick,
+            "aria-label": ariaLabel,
+            title: ariaLabel,
+            className: "qt-tap-btn",
+          }
+        : {})}
+      data-testid={testId}
       style={{
         position: "relative",
         width: size,
         height: size,
+        padding: 0,
+        margin: 0,
+        border: "none",
+        background: "transparent",
+        borderRadius: "50%",
+        cursor: onClick ? "pointer" : undefined,
         flexShrink: 0,
         display: "flex",
         alignItems: "center",
@@ -1413,7 +1446,7 @@ export const FivePrayerSegmentedRing: React.FC<{
           /{String(dailyPagesGoal)}
         </span>
       </div>
-    </div>
+    </WrapperTag>
   );
 };
 

@@ -1,3 +1,5 @@
+import type { AsrMadhabId, PrayerCalcMethodId } from "./lib/worldLocations";
+
 export type PrayerId = "fajr" | "dhuhr" | "asr" | "maghrib" | "isha";
 export type KhatmTrackId = "tilawa" | "tadabbur";
 export type HomeSectionTab = "wird" | "surahs" | "schedule";
@@ -21,16 +23,21 @@ export interface KhatmTrackData {
   completedExtra: Record<string, boolean>; // 'YYYY-MM-DD' -> extra slot done
   slotPagesRead: Record<string, Partial<Record<PrayerId | "extra", number[]>>>;
   bonusPagesByDay: Record<string, number>;
+  todayGoalOverrides?: Record<string, number>; // 'YYYY-MM-DD' -> explicit today target pages
 }
 
 export interface AppState {
   location: {
     lat: number;
     lng: number;
-    tz: "Africa/Cairo";
+    tz: string; // Valid IANA timezone (e.g. "America/New_York", "Europe/London", "Asia/Riyadh", "Africa/Cairo")
     label: string;
+    country?: string;
+    calcMethod?: PrayerCalcMethodId;
+    asrMadhab?: AsrMadhabId;
   };
   locationCustomized?: boolean;
+  reminderPromptDismissed?: boolean;
   spacingMin: Record<PrayerId, number>; // Post-Adhan Wird reminder offset per prayer
   spacingCustomized?: boolean;
   extraSlot: {
@@ -51,6 +58,7 @@ export interface AppState {
   completedExtra: Record<string, boolean>; // 'YYYY-MM-DD' -> extra slot done
   slotPagesRead?: Record<string, Partial<Record<PrayerId | "extra", number[]>>>;
   bonusPagesByDay?: Record<string, number>;
+  todayGoalOverrides?: Record<string, number>;
   // Independent Khatm Tadabbur state (own timeline, expectations & per-prayer volume)
   tadabburKhatm?: KhatmTrackData;
   reader: {
@@ -79,15 +87,16 @@ export interface ComputedPrayerSlot {
   readingTime: Date;
   spacingMin: number;
   done: boolean;
-  assignedPages: number[]; // Dynamic pages based on per-prayer volume & extra reading
+  assignedPages: number[]; // Dynamic pages based on per-prayer volume, extra reading & today's target override
   basePageCount?: number;
   reducedByExtra?: number;
+  increasedByOverride?: number;
   coveredByExtra?: boolean;
   scheduledRest?: boolean; // True when user explicitly set 0 pages for this prayer on this track
 }
 
 export interface ComputedDaySchedule {
-  dateKey: string; // YYYY-MM-DD in Africa/Cairo
+  dateKey: string; // YYYY-MM-DD in active location IANA timezone
   weekdayShort: string;
   dateLabel: string;
   hijriLabel: string;

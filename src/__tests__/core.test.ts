@@ -5,19 +5,34 @@ import path from "node:path";
 import { DEFAULT_STATE, sanitizeState } from "../lib/storage";
 import { isLoopbackHost, sha256PureJs } from "../engine/tilawaWebEngine";
 import {
+  addCairoDays,
   applySlotPagesMutation,
   applyStopKhatmAtPosition,
   buildDaySchedule,
   buildSevenDayPreview,
   computeEgyptianPrayerTimesForCairoDay,
   computeStreakAndTodayStats,
+  formatCairoTime,
+  getCairoDateParts,
   getFourPageRange,
   getNextSlotCountdown,
   projectStateForTrack,
+  resolveEffectiveTodayGoal,
   resolvePrayerVolumes,
   sumPrayerVolumes,
   wrapMushafPage,
 } from "../lib/prayers";
+import {
+  detectInitialWorldLocation,
+  inferAutoCalcMethod,
+  resolveNearestWorldCity,
+  searchWorldCities,
+} from "../lib/worldLocations";
+import {
+  buildEligibleHeaderMessages,
+  pickNextHeaderMessage,
+  type HeaderMessageContext,
+} from "../data/headerMessages";
 import { formatFineRate } from "../components/SheikhRecitationSheet";
 import { RecitationGuard } from "../engine/recitation-guard";
 import {
@@ -890,5 +905,173 @@ describe("Offline King Fahd Tajweed & Prayer Wird Reader Core", () => {
     });
     expect(customPreserved.spacingMin.fajr).toBe(20);
     expect(customPreserved.spacingMin.maghrib).toBe(20);
+    expect(DEFAULT_STATE.reminderPromptDismissed).toBe(false);
+    expect(
+      sanitizeState({ ...DEFAULT_STATE, reminderPromptDismissed: true })
+        .reminderPromptDismissed
+    ).toBe(true);
+  });
+
+  it("supports worldwide timezones, regional calculation authorities, high latitudes, and UTC-8..UTC+13 date stepping", () => {
+    expect(detectInitialWorldLocation("America/New_York").label).toBe("New York");
+    expect(detectInitialWorldLocation("Europe/London").label).toBe("London");
+    expect(detectInitialWorldLocation("Asia/Riyadh").label).toBe("Riyadh");
+    expect(detectInitialWorldLocation("Asia/Jakarta").label).toBe("Jakarta");
+    expect(inferAutoCalcMethod(40.7128, -74.006, "America/New_York")).toBe("isna");
+    expect(inferAutoCalcMethod(51.5072, -0.1276, "Europe/London")).toBe("moonsighting");
+    expect(inferAutoCalcMethod(21.4225, 39.8262, "Asia/Riyadh")).toBe("umm_al_qura");
+    expect(inferAutoCalcMethod(41.0082, 28.9784, "Europe/Istanbul")).toBe("turkey");
+    expect(inferAutoCalcMethod(-6.2088, 106.8456, "Asia/Jakarta")).toBe("singapore");
+    expect(inferAutoCalcMethod(24.8607, 67.0011, "Asia/Karachi")).toBe("karachi");
+    expect(searchWorldCities("london").some((c) => c.id === "london")).toBe(true);
+    expect(resolveNearestWorldCity(51.51, -0.13, "Europe/London").label).toBe("London");
+
+    // Verify addCairoDays across extreme UTC+13 (Auckland) and UTC-8 (Los Angeles) never skips or duplicates a calendar day
+    const anchorUtc = new Date("2026-12-20T02:00:00Z");
+    for (const tz of ["Pacific/Auckland", "America/Los_Angeles", "Asia/Tokyo", "Europe/London"]) {
+      const d0 = getCairoDateParts(anchorUtc, tz).dateKey;
+      const d1 = getCairoDateParts(addCairoDays(anchorUtc, 1, tz), tz).dateKey;
+      const d2 = getCairoDateParts(addCairoDays(anchorUtc, 2, tz), tz).dateKey;
+      expect(d1 > d0).toBe(true);
+      expect(d2 > d1).toBe(true);
+    }
+
+    // Summer solstice high-latitude check in Stockholm (59.33N) & New York local afternoon check
+    const summerInstant = new Date("2026-06-21T15:00:00Z");
+    const stockholmState = sanitizeState({
+      ...DEFAULT_STATE,
+      location: {
+        lat: 59.3293,
+        lng: 18.0686,
+        tz: "Europe/Stockholm",
+        label: "Stockholm",
+        country: "Sweden",
+        calcMethod: "auto",
+        asrMadhab: "shafi",
+      },
+      locationCustomized: true,
+    });
+    const stockholmDays = buildSevenDayPreview(stockholmState, summerInstant);
+    expect(stockholmDays).toHaveLength(7);
+    for (const slot of stockholmDays[0].slots) {
+      expect(Number.isNaN(slot.prayerTime.getTime())).toBe(false);
+      expect(formatCairoTime(slot.prayerTime, false, "Europe/Stockholm").length).toBeGreaterThan(3);
+    }
+  });
+
+  it("restores pushed-back remaining prayer wirds and supports increasing today's target without altering tomorrow's plan", () => {
+    const now = new Date("2026-12-20T08:00:00Z");
+    const todayKey = "2026-12-20";
+
+    // User logged 17 external/manual pages -> cursor moved to p. 18, normal 20p goal leaves only 3p across the entire day
+    const pushedState = sanitizeState({
+      ...DEFAULT_STATE,
+      cursorPage: 18,
+      bonusPagesByDay: { [todayKey]: 17 },
+    });
+    const pushedDays = buildSevenDayPreview(pushedState, now);
+    const pushedRemaining = pushedDays[0].slots.reduce(
+      (s, sl) => s + sl.assignedPages.length,
+      0
+    );
+    expect(pushedRemaining).toBe(3);
+    expect(pushedDays[0].slots[0].coveredByExtra).toBe(true);
+
+    // User clicks Home Circle Counter -> taps 'Restore Full Remaining Prayer Wirds' (17 + 20 = 37p today)
+    const restoredState = sanitizeState({
+      ...pushedState,
+      todayGoalOverrides: { [todayKey]: 37 },
+    });
+    expect(resolveEffectiveTodayGoal(restoredState, todayKey)).toEqual({
+      baseDailyGoal: 20,
+      effectiveDailyGoal: 37,
+      hasOverride: true,
+    });
+    const restoredDays = buildSevenDayPreview(restoredState, now);
+    expect(restoredDays[0].slots.map((s) => s.assignedPages)).toEqual([
+      [18, 19, 20, 21],
+      [22, 23, 24, 25],
+      [26, 27, 28, 29],
+      [30, 31, 32, 33],
+      [34, 35, 36, 37],
+    ]);
+    // Tomorrow (Day 2) seamlessly resumes normal 20p/day starting at p. 38!
+    expect(restoredDays[1].slots[0].assignedPages).toEqual([38, 39, 40, 41]);
+    expect(restoredDays[1].slots[4].assignedPages).toEqual([54, 55, 56, 57]);
+
+    // User increases today's target even further (+5 extra pages -> 42p today, distributing 25p across 5 prayers = 5p each)
+    const boostedState = sanitizeState({
+      ...pushedState,
+      todayGoalOverrides: { [todayKey]: 42 },
+    });
+    const boostedDays = buildSevenDayPreview(boostedState, now);
+    expect(boostedDays[0].slots.map((s) => s.assignedPages.length)).toEqual([5, 5, 5, 5, 5]);
+    expect(computeStreakAndTodayStats(boostedState, now).effectiveTodayGoal).toBe(42);
+  });
+
+  it("strictly gates conditional header phrases and rotates eligible phrases with weighted randomness without consecutive repeats", () => {
+    const day1Context: HeaderMessageContext = {
+      isArabic: false,
+      skyPhase: "dhuhr",
+      localHour: 13,
+      isFriday: false,
+      cursorPage: 21,
+      daysRemainingForKhatma: 30,
+      pagesReadToday: 20,
+      effectiveDailyGoal: 20,
+      streakDays: 1,
+      priorActiveDaysCount: 0, // Brand new user on Day 1!
+      priorDaysBeatenCount: 0,
+      priorAveragePages: 0,
+    };
+    const day1Ids = buildEligibleHeaderMessages(day1Context).map((m) => m.id);
+    // Must NEVER claim 'did better today than most days' when prior history < 3 days!
+    expect(day1Ids).not.toContain("did_better_today");
+    // Must NEVER claim 'close to Khatm' at page 21!
+    expect(day1Ids).not.toContain("close_to_khatm");
+    expect(day1Ids).not.toContain("khatm_around_corner");
+    // Must NEVER show morning/night/Friday phrases at Wednesday Dhuhr!
+    expect(day1Ids).not.toContain("morning_adhkar");
+    expect(day1Ids).not.toContain("night_dhikr");
+    expect(day1Ids).not.toContain("friday_kahf_salawat");
+    // Today's target IS met (20/20), so today_target_complete IS eligible
+    expect(day1Ids).toContain("today_target_complete");
+
+    // Now simulate an established user on Friday morning near end of Mushaf beating 4 of 5 prior days
+    const strongContext: HeaderMessageContext = {
+      ...day1Context,
+      skyPhase: "fajr",
+      localHour: 6,
+      isFriday: true,
+      cursorPage: 560,
+      daysRemainingForKhatma: 3,
+      pagesReadToday: 18,
+      streakDays: 6,
+      priorActiveDaysCount: 5,
+      priorDaysBeatenCount: 4,
+      priorAveragePages: 12,
+    };
+    const strongIds = buildEligibleHeaderMessages(strongContext).map((m) => m.id);
+    expect(strongIds).toContain("did_better_today");
+    expect(strongIds).toContain("close_to_khatm");
+    expect(strongIds).toContain("morning_adhkar");
+    expect(strongIds).toContain("friday_kahf_salawat");
+    expect(strongIds).toContain("streak_consistency");
+
+    // Verify weighted-random picker produces varied picks and zero back-to-back duplicates
+    let seed = 42;
+    const seededRng = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+    let prevId: string | null = null;
+    const seen = new Set<string>();
+    for (let step = 0; step < 40; step++) {
+      const picked = pickNextHeaderMessage(strongContext, prevId, seededRng);
+      expect(picked.id).not.toBe(prevId);
+      seen.add(picked.id);
+      prevId = picked.id;
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(8);
   });
 });

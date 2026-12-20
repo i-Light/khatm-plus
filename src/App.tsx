@@ -43,11 +43,14 @@ import {
   DEFAULT_TADABBUR_KHATM,
   loadPersistedState,
   loadSyncFallbackState,
-  resolveNearestCityLabel,
   sanitizePrayerPages,
   savePersistedState,
   savePersistedStateSync,
 } from "./lib/storage";
+import {
+  resolveNearestWorldCity,
+  reverseGeocodeLocationOnline,
+} from "./lib/worldLocations";
 import {
   applySlotPagesMutation,
   applyStopKhatmAtPosition,
@@ -62,6 +65,7 @@ import {
 } from "./lib/prayers";
 import {
   getNotificationPermissionStatus,
+  requestNotificationPermissions,
   reschedule48HourNotifications,
 } from "./lib/notifications";
 
@@ -83,6 +87,7 @@ function mutateKhatmTrack(
       completedExtra: prev.completedExtra,
       slotPagesRead: prev.slotPagesRead ?? {},
       bonusPagesByDay: prev.bonusPagesByDay ?? {},
+      todayGoalOverrides: prev.todayGoalOverrides ?? {},
     };
     const patch = updater(current);
     const nextCursorPage = patch.cursorPage ?? current.cursorPage;
@@ -107,6 +112,7 @@ function mutateKhatmTrack(
       completedExtra: patch.completedExtra ?? current.completedExtra,
       slotPagesRead: patch.slotPagesRead ?? current.slotPagesRead,
       bonusPagesByDay: patch.bonusPagesByDay ?? current.bonusPagesByDay,
+      todayGoalOverrides: patch.todayGoalOverrides ?? current.todayGoalOverrides,
     };
   }
 
@@ -124,6 +130,7 @@ function mutateKhatmTrack(
     completedExtra: base.completedExtra ?? {},
     slotPagesRead: base.slotPagesRead ?? {},
     bonusPagesByDay: base.bonusPagesByDay ?? {},
+    todayGoalOverrides: base.todayGoalOverrides ?? {},
   };
   const patch = updater(current);
   const nextCursorPage = patch.cursorPage ?? current.cursorPage;
@@ -161,7 +168,7 @@ export const App: React.FC = () => {
   }>(() => {
     const d = new Date();
     return {
-      dateKey: getCairoDateParts(d).dateKey,
+      dateKey: getCairoDateParts(d, state.location.tz).dateKey,
       anchor: d,
       slotTick: 0,
     };
@@ -251,6 +258,10 @@ export const App: React.FC = () => {
   const [notifPermission, setNotifPermission] = useState<
     "granted" | "denied" | "prompt" | "unsupported"
   >("prompt");
+  const notifPermissionRef = useRef(notifPermission);
+  notifPermissionRef.current = notifPermission;
+  const [showFirstReminderPrompt, setShowFirstReminderPrompt] = useState(false);
+  const reminderPromptTimerRef = useRef<number | null>(null);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -259,7 +270,7 @@ export const App: React.FC = () => {
   const celebrationTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastCairoDateRef = useRef<string>(
-    getCairoDateParts(new Date()).dateKey
+    getCairoDateParts(new Date(), state.location.tz).dateKey
   );
 
   const isArabic = resolveIsArabic(currentLanguage);
@@ -271,6 +282,23 @@ export const App: React.FC = () => {
     if (toastTimerRef.current !== null)
       window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 3200);
+  }, []);
+
+  const maybePromptForRemindersAfterFirstAction = useCallback(() => {
+    if (stateRef.current.reminderPromptDismissed) return;
+    if (notifPermissionRef.current !== "prompt") return;
+    if (reminderPromptTimerRef.current !== null) {
+      window.clearTimeout(reminderPromptTimerRef.current);
+    }
+    reminderPromptTimerRef.current = window.setTimeout(() => {
+      reminderPromptTimerRef.current = null;
+      if (
+        !stateRef.current.reminderPromptDismissed &&
+        notifPermissionRef.current === "prompt"
+      ) {
+        setShowFirstReminderPrompt(true);
+      }
+    }, 900);
   }, []);
 
   const triggerSacredCelebration = useCallback(
@@ -359,19 +387,37 @@ export const App: React.FC = () => {
                   if (cancelled) return;
                   const lat = Number(pos.coords.latitude.toFixed(4));
                   const lng = Number(pos.coords.longitude.toFixed(4));
+                  const nearest = resolveNearestWorldCity(lat, lng);
                   setState((curr) =>
                     curr.locationCustomized
                       ? curr
                       : {
                           ...curr,
                           location: {
+                            ...curr.location,
                             lat,
                             lng,
-                            tz: "Africa/Cairo",
-                            label: resolveNearestCityLabel(lat, lng),
+                            tz: nearest.tz,
+                            label: nearest.label,
+                            country: nearest.country,
                           },
                         }
                   );
+                  void reverseGeocodeLocationOnline(lat, lng, "en").then((geo) => {
+                    if (cancelled || !geo) return;
+                    setState((curr) =>
+                      curr.locationCustomized
+                        ? curr
+                        : {
+                            ...curr,
+                            location: {
+                              ...curr.location,
+                              label: geo.city,
+                              country: geo.country ?? curr.location.country,
+                            },
+                          }
+                    );
+                  });
                 },
                 () => {},
                 { enableHighAccuracy: false, timeout: 5000, maximumAge: 600_000 }
@@ -475,7 +521,10 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [simNowMs, scheduleClock.slotTick, scheduleClock.dateKey, liveSimPreviewTick]
   );
-  const effectiveDateKey = getCairoDateParts(effectiveNow).dateKey;
+  const effectiveDateKey = getCairoDateParts(
+    effectiveNow,
+    state.location.tz
+  ).dateKey;
   const activeKhatmTrack: KhatmTrackId = state.activeKhatmTrack ?? "tilawa";
 
   const tilawaProjectedState = useMemo(
@@ -505,18 +554,20 @@ export const App: React.FC = () => {
       getNextSlotCountdown(
         tilawaSevenDays[0],
         tilawaSevenDays[1],
-        effectiveNow
+        effectiveNow,
+        state.location.tz
       ),
-    [tilawaSevenDays, effectiveNow]
+    [tilawaSevenDays, effectiveNow, state.location.tz]
   );
   const tadabburCountdown = useMemo(
     () =>
       getNextSlotCountdown(
         tadabburSevenDays[0],
         tadabburSevenDays[1],
-        effectiveNow
+        effectiveNow,
+        state.location.tz
       ),
-    [tadabburSevenDays, effectiveNow]
+    [tadabburSevenDays, effectiveNow, state.location.tz]
   );
 
   const tilawaStats = useMemo(
@@ -570,17 +621,17 @@ export const App: React.FC = () => {
     ]
   );
 
-  // Midnight Africa/Cairo rollover + next-slot window expiry watcher (zero 1-second root re-renders!)
+  // Midnight local-timezone rollover + next-slot window expiry watcher (zero 1-second root re-renders!)
   useEffect(() => {
     if (simNowMs !== null) return;
     const windowEndMs = countdown.targetTime.getTime() + 15 * 60_000 + 250;
     const checkRollover = () => {
       const tick = new Date();
-      const cairo = getCairoDateParts(tick);
-      if (cairo.dateKey !== lastCairoDateRef.current) {
-        lastCairoDateRef.current = cairo.dateKey;
+      const localDate = getCairoDateParts(tick, stateRef.current.location.tz);
+      if (localDate.dateKey !== lastCairoDateRef.current) {
+        lastCairoDateRef.current = localDate.dateKey;
         setScheduleClock((c) => ({
-          dateKey: cairo.dateKey,
+          dateKey: localDate.dateKey,
           anchor: tick,
           slotTick: c.slotTick + 1,
         }));
@@ -603,7 +654,7 @@ export const App: React.FC = () => {
     };
   }, [countdown.targetTime, showToast, simNowMs]);
 
-  // Reschedule 48-hour alarm queue whenever spacing, extraSlot, location, or completions change
+  // Reschedule 48-hour alarm queue whenever spacing, extraSlot, location, overrides, or completions change
   useEffect(() => {
     void reschedule48HourNotifications(state, (title) =>
       showToast(title)
@@ -614,6 +665,7 @@ export const App: React.FC = () => {
     state.location,
     state.completedSlots,
     state.completedExtra,
+    state.todayGoalOverrides,
     state.cursorPage,
     showToast,
   ]);
@@ -1068,6 +1120,7 @@ export const App: React.FC = () => {
             ? `اكتمل ورد ${prayerTitleAr} • ${trackNameAr} (${strings.formatNumber(completedCountForToast)} ص)`
             : `${prayerTitleEn} • ${trackNameEn} (${completedCountForToast}p)`
         );
+        maybePromptForRemindersAfterFirstAction();
       }
     },
     [
@@ -1079,6 +1132,7 @@ export const App: React.FC = () => {
       isArabic,
       showToast,
       triggerSacredCelebration,
+      maybePromptForRemindersAfterFirstAction,
       strings,
     ]
   );
@@ -1142,6 +1196,7 @@ export const App: React.FC = () => {
             ? `تم تسجيل ورد السَّحَر (${strings.formatNumber(recordedCount)} ص) وتحديث أوراد اليوم`
             : `Logged Pre-Fajr Sahar (${recordedCount}p) & updated today's schedule`
         );
+        maybePromptForRemindersAfterFirstAction();
       }
     },
     [
@@ -1151,6 +1206,7 @@ export const App: React.FC = () => {
       isArabic,
       showToast,
       triggerSacredCelebration,
+      maybePromptForRemindersAfterFirstAction,
       strings,
     ]
   );
@@ -1360,6 +1416,7 @@ export const App: React.FC = () => {
           ? `تم تسجيل +${stepCount} صفحات إضافية في ${targetTrack === "tadabbur" ? "ختمة التدبر" : "ختمة التلاوة"}`
           : `Logged +${stepCount} extra page${stepCount > 1 ? "s" : ""} toward ${targetTrack === "tadabbur" ? "Khatm Tadabbur" : "Khatm Tilawa"}`
       );
+      maybePromptForRemindersAfterFirstAction();
     },
     [
       activeKhatmTrack,
@@ -1369,6 +1426,7 @@ export const App: React.FC = () => {
       handleToggleSlotDone,
       isArabic,
       showToast,
+      maybePromptForRemindersAfterFirstAction,
     ]
   );
 
@@ -1422,6 +1480,7 @@ export const App: React.FC = () => {
           ? `تم تسجيل ${strings.formatNumber(count)} صفحة وتحديث أوراد اليوم`
           : `Logged ${count} pages & updated today's schedule`
       );
+      maybePromptForRemindersAfterFirstAction();
     },
     [
       activeKhatmTrack,
@@ -1429,7 +1488,41 @@ export const App: React.FC = () => {
       isArabic,
       strings,
       triggerSacredCelebration,
+      maybePromptForRemindersAfterFirstAction,
     ]
+  );
+
+  const handleSetTodayGoalOverride = useCallback(
+    (targetPages: number | null, track?: KhatmTrackId) => {
+      const targetTrack = track ?? activeKhatmTrack;
+      const todayKey = effectiveDateKey;
+      setState((prev) =>
+        mutateKhatmTrack(prev, targetTrack, (curr) => {
+          const nextMap: Record<string, number> = {
+            ...(curr.todayGoalOverrides ?? {}),
+          };
+          if (targetPages === null) {
+            delete nextMap[todayKey];
+          } else {
+            nextMap[todayKey] = Math.max(
+              0,
+              Math.min(604, Math.round(targetPages))
+            );
+          }
+          return { todayGoalOverrides: nextMap };
+        })
+      );
+      showToast(
+        targetPages === null
+          ? isArabic
+            ? "تمت إعادة هدف اليوم إلى الخطة المعتادة"
+            : "Reset today's target to normal daily plan"
+          : isArabic
+            ? `تم تحديث هدف اليوم إلى ${strings.formatNumber(Math.round(targetPages))} صفحة`
+            : `Updated today's target to ${Math.round(targetPages)} pages`
+      );
+    },
+    [activeKhatmTrack, effectiveDateKey, isArabic, showToast, strings]
   );
 
   const handleStopKhatmAtAyah = useCallback(
@@ -1478,6 +1571,7 @@ export const App: React.FC = () => {
             ? `تم تثبيت وقوف الختمة عند ${sName} آية ${verseNumber} (ص ${page})`
             : `Saved Khatm stop at ${sName} v.${verseNumber} (p.${page})`
       );
+      maybePromptForRemindersAfterFirstAction();
     },
     [
       activeWirdSlotId,
@@ -1486,6 +1580,7 @@ export const App: React.FC = () => {
       effectiveDateKey,
       isArabic,
       showToast,
+      maybePromptForRemindersAfterFirstAction,
       strings,
     ]
   );
@@ -1530,6 +1625,7 @@ export const App: React.FC = () => {
           ? `تم إتمام حتى ص ${wrappedPage} (${pagesRecorded} ص) • الختمة الآن عند ص ${nextCursorOut}`
           : `Completed through p. ${wrappedPage} (${pagesRecorded}p) • Khatm at p. ${nextCursorOut}`
       );
+      maybePromptForRemindersAfterFirstAction();
     },
     [
       activeWirdSlotId,
@@ -1538,6 +1634,7 @@ export const App: React.FC = () => {
       effectiveDateKey,
       isArabic,
       triggerSacredCelebration,
+      maybePromptForRemindersAfterFirstAction,
     ]
   );
 
@@ -1761,6 +1858,14 @@ export const App: React.FC = () => {
           }
           onToggleExtraDone={(track) => handleToggleExtraDone(undefined, track)}
           onLogCustomPages={handleLogCustomPages}
+          onSetTodayGoalOverride={handleSetTodayGoalOverride}
+          onUpdateLocation={(location) =>
+            setState((prev) => ({
+              ...prev,
+              location,
+              locationCustomized: true,
+            }))
+          }
           onAdvanceCatchUp={(n, track) =>
             setState((prev) =>
               mutateKhatmTrack(prev, track ?? activeKhatmTrack, (curr) => ({
@@ -1896,8 +2001,10 @@ export const App: React.FC = () => {
             }
             dailyPagesGoal={
               activeWirdSlotId
-                ? dualKhatm[activeWirdTrack].state.dailyPagesGoal || 20
-                : dualKhatm[activeKhatmTrack].state.dailyPagesGoal || 20
+                ? dualKhatm[activeWirdTrack].stats.effectiveTodayGoal ??
+                  (dualKhatm[activeWirdTrack].state.dailyPagesGoal || 20)
+                : stats.effectiveTodayGoal ??
+                  (dualKhatm[activeKhatmTrack].state.dailyPagesGoal || 20)
             }
             onLogFreeWirdPages={handleLogFreeWirdPages}
             onStopKhatmAtAyah={handleStopKhatmAtAyah}
@@ -2098,6 +2205,148 @@ export const App: React.FC = () => {
         colors={colors}
         onDismiss={() => setCelebration(null)}
       />
+
+      {/* Post-First-Khatm-Action Gentle Reminder Activation Prompt */}
+      {showFirstReminderPrompt && (
+        <div
+          role="dialog"
+          aria-modal="false"
+          data-testid="first-khatm-reminder-prompt"
+          dir={isArabic ? "rtl" : "ltr"}
+          style={{
+            position: "fixed",
+            left: 12,
+            right: 12,
+            bottom: "calc(18px + env(safe-area-inset-bottom, 0px))",
+            zIndex: 112,
+            display: "flex",
+            justifyContent: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 460,
+              pointerEvents: "auto",
+              borderRadius: 20,
+              backgroundColor: colors.cardSurface,
+              border: `1.4px solid ${colors.accentEmerald}88`,
+              boxShadow:
+                "0 18px 42px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255,255,255,0.06)",
+              padding: "14px 15px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                <div
+                  style={{
+                    fontSize: 14.2,
+                    fontWeight: 900,
+                    color: colors.textPrimary,
+                  }}
+                >
+                  {isArabic
+                    ? "🔔 تقبّل الله! هل تودّ تفعيل تنبيهات الأوراد؟"
+                    : "🔔 Masha'Allah! Enable Prayer Wird Reminders?"}
+                </div>
+                <div
+                  style={{
+                    fontSize: 12,
+                    lineHeight: 1.45,
+                    color: colors.textSubtle,
+                  }}
+                >
+                  {isArabic
+                    ? "نذكّرك بهدوء بموعد وردك بعد كل صلاة حسب مواقيت مدينتك لتبقى مواظباً على ختمتك."
+                    : "Get gentle post-prayer reminders timed to your local prayer schedule so you stay consistent with your Khatm."}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                data-testid="accept-first-reminder-prompt-btn"
+                className="qt-tap-btn"
+                onClick={async () => {
+                  setShowFirstReminderPrompt(false);
+                  setState((prev) => ({
+                    ...prev,
+                    reminderPromptDismissed: true,
+                  }));
+                  const res = await requestNotificationPermissions();
+                  setNotifPermission(res);
+                  if (res === "granted") {
+                    const alarms = await reschedule48HourNotifications(
+                      stateRef.current,
+                      (title) => showToast(title)
+                    );
+                    setQueuedAlarms(alarms);
+                    showToast(
+                      isArabic
+                        ? "تم تفعيل تنبيهات الأوراد بنجاح"
+                        : "Prayer Wird reminders activated"
+                    );
+                  } else if (res === "denied") {
+                    showToast(
+                      isArabic
+                        ? "التنبيهات محظورة من المتصفح — يمكنك تفعيلها من إعدادات الموقع"
+                        : "Notifications blocked in browser settings"
+                    );
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  minHeight: 38,
+                  borderRadius: 11,
+                  background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
+                  color: "#FFFFFF",
+                  fontSize: 12.6,
+                  fontWeight: 850,
+                }}
+              >
+                {isArabic ? "تفعيل التنبيهات" : "Enable Reminders"}
+              </button>
+
+              <button
+                type="button"
+                data-testid="dismiss-first-reminder-prompt-btn"
+                className="qt-tap-btn"
+                onClick={() => {
+                  setShowFirstReminderPrompt(false);
+                  setState((prev) => ({
+                    ...prev,
+                    reminderPromptDismissed: true,
+                  }));
+                }}
+                style={{
+                  minHeight: 38,
+                  padding: "0 13px",
+                  borderRadius: 11,
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  color: colors.textSubtle,
+                  fontSize: 12.2,
+                  fontWeight: 750,
+                }}
+              >
+                {isArabic ? "ليس الآن" : "Not Now"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toastMsg && <div className="qt-toast">{toastMsg}</div>}
     </>

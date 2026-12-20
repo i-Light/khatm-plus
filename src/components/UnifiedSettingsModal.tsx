@@ -27,11 +27,16 @@ import type {
   QueuedAlarmItem,
 } from "../types";
 import type { DualKhatmOverview } from "./UnifiedHomeScreen";
+import { localizeLocationLabel } from "../lib/storage";
 import {
-  CITY_LOCATION_PRESETS,
-  localizeLocationLabel,
-  resolveNearestCityLabel,
-} from "../lib/storage";
+  PRAYER_CALC_METHODS,
+  resolveConcreteCalcMethod,
+  resolveNearestWorldCity,
+  reverseGeocodeLocationOnline,
+  WORLD_CITY_PRESETS,
+  type AsrMadhabId,
+  type PrayerCalcMethodId,
+} from "../lib/worldLocations";
 import {
   crossCheckAlAdhanMethod5,
   formatCairoTime,
@@ -39,6 +44,7 @@ import {
   resolvePrayerVolumes,
 } from "../lib/prayers";
 import { requestNotificationPermissions } from "../lib/notifications";
+import { WorldLocationModal } from "./WorldLocationModal";
 import {
   BellAlarmIcon,
   CheckCircleIcon,
@@ -295,6 +301,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
   );
   const [showTajweedGuide, setShowTajweedGuide] = useState(false);
   const [showAlarmQueue, setShowAlarmQueue] = useState(false);
+  const [showWorldLocationPicker, setShowWorldLocationPicker] = useState(false);
 
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [crossLoading, setCrossLoading] = useState(false);
@@ -358,6 +365,8 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
     onRefreshNotifPermission(res);
   };
 
+  const activeTz = state.location.tz;
+
   const handleGpsReanchor = () => {
     if (!navigator.geolocation) {
       setGpsStatus(
@@ -365,23 +374,40 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
       );
       return;
     }
-    setGpsStatus(isAr ? "جارٍ تحديد الإحداثيات..." : "Acquiring GPS…");
+    setGpsStatus(isAr ? "جارٍ تحديد الإحداثيات والمنطقة الزمنية..." : "Acquiring GPS & timezone…");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(4));
         const lng = Number(pos.coords.longitude.toFixed(4));
-        const resolvedLabel = resolveNearestCityLabel(lat, lng);
-        onUpdateLocation({
+        const nearest = resolveNearestWorldCity(lat, lng);
+        const baseLoc: AppState["location"] = {
           lat,
           lng,
-          tz: "Africa/Cairo",
-          label: resolvedLabel,
-        });
+          tz: nearest.tz,
+          label: nearest.label,
+          country: nearest.country,
+          calcMethod: state.location.calcMethod ?? "auto",
+          asrMadhab: state.location.asrMadhab ?? "shafi",
+        };
+        onUpdateLocation(baseLoc);
         setGpsStatus(
           isAr
-            ? `تم تحديث الموقع إلى ${localizeLocationLabel(resolvedLabel, true)} (${lat}, ${lng})`
-            : `Updated location to ${localizeLocationLabel(resolvedLabel, false)} (${lat}, ${lng})`
+            ? `تم تحديث الموقع إلى ${localizeLocationLabel(baseLoc.label, true, baseLoc.country)} (${baseLoc.tz})`
+            : `Updated location to ${localizeLocationLabel(baseLoc.label, false, baseLoc.country)} (${baseLoc.tz})`
         );
+        void reverseGeocodeLocationOnline(lat, lng, "en").then((geo) => {
+          if (!geo) return;
+          onUpdateLocation({
+            ...baseLoc,
+            label: geo.city,
+            country: geo.country ?? baseLoc.country,
+          });
+          setGpsStatus(
+            isAr
+              ? `تم التحديد: ${geo.city}${geo.country ? `، ${geo.country}` : ""} (${baseLoc.tz})`
+              : `Located: ${geo.city}${geo.country ? `, ${geo.country}` : ""} (${baseLoc.tz})`
+          );
+        });
       },
       (err) => {
         setGpsStatus(
@@ -400,16 +426,20 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
     try {
       const res = await crossCheckAlAdhanMethod5(
         state.location.lat,
-        state.location.lng
+        state.location.lng,
+        new Date(),
+        state.location.tz,
+        state.location.calcMethod ?? "auto",
+        state.location.asrMadhab ?? "shafi"
       );
       setCrossRows(res.rows);
     } catch (e) {
       setCrossError(
         isAr
-          ? "لا يوجد اتصال بالإنترنت — الحساب المحلي للهيئة المصرية يعمل بدون إنترنت."
+          ? "لا يوجد اتصال بالإنترنت — حساب المواقيت الفلكي المحلي يعمل 100% بدون إنترنت في كل العالم."
           : `Offline (${
               e instanceof Error ? e.message : "unreachable"
-            }) — local adhan-js Egyptian calculation works 100% offline.`
+            }) — local astronomical calculation works 100% offline worldwide.`
       );
     } finally {
       setCrossLoading(false);
@@ -966,9 +996,9 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                                 color: colors.textSubtle,
                               }}
                             >
-                              {formatCairoTime(slot.prayerTime)} →{" "}
+                              {formatCairoTime(slot.prayerTime, false, activeTz)} →{" "}
                               <strong style={{ color: colors.accentEmerald }}>
-                                {formatCairoTime(slot.readingTime)}
+                                {formatCairoTime(slot.readingTime, false, activeTz)}
                               </strong>
                             </div>
                           </div>
@@ -1094,7 +1124,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                           className="tnum"
                           style={{ fontSize: 11.5, color: colors.textSubtle }}
                         >
-                          {formatCairoTime(todaySchedule.extraSlot.readingTime)}{" "}
+                          {formatCairoTime(todaySchedule.extraSlot.readingTime, false, activeTz)}{" "}
                           ({isAr ? "الفجر" : "Fajr"} {state.extraSlot.offsetMin}
                           {isAr ? " د" : "m"})
                         </div>
@@ -1293,7 +1323,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                             <strong>{a.slotLabel}</strong> • {a.pagesLabel}
                           </span>
                           <span style={{ color: colors.textSubtle }}>
-                            {a.dateKey.slice(5)} {formatCairoTime(a.fireAt)}
+                            {a.dateKey.slice(5)} {formatCairoTime(a.fireAt, false, activeTz)}
                           </span>
                         </div>
                       ))}
@@ -1963,17 +1993,41 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                       className="tnum"
                       style={{ fontSize: 12, color: colors.textSubtle }}
                     >
-                      {localizeLocationLabel(state.location.label, isAr)}{" "}
-                      ({state.location.lat}, {state.location.lng})
+                      {localizeLocationLabel(
+                        state.location.label,
+                        isAr,
+                        state.location.country
+                      )}
+                      {state.location.country
+                        ? ` • ${state.location.country}`
+                        : ""}{" "}
+                      • {state.location.tz}
                     </div>
                   </div>
                 </div>
 
+                {/* Featured Global Cities + Full World Search Modal Trigger */}
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {CITY_LOCATION_PRESETS.map((city) => {
+                  {[
+                    "makkah",
+                    "madinah",
+                    "cairo",
+                    "london",
+                    "new_york",
+                    "istanbul",
+                    "dubai",
+                    "jakarta",
+                    "karachi",
+                    "toronto",
+                    "paris",
+                    "sydney",
+                  ].map((cid) => {
+                    const city = WORLD_CITY_PRESETS.find((c) => c.id === cid);
+                    if (!city) return null;
                     const active =
                       state.location.label.toLowerCase() ===
-                      city.labelEn.toLowerCase();
+                        city.labelEn.toLowerCase() &&
+                      state.location.tz === city.tz;
                     return (
                       <button
                         key={city.id}
@@ -1984,11 +2038,14 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                             lng: city.lng,
                             tz: city.tz,
                             label: city.labelEn,
+                            country: city.countryEn,
+                            calcMethod: state.location.calcMethod ?? "auto",
+                            asrMadhab: state.location.asrMadhab ?? "shafi",
                           });
                           setGpsStatus(
                             isAr
-                              ? `تم اختيار ${city.labelAr}`
-                              : `Selected ${city.labelEn}`
+                              ? `تم اختيار ${city.labelAr} (${city.countryAr})`
+                              : `Selected ${city.labelEn} (${city.countryEn})`
                           );
                         }}
                         className="qt-tap-btn"
@@ -2001,7 +2058,9 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                           border: `1px solid ${
                             active ? colors.accentEmerald : colors.pillBorder
                           }`,
-                          color: active ? colors.accentEmerald : colors.textPrimary,
+                          color: active
+                            ? colors.accentEmerald
+                            : colors.textPrimary,
                           fontSize: 11.8,
                           fontWeight: active ? 850 : 700,
                         }}
@@ -2012,7 +2071,118 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                   })}
                 </div>
 
+                {/* Calculation Method & Asr School Row */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr auto",
+                    gap: 7,
+                    alignItems: "center",
+                  }}
+                >
+                  <select
+                    value={state.location.calcMethod ?? "auto"}
+                    onChange={(e) =>
+                      onUpdateLocation({
+                        ...state.location,
+                        calcMethod: e.target.value as PrayerCalcMethodId,
+                      })
+                    }
+                    aria-label={
+                      isAr
+                        ? "جهة حساب المواقيت"
+                        : "Prayer Calculation Method"
+                    }
+                    style={{
+                      width: "100%",
+                      height: 36,
+                      borderRadius: 10,
+                      padding: "0 10px",
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      color: colors.textPrimary,
+                      fontSize: 11.8,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {PRAYER_CALC_METHODS.map((m) => {
+                      const autoConcrete =
+                        m.id === "auto"
+                          ? PRAYER_CALC_METHODS.find(
+                              (opt) =>
+                                opt.id ===
+                                resolveConcreteCalcMethod(
+                                  "auto",
+                                  state.location.lat,
+                                  state.location.lng,
+                                  state.location.tz
+                                )
+                            )
+                          : null;
+                      const suffix = autoConcrete
+                        ? ` (${isAr ? autoConcrete.shortAr : autoConcrete.shortEn})`
+                        : "";
+                      return (
+                        <option key={m.id} value={m.id}>
+                          {(isAr ? m.labelAr : m.labelEn) + suffix}
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextMadhab: AsrMadhabId =
+                        state.location.asrMadhab === "hanafi"
+                          ? "shafi"
+                          : "hanafi";
+                      onUpdateLocation({
+                        ...state.location,
+                        asrMadhab: nextMadhab,
+                      });
+                    }}
+                    className="qt-tap-btn"
+                    style={{
+                      height: 36,
+                      padding: "0 11px",
+                      borderRadius: 10,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      color: colors.textPrimary,
+                      fontSize: 11.4,
+                      fontWeight: 750,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {state.location.asrMadhab === "hanafi"
+                      ? isAr
+                        ? "العصر: حنفي"
+                        : "Asr: Hanafi"
+                      : isAr
+                        ? "العصر: الجمهور"
+                        : "Asr: Standard"}
+                  </button>
+                </div>
+
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowWorldLocationPicker(true)}
+                    className="qt-tap-btn"
+                    style={{
+                      padding: "8px 12px",
+                      borderRadius: 11,
+                      backgroundColor: `${colors.accentGold}1f`,
+                      border: `1px solid ${colors.accentGold}66`,
+                      color: colors.accentGold,
+                      fontSize: 12,
+                      fontWeight: 800,
+                    }}
+                  >
+                    🌍 {isAr ? "بحث في كل مدن العالم" : "Search All World Cities"}
+                  </button>
+
                   <button
                     type="button"
                     onClick={handleGpsReanchor}
@@ -2047,8 +2217,8 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     {crossLoading
                       ? "…"
                       : isAr
-                        ? "مقارنة مع AlAdhan (method=5)"
-                        : "Verify vs AlAdhan (method=5)"}
+                        ? "مقارنة مع AlAdhan"
+                        : "Verify vs AlAdhan"}
                   </button>
                 </div>
 
@@ -2273,6 +2443,15 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
           </div>
         </div>
       </div>
+
+      <WorldLocationModal
+        isOpen={showWorldLocationPicker}
+        location={state.location}
+        isArabic={isAr}
+        colors={colors}
+        onUpdateLocation={onUpdateLocation}
+        onClose={() => setShowWorldLocationPicker(false)}
+      />
 
       {/* Interactive 7-Rule Tajweed Color Guide Modal */}
       {showTajweedGuide && (

@@ -5,68 +5,45 @@ import type {
   KhatmTrackData,
   PrayerId,
 } from "../types";
+import {
+  detectInitialWorldLocation,
+  isValidTimeZone,
+  localizeWorldLocationLabel,
+  PRAYER_CALC_METHODS,
+  resolveNearestWorldCity,
+  WORLD_CITY_PRESETS,
+  type AsrMadhabId,
+  type PrayerCalcMethodId,
+  type WorldCityPreset,
+} from "./worldLocations";
 
 export const STORAGE_KEY = "wird_tilawa_state_v2";
 
-export interface CityLocationPreset {
-  id: string;
-  lat: number;
-  lng: number;
-  tz: "Africa/Cairo";
-  labelEn: string;
-  labelAr: string;
-}
+export type CityLocationPreset = WorldCityPreset;
 
-export const CITY_LOCATION_PRESETS: ReadonlyArray<CityLocationPreset> = [
-  { id: "cairo", lat: 30.0444, lng: 31.2357, tz: "Africa/Cairo", labelEn: "Cairo", labelAr: "القاهرة" },
-  { id: "alexandria", lat: 31.2001, lng: 29.9187, tz: "Africa/Cairo", labelEn: "Alexandria", labelAr: "الإسكندرية" },
-  { id: "giza", lat: 30.0131, lng: 31.2089, tz: "Africa/Cairo", labelEn: "Giza", labelAr: "الجيزة" },
-  { id: "mansoura", lat: 31.0409, lng: 31.3785, tz: "Africa/Cairo", labelEn: "Mansoura", labelAr: "المنصورة" },
-  { id: "tanta", lat: 30.7865, lng: 31.0004, tz: "Africa/Cairo", labelEn: "Tanta", labelAr: "طنطا" },
-  { id: "asyut", lat: 27.1783, lng: 31.1859, tz: "Africa/Cairo", labelEn: "Asyut", labelAr: "أسيوط" },
-  { id: "aswan", lat: 24.0889, lng: 32.8998, tz: "Africa/Cairo", labelEn: "Aswan", labelAr: "أسوان" },
-];
+export const CITY_LOCATION_PRESETS: ReadonlyArray<WorldCityPreset> =
+  WORLD_CITY_PRESETS;
 
-export const DEFAULT_LOCATION_ANCHOR = {
+export const DEFAULT_LOCATION_ANCHOR: AppState["location"] = {
   lat: 30.0444,
   lng: 31.2357,
-  tz: "Africa/Cairo" as const,
+  tz: "Africa/Cairo",
   label: "Cairo",
+  country: "Egypt",
+  calcMethod: "auto",
+  asrMadhab: "shafi",
 };
 
 export function resolveNearestCityLabel(lat: number, lng: number): string {
-  let best: CityLocationPreset | null = null;
-  let bestDistSq = Infinity;
-  for (const c of CITY_LOCATION_PRESETS) {
-    const dLat = lat - c.lat;
-    const dLng = lng - c.lng;
-    const distSq = dLat * dLat + dLng * dLng;
-    if (distSq < bestDistSq) {
-      bestDistSq = distSq;
-      best = c;
-    }
-  }
-  // Within ~0.42 deg (~45 km), use clean city name
-  if (best && bestDistSq <= 0.42 * 0.42) {
-    return best.labelEn;
-  }
-  return "Current Location";
+  return resolveNearestWorldCity(lat, lng).label;
 }
 
-export function localizeLocationLabel(rawLabel: string, isArabic: boolean): string {
-  const trimmed = (rawLabel || "").trim();
-  if (!trimmed) return isArabic ? "القاهرة" : "Cairo";
-  const found = CITY_LOCATION_PRESETS.find(
-    (c) =>
-      c.labelEn.toLowerCase() === trimmed.toLowerCase() ||
-      c.labelAr === trimmed ||
-      c.id === trimmed.toLowerCase()
-  );
-  if (found) return isArabic ? found.labelAr : found.labelEn;
-  if (trimmed === "Current Location" || trimmed.startsWith("GPS (")) {
-    return isArabic ? "موقعي الحالي" : "Current Location";
-  }
-  return trimmed;
+export function localizeLocationLabel(
+  rawLabel: string,
+  isArabic: boolean,
+  countryHint?: string
+): string {
+  return localizeWorldLocationLabel(rawLabel, isArabic, countryHint);
 }
 
 export const DEFAULT_PRAYER_SPACING_MIN: Record<PrayerId, number> = {
@@ -103,11 +80,13 @@ export const DEFAULT_TADABBUR_KHATM: KhatmTrackData = {
   completedExtra: {},
   slotPagesRead: {},
   bonusPagesByDay: {},
+  todayGoalOverrides: {},
 };
 
 export const DEFAULT_STATE: AppState = {
   location: { ...DEFAULT_LOCATION_ANCHOR },
   locationCustomized: false,
+  reminderPromptDismissed: false,
   spacingMin: { ...DEFAULT_PRAYER_SPACING_MIN },
   spacingCustomized: false,
   extraSlot: {
@@ -127,6 +106,7 @@ export const DEFAULT_STATE: AppState = {
   completedExtra: {},
   slotPagesRead: {},
   bonusPagesByDay: {},
+  todayGoalOverrides: {},
   tadabburKhatm: structuredClone(DEFAULT_TADABBUR_KHATM),
   reader: {
     theme: "dark",
@@ -147,9 +127,23 @@ export const DEFAULT_STATE: AppState = {
 };
 
 const PRAYER_IDS: PrayerId[] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
+const VALID_CALC_METHODS = new Set<string>(
+  PRAYER_CALC_METHODS.map((m) => m.id)
+);
 
 function clampInt(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function sanitizeGoalOverrides(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== "object") return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === "number" && Number.isFinite(v)) {
+      out[k] = clampInt(v, 0, 604);
+    }
+  }
+  return out;
 }
 
 function sanitizeCursorAyah(
@@ -245,6 +239,7 @@ function sanitizeTadabburTrack(raw: unknown): KhatmTrackData {
       t.bonusPagesByDay && typeof t.bonusPagesByDay === "object"
         ? t.bonusPagesByDay
         : {},
+    todayGoalOverrides: sanitizeGoalOverrides(t.todayGoalOverrides),
   };
 }
 
@@ -297,25 +292,47 @@ export function sanitizeState(raw: unknown): AppState {
     typeof r.location?.label === "string" &&
     /^\x69mbaba/i.test(r.location.label.trim());
 
+  const lat =
+    typeof r.location?.lat === "number" && Number.isFinite(r.location.lat)
+      ? Math.max(-89.9, Math.min(89.9, r.location.lat))
+      : DEFAULT_LOCATION_ANCHOR.lat;
+  const lng =
+    typeof r.location?.lng === "number" && Number.isFinite(r.location.lng)
+      ? Math.max(-180, Math.min(180, r.location.lng))
+      : DEFAULT_LOCATION_ANCHOR.lng;
+  const rawTz = r.location?.tz;
+  const tz = isValidTimeZone(rawTz)
+    ? rawTz.trim()
+    : resolveNearestWorldCity(lat, lng).tz;
+  const rawCalcMethod = r.location?.calcMethod;
+  const calcMethod: PrayerCalcMethodId =
+    typeof rawCalcMethod === "string" && VALID_CALC_METHODS.has(rawCalcMethod)
+      ? (rawCalcMethod as PrayerCalcMethodId)
+      : "auto";
+  const asrMadhab: AsrMadhabId =
+    r.location?.asrMadhab === "hanafi" ? "hanafi" : "shafi";
+  const country =
+    typeof r.location?.country === "string" && r.location.country.trim()
+      ? r.location.country.trim()
+      : undefined;
+
   return {
     location: isLegacyHardcodedDistrict
       ? { ...DEFAULT_LOCATION_ANCHOR }
       : {
-          lat:
-            typeof r.location?.lat === "number" && Number.isFinite(r.location.lat)
-              ? r.location.lat
-              : DEFAULT_LOCATION_ANCHOR.lat,
-          lng:
-            typeof r.location?.lng === "number" && Number.isFinite(r.location.lng)
-              ? r.location.lng
-              : DEFAULT_LOCATION_ANCHOR.lng,
-          tz: "Africa/Cairo",
+          lat,
+          lng,
+          tz,
           label:
             typeof r.location?.label === "string" && r.location.label.trim()
               ? r.location.label.trim()
               : DEFAULT_LOCATION_ANCHOR.label,
+          country,
+          calcMethod,
+          asrMadhab,
         },
     locationCustomized,
+    reminderPromptDismissed: Boolean(r.reminderPromptDismissed),
     spacingMin,
     spacingCustomized,
     extraSlot: {
@@ -355,6 +372,7 @@ export function sanitizeState(raw: unknown): AppState {
       r.bonusPagesByDay && typeof r.bonusPagesByDay === "object"
         ? r.bonusPagesByDay
         : {},
+    todayGoalOverrides: sanitizeGoalOverrides(r.todayGoalOverrides),
     tadabburKhatm: sanitizeTadabburTrack(r.tadabburKhatm),
     reader: {
       theme:
@@ -403,16 +421,40 @@ export function sanitizeState(raw: unknown): AppState {
   };
 }
 
+function buildFreshInitialWorldState(): AppState {
+  const base = structuredClone(DEFAULT_STATE);
+  base.location = detectInitialWorldLocation();
+  return base;
+}
+
+function maybeAdoptBrowserTimezoneIfUncustomized(state: AppState): AppState {
+  if (state.locationCustomized) return state;
+  const detected = detectInitialWorldLocation();
+  if (
+    detected.tz !== state.location.tz &&
+    state.location.tz === "Africa/Cairo" &&
+    state.location.label === "Cairo"
+  ) {
+    return {
+      ...state,
+      location: detected,
+    };
+  }
+  return state;
+}
+
 export function loadSyncFallbackState(): AppState {
   try {
     const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
     if (raw) {
-      return sanitizeState(JSON.parse(raw));
+      return maybeAdoptBrowserTimezoneIfUncustomized(
+        sanitizeState(JSON.parse(raw))
+      );
     }
   } catch {
     // ignore
   }
-  return structuredClone(DEFAULT_STATE);
+  return buildFreshInitialWorldState();
 }
 
 export async function loadPersistedState(): Promise<AppState> {
@@ -421,7 +463,9 @@ export async function loadPersistedState(): Promise<AppState> {
   try {
     localRaw = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
     if (localRaw) {
-      localCandidate = sanitizeState(JSON.parse(localRaw));
+      localCandidate = maybeAdoptBrowserTimezoneIfUncustomized(
+        sanitizeState(JSON.parse(localRaw))
+      );
     }
   } catch {
     // ignore
@@ -430,7 +474,6 @@ export async function loadPersistedState(): Promise<AppState> {
   try {
     const { value } = await Preferences.get({ key: STORAGE_KEY });
     if (value) {
-      // If localStorage was written synchronously right before unload and differs, prefer the fresher write if localStorage exists in browser
       if (localRaw && localCandidate && localRaw !== value) {
         try {
           await Preferences.set({ key: STORAGE_KEY, value: localRaw });
@@ -439,7 +482,9 @@ export async function loadPersistedState(): Promise<AppState> {
         }
         return localCandidate;
       }
-      const parsed = sanitizeState(JSON.parse(value));
+      const parsed = maybeAdoptBrowserTimezoneIfUncustomized(
+        sanitizeState(JSON.parse(value))
+      );
       try {
         globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(parsed));
       } catch {
@@ -450,7 +495,7 @@ export async function loadPersistedState(): Promise<AppState> {
   } catch {
     // Fall back to localStorage
   }
-  return localCandidate ?? structuredClone(DEFAULT_STATE);
+  return localCandidate ?? buildFreshInitialWorldState();
 }
 
 export function savePersistedStateSync(state: AppState): string {

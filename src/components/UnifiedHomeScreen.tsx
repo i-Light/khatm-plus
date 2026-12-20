@@ -27,14 +27,22 @@ import type {
 import {
   addCairoDays,
   computePagesReadOnDay,
+  computeTodayPrayerAllocations,
   formatCairoTime,
   formatPageRange,
   getCairoDateParts,
   PRAYER_META,
+  resolveEffectiveTodayGoal,
   resolvePrayerVolumes,
   type NextSlotCountdown,
 } from "../lib/prayers";
 import { localizeLocationLabel } from "../lib/storage";
+import { resolveSafeTimeZone } from "../lib/worldLocations";
+import {
+  pickNextHeaderMessage,
+  type HeaderMessageContext,
+} from "../data/headerMessages";
+import { WorldLocationModal } from "./WorldLocationModal";
 import {
   CelestialMihrabBackdrop,
   FivePrayerSegmentedRing,
@@ -69,6 +77,8 @@ export interface DualKhatmTrackBundle {
   stats: {
     pagesReadToday: number;
     slotsDoneToday: number;
+    effectiveTodayGoal?: number;
+    hasTodayGoalOverride?: boolean;
     streakDays: number;
     yesterdayMissedSlots: number;
     projectedFinishDateLabel: string;
@@ -130,6 +140,11 @@ interface UnifiedHomeScreenProps {
     mode?: "set_count" | "add_count";
     track?: KhatmTrackId;
   }) => void;
+  onSetTodayGoalOverride: (
+    targetPages: number | null,
+    track?: KhatmTrackId
+  ) => void;
+  onUpdateLocation: (loc: AppState["location"]) => void;
   onAdvanceCatchUp: (pagesCount: number, track?: KhatmTrackId) => void;
   onOpenSurah: (surahId: number, initialVerse: number) => void;
   onOpenSurahFromVoice: (surahId: number, initialVerse: number) => void;
@@ -188,122 +203,64 @@ const LiveCountdownText: React.FC<{
 });
 
 const HeaderRotatingDhikr: React.FC<{
-  isAr: boolean;
+  context: HeaderMessageContext;
   colors: ThemeColors;
-  cairoHour: number;
-  cursorPage: number;
-  daysRemainingForKhatma: number;
-  didBetterToday: boolean;
-}> = React.memo(
-  ({
-    isAr,
-    colors,
-    cairoHour,
-    cursorPage,
-    daysRemainingForKhatma,
-    didBetterToday,
-  }) => {
-    const phrases = useMemo(() => {
-      const list: string[] = isAr
-        ? [
-            "سبحان الله وبحمده • سبحان الله العظيم",
-            "ما شاء الله لا قوة إلا بالله",
-            "اللهم بارك",
-            "اقرأ وارتقِ",
-            "استحضر النية واقرأ بإخلاص",
-            "اللهم صلِّ وسلِّم على نبينا محمد ﷺ",
-            "حافظ على صلاتك في وقتها",
-            "سارعوا إلى ذكر الله ورحمته ومغفرته",
-          ]
-        : [
-            "SubhanAllah",
-            "Masha'Allah",
-            "Allahumma barik",
-            "Read and ascend",
-            "Remember to read with intention and sincerity",
-            "May Allah’s peace and blessings be upon the Messenger of Allah",
-            "Never miss a prayer",
-            "Hasten for Allah's dhikr, mercy, and forgiveness",
-          ];
+}> = React.memo(({ context, colors }) => {
+  const [current, setCurrent] = useState<{ id: string; text: string; tick: number }>(() => {
+    const initial = pickNextHeaderMessage(context, null);
+    return { ...initial, tick: 0 };
+  });
 
-      if (cairoHour >= 4 && cairoHour < 12) {
-        list.splice(
-          2,
-          0,
-          isAr ? "لا تنسَ أذكار الصباح" : "Remember your morning adhkar"
-        );
-      } else if (cairoHour >= 15 || cairoHour < 4) {
-        list.splice(
-          2,
-          0,
-          isAr ? "لا تنسَ أذكار المساء والليل" : "Remember your night dhikr"
-        );
-      }
+  // Re-evaluate immediately if language changes or current conditional message becomes ineligible
+  useEffect(() => {
+    setCurrent((prev) => {
+      const picked = pickNextHeaderMessage(context, null);
+      // Keep current message if it is still eligible and in the active language; otherwise refresh cleanly
+      const refreshed = pickNextHeaderMessage(context, prev.id);
+      const next = prev.tick === 0 ? picked : refreshed;
+      return { id: next.id, text: next.text, tick: prev.tick + 1 };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [context.isArabic, context.skyPhase, context.isFriday]);
 
-      if (didBetterToday) {
-        list.splice(
-          1,
-          0,
-          isAr
-            ? "قراءتك اليوم أفضل من معظم أيامك، اللهم بارك"
-            : "You did better today than most days"
-        );
-      }
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setCurrent((prev) => {
+        const next = pickNextHeaderMessage(context, prev.id);
+        return { id: next.id, text: next.text, tick: prev.tick + 1 };
+      });
+    }, 6500);
+    return () => window.clearInterval(id);
+  }, [context]);
 
-      if (cursorPage >= 450 || daysRemainingForKhatma <= 7) {
-        list.unshift(
-          isAr
-            ? "أنت قريب من إتمام ختمتك، أبشر"
-            : "You are close to finishing your Khatm",
-          isAr
-            ? "أحسنت، الختمة على الأبواب"
-            : "You are doing great — Khatm is around the corner"
-        );
-      }
-
-      return list;
-    }, [isAr, cairoHour, cursorPage, daysRemainingForKhatma, didBetterToday]);
-
-    const [idx, setIdx] = useState(0);
-
-    useEffect(() => {
-      if (phrases.length <= 1) return;
-      const id = window.setInterval(() => {
-        setIdx((prev) => (prev + 1) % phrases.length);
-      }, 6500);
-      return () => window.clearInterval(id);
-    }, [phrases.length]);
-
-    const currentPhrase = phrases[idx % phrases.length] ?? phrases[0] ?? "";
-
-    return (
-      <div
-        data-testid="header-rotating-dhikr"
+  return (
+    <div
+      data-testid="header-rotating-dhikr"
+      data-message-id={current.id}
+      style={{
+        color: colors.accentGold,
+        fontSize: 11.5,
+        fontWeight: 700,
+        marginTop: 2,
+        minWidth: 0,
+        overflow: "hidden",
+      }}
+    >
+      <span
+        key={current.tick}
+        className="qt-section-enter"
         style={{
-          color: colors.accentGold,
-          fontSize: 11.5,
-          fontWeight: 700,
-          marginTop: 2,
-          minWidth: 0,
+          display: "block",
+          whiteSpace: "nowrap",
           overflow: "hidden",
+          textOverflow: "ellipsis",
         }}
       >
-        <span
-          key={idx}
-          className="qt-section-enter"
-          style={{
-            display: "block",
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
-        >
-          {currentPhrase}
-        </span>
-      </div>
-    );
-  }
-);
+        {current.text}
+      </span>
+    </div>
+  );
+});
 
 export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   state,
@@ -339,6 +296,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   onToggleSlotDone,
   onToggleExtraDone,
   onLogCustomPages,
+  onSetTodayGoalOverride,
+  onUpdateLocation,
   onAdvanceCatchUp,
   onOpenSurah,
   onOpenSurahFromVoice,
@@ -362,8 +321,15 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   const [logInputMode, setLogInputMode] = useState<"count" | "target_page">("count");
   const [logPagesCount, setLogPagesCount] = useState<number>(4);
   const [logTargetPage, setLogTargetPage] = useState<number>(state.cursorPage);
+  const [todayGoalSheetOpen, setTodayGoalSheetOpen] = useState(false);
+  const [draftTodayGoal, setDraftTodayGoal] = useState<number>(state.dailyPagesGoal || 20);
+  const [showWorldLocationModal, setShowWorldLocationModal] = useState(false);
 
   const isAr = strings.isArabic;
+  const activeTz = useMemo(
+    () => resolveSafeTimeZone(state.location.tz),
+    [state.location.tz]
+  );
 
   useEffect(() => {
     void tilawaEngine.refreshModelStatus();
@@ -424,7 +390,18 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     setLogSheetOpen(true);
   };
 
-  const isFriday = useMemo(() => new Date().getDay() === 5, []);
+  const isFriday = useMemo(() => {
+    try {
+      return (
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: activeTz,
+          weekday: "short",
+        }).format(effectiveNow) === "Fri"
+      );
+    } catch {
+      return effectiveNow.getDay() === 5;
+    }
+  }, [activeTz, effectiveNow]);
 
   // Compute exact 30-Juz start/end pages directly from King Fahd Mushaf dataset
   const juzBoundaries = useMemo(() => {
@@ -459,7 +436,17 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     [searchQuery]
   );
 
-  const goalPages = state.dailyPagesGoal || 20;
+  const baseGoalPages = state.dailyPagesGoal || 20;
+  const todayGoalInfo = useMemo(
+    () => resolveEffectiveTodayGoal(state, todaySchedule.dateKey),
+    [state, todaySchedule.dateKey]
+  );
+  const goalPages = todayGoalInfo.effectiveDailyGoal;
+
+  const openTodayGoalAdjuster = () => {
+    setDraftTodayGoal(todayGoalInfo.effectiveDailyGoal);
+    setTodayGoalSheetOpen(true);
+  };
   const mushafPct = Math.min(
     100,
     Math.round(((state.cursorPage - 1) / 604) * 100)
@@ -493,19 +480,20 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
       resolveAstronomicalSkyPhase(
         effectiveNow,
         todaySchedule,
-        countdown.slotId
+        countdown.slotId,
+        activeTz
       ),
-    [effectiveNow, todaySchedule, countdown.slotId]
+    [effectiveNow, todaySchedule, countdown.slotId, activeTz]
   );
 
   const last7Heatmap = useMemo(() => {
     return Array.from({ length: 7 }, (_, i) => {
-      const d = addCairoDays(effectiveNow, i - 6);
-      const parts = getCairoDateParts(d);
+      const d = addCairoDays(effectiveNow, i - 6, activeTz);
+      const parts = getCairoDateParts(d, activeTz);
       const weekday = new Intl.DateTimeFormat(
         isAr ? "ar-EG-u-nu-latn" : "en-US",
         {
-          timeZone: "Africa/Cairo",
+          timeZone: activeTz,
           weekday: "narrow",
         }
       ).format(d);
@@ -519,7 +507,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.completedSlots, isAr, todaySchedule.dateKey]);
+  }, [state.completedSlots, isAr, todaySchedule.dateKey, activeTz]);
 
   const nextVisual = PRAYER_VISUALS[countdown.slotId] ?? PRAYER_VISUALS.fajr;
 
@@ -531,7 +519,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     }
     const greg = toWesternNumerals(
       new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
-        timeZone: "Africa/Cairo",
+        timeZone: activeTz,
         weekday: "short",
         day: "numeric",
         month: "short",
@@ -541,7 +529,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     try {
       hijri = toWesternNumerals(
         new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura-nu-latn", {
-          timeZone: "Africa/Cairo",
+          timeZone: activeTz,
           day: "numeric",
           month: "long",
           year: "numeric",
@@ -552,7 +540,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     }
     return hijri ? `${greg} • ${hijri}` : greg;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAr, todaySchedule]);
+  }, [isAr, todaySchedule, activeTz]);
 
   const localizedCountdownLabel = useMemo(() => {
     if (!isAr) return countdown.label;
@@ -583,28 +571,68 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
     );
   }, [isAr, countdown.sublabel]);
 
-  const cairoHourNow = useMemo(
-    () => getCairoDateParts(effectiveNow).hour,
-    [effectiveNow]
+  const localHourNow = useMemo(
+    () => getCairoDateParts(effectiveNow, activeTz).hour,
+    [effectiveNow, activeTz]
   );
 
-  const didBetterToday = useMemo(() => {
-    if (pagesReadToday <= 0) return false;
-    let sumPrior = 0;
-    let recordedDays = 0;
-    for (let i = 1; i <= 7; i++) {
-      const dKey = getCairoDateParts(addCairoDays(effectiveNow, -i)).dateKey;
+  const headerMessageContext = useMemo((): HeaderMessageContext => {
+    const priorPages: number[] = [];
+    for (let i = 1; i <= 14; i++) {
+      const dKey = getCairoDateParts(
+        addCairoDays(effectiveNow, -i, activeTz),
+        activeTz
+      ).dateKey;
       const p = computePagesReadOnDay(state, dKey);
-      sumPrior += p;
-      if (p > 0) recordedDays++;
+      if (p > 0) {
+        priorPages.push(p);
+      }
     }
-    if (recordedDays === 0) return pagesReadToday >= Math.max(4, Math.round(goalPages * 0.4));
-    return pagesReadToday > sumPrior / recordedDays;
-  }, [pagesReadToday, effectiveNow, state, goalPages]);
+    const priorActiveDaysCount = priorPages.length;
+    const priorDaysBeatenCount = priorPages.filter(
+      (p) => pagesReadToday > p
+    ).length;
+    const priorAveragePages =
+      priorActiveDaysCount > 0
+        ? priorPages.reduce((acc, v) => acc + v, 0) / priorActiveDaysCount
+        : 0;
+
+    return {
+      isArabic: isAr,
+      skyPhase,
+      localHour: localHourNow,
+      isFriday,
+      cursorPage: state.cursorPage,
+      daysRemainingForKhatma,
+      pagesReadToday,
+      effectiveDailyGoal: goalPages,
+      streakDays,
+      priorActiveDaysCount,
+      priorDaysBeatenCount,
+      priorAveragePages,
+    };
+  }, [
+    isAr,
+    skyPhase,
+    localHourNow,
+    isFriday,
+    state,
+    effectiveNow,
+    activeTz,
+    daysRemainingForKhatma,
+    pagesReadToday,
+    goalPages,
+    streakDays,
+  ]);
 
   const localizedLocation = useMemo(
-    () => localizeLocationLabel(state.location.label, isAr),
-    [state.location.label, isAr]
+    () =>
+      localizeLocationLabel(
+        state.location.label,
+        isAr,
+        state.location.country
+      ),
+    [state.location.label, state.location.country, isAr]
   );
 
   const formatRangeLocalized = (pages: number[], scheduledRest = false) => {
@@ -810,12 +838,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       : "Quran & Prayer Wird"}
               </div>
               <HeaderRotatingDhikr
-                isAr={isAr}
+                context={headerMessageContext}
                 colors={colors}
-                cairoHour={cairoHourNow}
-                cursorPage={state.cursorPage}
-                daysRemainingForKhatma={daysRemainingForKhatma}
-                didBetterToday={didBetterToday}
               />
             </div>
           </div>
@@ -836,7 +860,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               title={
                 simulatedNowMs !== null
                   ? `${isAr ? "محاكاة: " : "SIM: "}${toWesternNumerals(
-                      formatCairoTime(effectiveNow)
+                      formatCairoTime(effectiveNow, false, activeTz)
                     )}`
                   : isAr
                     ? "محاكي الوقت والخط الزمني"
@@ -967,6 +991,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   isArabic={isAr}
                   currentTime={effectiveNow}
                   schedule={todaySchedule}
+                  timeZone={activeTz}
                 />
 
                 {/* 1. Top Metadata Row (Date + Location in Card + Streak) */}
@@ -1034,7 +1059,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     <button
                       type="button"
                       data-testid="hero-card-location"
-                      onClick={onOpenSettings}
+                      onClick={() => setShowWorldLocationModal(true)}
                       className="qt-tap-btn"
                       style={{
                         display: "inline-flex",
@@ -1130,6 +1155,13 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       dailyPagesGoal={goalPages}
                       colors={colors}
                       size={68}
+                      testId="hero-counter-ring-btn"
+                      onClick={openTodayGoalAdjuster}
+                      ariaLabel={
+                        isAr
+                          ? `تعديل هدف وأوراد اليوم (${pagesReadToday} من ${goalPages} صفحة)`
+                          : `Adjust today's target & wirds (${pagesReadToday} of ${goalPages} pages)`
+                      }
                     />
 
                     <div style={{ minWidth: 0 }}>
@@ -1199,7 +1231,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       {localizedCountdownSublabel} •{" "}
                       {isAr ? "الورد " : "Wird "}
                       <strong style={{ color: colors.textPrimary }}>
-                        {formatCairoTime(countdown.targetTime)}
+                        {formatCairoTime(countdown.targetTime, false, activeTz)}
                       </strong>
                     </span>
                   </div>
@@ -1785,7 +1817,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                               }}
                             >
                               {formatCairoTime(
-                                todaySchedule.extraSlot.readingTime
+                                todaySchedule.extraSlot.readingTime,
+                                false,
+                                activeTz
                               )}
                             </span>
                             <span>•</span>
@@ -2094,12 +2128,12 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                                 <span>
                                   {isAr ? "الأذان" : "Adhan"}{" "}
                                   <strong style={{ color: colors.textPrimary }}>
-                                    {formatCairoTime(slot.prayerTime)}
+                                    {formatCairoTime(slot.prayerTime, false, activeTz)}
                                   </strong>
                                 </span>
                                 <span>•</span>
                                 <span style={{ color: colors.accentEmerald, fontWeight: 750 }}>
-                                  {isAr ? "الورد" : "Wird"} {formatCairoTime(slot.readingTime)}
+                                  {isAr ? "الورد" : "Wird"} {formatCairoTime(slot.readingTime, false, activeTz)}
                                 </span>
                               </div>
                             </div>
@@ -2411,7 +2445,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                           />
                           <span>
                             ☀ {isAr ? "الشروق" : "Sunrise"}{" "}
-                            {formatCairoTime(todaySchedule.sunrise)}
+                            {formatCairoTime(todaySchedule.sunrise, false, activeTz)}
                           </span>
                           <span
                             style={{
@@ -3210,12 +3244,16 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       {isAr
                         ? toWesternNumerals(
                             new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
-                              timeZone: "Africa/Cairo",
+                              timeZone: activeTz,
                               day: "numeric",
                               month: "short",
                               year: "numeric",
                             }).format(
-                              addCairoDays(new Date(), daysRemainingForKhatma)
+                              addCairoDays(
+                                effectiveNow,
+                                daysRemainingForKhatma,
+                                activeTz
+                              )
                             )
                           )
                         : projectedFinishDateLabel}
@@ -3723,16 +3761,20 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                                     </>
                                   );
                                 }
-                                const dInst = addCairoDays(new Date(), dIdx);
+                                const dInst = addCairoDays(
+                                  effectiveNow,
+                                  dIdx,
+                                  activeTz
+                                );
                                 const wdAr = toWesternNumerals(
                                   new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
-                                    timeZone: "Africa/Cairo",
+                                    timeZone: activeTz,
                                     weekday: "short",
                                   }).format(dInst)
                                 );
                                 const dmAr = toWesternNumerals(
                                   new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
-                                    timeZone: "Africa/Cairo",
+                                    timeZone: activeTz,
                                     day: "numeric",
                                     month: "short",
                                   }).format(dInst)
@@ -3759,7 +3801,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                                 {formatCairoTime(
                                   tableMode === "reading"
                                     ? s.readingTime
-                                    : s.prayerTime
+                                    : s.prayerTime,
+                                  false,
+                                  activeTz
                                 )}
                               </td>
                             ))}
@@ -3956,6 +4000,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
         isOpen={showTimeSim}
         onClose={onToggleTimeSim}
         effectiveNow={effectiveNow}
+        timeZone={activeTz}
         isSimulating={simulatedNowMs !== null}
         isPlaying={simPlaying}
         speed={simSpeed}
@@ -4322,6 +4367,508 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   ? `تأكيد وتسجيل ${effectivePagesToLog} صفحة`
                   : `Confirm & Log ${effectivePagesToLog} Pages`}
               </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Worldwide Location & Calculation Method Quick Modal (from Hero Location Pill) */}
+      <WorldLocationModal
+        isOpen={showWorldLocationModal}
+        location={state.location}
+        isArabic={isAr}
+        colors={colors}
+        onUpdateLocation={(loc) => {
+          onUpdateLocation(loc);
+          onShowToast(
+            isAr
+              ? `تم تحديث الموقع إلى ${localizeLocationLabel(loc.label, true, loc.country)}`
+              : `Location updated to ${localizeLocationLabel(loc.label, false, loc.country)}`
+          );
+        }}
+        onClose={() => setShowWorldLocationModal(false)}
+      />
+
+      {/* Interactive Circle Counter Sheet: Today's Target & Pushed-Back Wird Adjuster */}
+      {todayGoalSheetOpen && (() => {
+        const prayerVols = resolvePrayerVolumes(state);
+        const baseAllocations = PRAYER_META.map((m) =>
+          Math.max(0, Math.round(prayerVols[m.id] ?? 0))
+        );
+        const doneList = state.completedSlots[todaySchedule.dateKey] ?? [];
+        const uncompletedSlots = todaySchedule.slots.filter((s) => !s.done);
+        const sumBaseUncompleted = uncompletedSlots.reduce(
+          (acc, s) => acc + (s.basePageCount ?? 0),
+          0
+        );
+        const currentAssignedUncompleted = uncompletedSlots.reduce(
+          (acc, s) => acc + s.assignedPages.length,
+          0
+        );
+        const pushedBackPages = Math.max(
+          0,
+          sumBaseUncompleted - currentAssignedUncompleted
+        );
+        const restoreFullRemainingTarget = pagesReadToday + sumBaseUncompleted;
+
+        const clampedDraft = Math.max(
+          0,
+          Math.min(604, Math.round(draftTodayGoal))
+        );
+        const previewAlloc = computeTodayPrayerAllocations(
+          baseAllocations,
+          doneList,
+          pagesReadToday,
+          clampedDraft
+        );
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            data-testid="today-goal-sheet"
+            dir={isAr ? "rtl" : "ltr"}
+            onClick={() => setTodayGoalSheetOpen(false)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 98,
+              backgroundColor: "rgba(0, 0, 0, 0.64)",
+              backdropFilter: "blur(4px)",
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "center",
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "100%",
+                maxWidth: 520,
+                maxHeight: "88dvh",
+                overflowY: "auto",
+                borderTopLeftRadius: 24,
+                borderTopRightRadius: 24,
+                backgroundColor: colors.cardSurface,
+                borderTop: `1.5px solid ${colors.cardBorder}`,
+                padding:
+                  "18px 16px calc(22px + env(safe-area-inset-bottom, 0px)) 16px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 13,
+                boxShadow: "0 -14px 36px rgba(0, 0, 0, 0.48)",
+              }}
+            >
+              {/* Header */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                }}
+              >
+                <div>
+                  <div
+                    style={{
+                      fontSize: 16,
+                      fontWeight: 900,
+                      color: colors.textPrimary,
+                    }}
+                  >
+                    {isAr
+                      ? "هدف وأوراد اليوم"
+                      : "Today's Target & Prayer Wirds"}
+                  </div>
+                  <div
+                    className="tnum"
+                    style={{
+                      fontSize: 11.8,
+                      color: colors.textSubtle,
+                      marginTop: 2,
+                    }}
+                  >
+                    {isAr
+                      ? `قرأت اليوم ${pagesReadToday} ص • خطتك المعتادة ${baseGoalPages} ص/يوم`
+                      : `Read ${pagesReadToday}p today • Regular plan ${baseGoalPages}p/day`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTodayGoalSheetOpen(false)}
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    color: colors.textPrimary,
+                    fontWeight: 850,
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* 1-Tap Restore Full Remaining Prayers Banner (whenever manual/Sahar pages pushed down today's prayers!) */}
+              {pushedBackPages > 0 && sumBaseUncompleted > 0 && (
+                <div
+                  className="tnum"
+                  style={{
+                    borderRadius: 14,
+                    padding: "11px 12px",
+                    backgroundColor: `${colors.accentGold}18`,
+                    border: `1.2px solid ${colors.accentGold}66`,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 12.2,
+                      fontWeight: 750,
+                      color: colors.textPrimary,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {isAr
+                      ? `تم تخفيف ${pushedBackPages} ص من صلوات اليوم المتبقية بسبب الصفحات المضافة يدوياً أو السَّحَر. هل تريد قراءة أوراد الصلوات المتبقية كاملة اليوم؟`
+                      : `${pushedBackPages}p of today's remaining prayers were reduced by extra/manual pages. Want to keep your full remaining prayer wirds today?`}
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="restore-pushed-wirds-btn"
+                    onClick={() => {
+                      onSetTodayGoalOverride(
+                        restoreFullRemainingTarget,
+                        activeTrack
+                      );
+                      setTodayGoalSheetOpen(false);
+                    }}
+                    className="qt-tap-btn"
+                    style={{
+                      minHeight: 40,
+                      borderRadius: 11,
+                      padding: "7px 12px",
+                      backgroundColor: colors.accentGold,
+                      color: "#0A101D",
+                      fontSize: 12.5,
+                      fontWeight: 900,
+                    }}
+                  >
+                    {isAr
+                      ? `استعادة أوراد الصلوات المتبقية كاملة (${restoreFullRemainingTarget} ص اليوم)`
+                      : `Restore Full Remaining Prayer Wirds (${restoreFullRemainingTarget}p today)`}
+                  </button>
+                </div>
+              )}
+
+              {/* Stepper & Direct Target Input for Today */}
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 9,
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 12.2,
+                    fontWeight: 800,
+                    color: colors.textSubtle,
+                    textAlign: "center",
+                  }}
+                >
+                  {isAr
+                    ? "إجمالي الصفحات المستهدفة لليوم فقط"
+                    : "Total Pages Target for Today Only"}
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 10,
+                  }}
+                >
+                  <button
+                    type="button"
+                    data-testid="today-goal-minus-btn"
+                    onClick={() =>
+                      setDraftTodayGoal((g) => Math.max(0, g - 1))
+                    }
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: 12,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      color: colors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: 850,
+                    }}
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    data-testid="today-goal-input"
+                    min={0}
+                    max={604}
+                    value={clampedDraft}
+                    onChange={(e) => {
+                      const n = parseInt(e.target.value, 10);
+                      if (!Number.isNaN(n)) {
+                        setDraftTodayGoal(Math.max(0, Math.min(604, n)));
+                      }
+                    }}
+                    className="tnum"
+                    style={{
+                      width: 102,
+                      height: 44,
+                      borderRadius: 12,
+                      textAlign: "center",
+                      fontSize: 19,
+                      fontWeight: 900,
+                      backgroundColor: colors.background,
+                      border: `1.4px solid ${colors.accentEmerald}`,
+                      color: colors.textPrimary,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-testid="today-goal-plus-btn"
+                    onClick={() =>
+                      setDraftTodayGoal((g) => Math.min(604, g + 1))
+                    }
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: 12,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      color: colors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: 850,
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
+
+                {/* Quick Delta Boost Chips (+2, +4, +8, +12, +20) */}
+                <div
+                  className="tnum"
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "center",
+                    gap: 6,
+                  }}
+                >
+                  {[2, 4, 8, 12, 20].map((delta) => (
+                    <button
+                      key={delta}
+                      type="button"
+                      data-testid={`today-goal-add-${delta}`}
+                      onClick={() =>
+                        setDraftTodayGoal((g) =>
+                          Math.min(604, Math.max(g, pagesReadToday) + delta)
+                        )
+                      }
+                      className="qt-tap-btn"
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: 9,
+                        fontSize: 11.8,
+                        fontWeight: 800,
+                        backgroundColor: colors.pillBackground,
+                        border: `1px solid ${colors.pillBorder}`,
+                        color: colors.accentEmerald,
+                      }}
+                    >
+                      +{delta} {isAr ? "ص اليوم" : "p today"}
+                    </button>
+                  ))}
+                  {(todayGoalInfo.hasOverride || clampedDraft !== baseGoalPages) && (
+                    <button
+                      type="button"
+                      data-testid="reset-today-goal-btn"
+                      onClick={() => setDraftTodayGoal(baseGoalPages)}
+                      className="qt-tap-btn"
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: 9,
+                        fontSize: 11.8,
+                        fontWeight: 750,
+                        backgroundColor: colors.pillBackground,
+                        border: `1px solid ${colors.pillBorder}`,
+                        color: colors.textSubtle,
+                      }}
+                    >
+                      {isAr
+                        ? `المعتاد (${baseGoalPages} ص)`
+                        : `Normal (${baseGoalPages}p)`}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Live Per-Prayer Distribution Preview for Today */}
+              <div
+                className="tnum"
+                style={{
+                  borderRadius: 13,
+                  padding: "10px 12px",
+                  backgroundColor: `${colors.accentEmerald}12`,
+                  border: `1px solid ${colors.accentEmerald}3d`,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 7,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    fontSize: 11.8,
+                    fontWeight: 800,
+                    color: colors.textPrimary,
+                  }}
+                >
+                  <span>
+                    {isAr
+                      ? `المتبقي لليوم: ${previewAlloc.remainingNeeded} ص`
+                      : `Remaining today: ${previewAlloc.remainingNeeded}p`}
+                  </span>
+                  <span style={{ color: colors.textSubtle, fontWeight: 700 }}>
+                    {isAr ? "توزيع الصلوات:" : "Today's prayers:"}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(5, 1fr)",
+                    gap: 5,
+                  }}
+                >
+                  {todaySchedule.slots.map((sl, idx) => {
+                    const count = sl.done
+                      ? sl.assignedPages.length
+                      : previewAlloc.uncompletedCounts[idx];
+                    return (
+                      <div
+                        key={sl.id}
+                        style={{
+                          borderRadius: 9,
+                          padding: "5px 4px",
+                          textAlign: "center",
+                          backgroundColor: sl.done
+                            ? `${colors.accentEmerald}22`
+                            : colors.background,
+                          border: `1px solid ${
+                            sl.done ? colors.accentEmerald : colors.cardBorder
+                          }`,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: 10.4,
+                            fontWeight: 750,
+                            color: sl.done
+                              ? colors.accentEmerald
+                              : colors.textSubtle,
+                          }}
+                        >
+                          {isAr ? sl.nameAr : sl.nameEn}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 11.8,
+                            fontWeight: 900,
+                            color: sl.done
+                              ? colors.accentEmerald
+                              : count > 0
+                                ? colors.textPrimary
+                                : colors.textSubtle,
+                          }}
+                        >
+                          {sl.done ? `✓ ${count}` : `${count}${isAr ? " ص" : "p"}`}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Primary Save + Quick Log / Permanent Plan Links */}
+              <button
+                type="button"
+                data-testid="save-today-goal-btn"
+                className="qt-tap-btn tnum"
+                onClick={() => {
+                  const nextOverride =
+                    clampedDraft === baseGoalPages ? null : clampedDraft;
+                  onSetTodayGoalOverride(nextOverride, activeTrack);
+                  setTodayGoalSheetOpen(false);
+                }}
+                style={{
+                  minHeight: 46,
+                  borderRadius: 14,
+                  background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
+                  color: "#FFFFFF",
+                  fontSize: 14,
+                  fontWeight: 900,
+                  boxShadow: `0 8px 20px ${colors.accentEmerald}44`,
+                }}
+              >
+                {isAr
+                  ? `حفظ هدف اليوم (${clampedDraft} صفحة)`
+                  : `Save Today's Target (${clampedDraft} Pages)`}
+              </button>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  fontSize: 11.6,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTodayGoalSheetOpen(false);
+                    openCustomLogSheet("external");
+                  }}
+                  style={{
+                    background: "transparent",
+                    color: colors.accentEmerald,
+                    fontWeight: 800,
+                  }}
+                >
+                  + {isAr ? "تسجيل صفحات مقروءة" : "Log Read Pages"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTodayGoalSheetOpen(false);
+                    setActiveTab("schedule");
+                  }}
+                  style={{
+                    background: "transparent",
+                    color: colors.textSubtle,
+                    fontWeight: 750,
+                  }}
+                >
+                  {isAr
+                    ? "تعديل الخطة اليومية الدائمة ←"
+                    : "Edit permanent daily plan →"}
+                </button>
+              </div>
             </div>
           </div>
         );

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { toWesternNumerals, type AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
 import { formatCairoTime, getCairoDateParts } from "../lib/prayers";
+import { resolveSafeTimeZone } from "../lib/worldLocations";
 import type { ComputedDaySchedule } from "../types";
 import {
   getPrayerAtmosphereCaption,
@@ -12,6 +13,7 @@ export interface TimeSimulatorSidebarProps {
   isOpen: boolean;
   onClose: () => void;
   effectiveNow: Date;
+  timeZone?: string;
   isSimulating: boolean;
   isPlaying: boolean;
   speed: number;
@@ -27,27 +29,28 @@ export interface TimeSimulatorSidebarProps {
 
 const SPEED_OPTIONS: readonly number[] = [1, 60, 300, 900, 1800, 3600];
 
-function dateToCairoMinutesExact(d: Date): number {
-  const p = getCairoDateParts(d);
+function dateToCairoMinutesExact(d: Date, tz = "Africa/Cairo"): number {
+  const p = getCairoDateParts(d, tz);
   return p.hour * 60 + p.minute + d.getUTCSeconds() / 60;
 }
 
 /**
  * Shifts `baseInstant` to `targetMinutesOfDay` (0..1439.98) within the same
- * Africa/Cairo calendar day, handling any UTC/DST offset cleanly.
+ * local calendar day in `tz`, handling any UTC/DST offset cleanly.
  */
 export function setCairoMinutesOnSameDay(
   baseInstant: Date,
-  targetMinutesOfDay: number
+  targetMinutesOfDay: number,
+  tz = "Africa/Cairo"
 ): Date {
   const clampedMin = Math.max(0, Math.min(1439.95, targetMinutesOfDay));
-  const curMin = dateToCairoMinutesExact(baseInstant);
+  const curMin = dateToCairoMinutesExact(baseInstant, tz);
   const deltaMs = Math.round((clampedMin - curMin) * 60_000);
   const candidate = new Date(baseInstant.getTime() + deltaMs);
 
-  // Guard against rare midnight/DST boundary drift so we stay on the intended Cairo date
-  const baseParts = getCairoDateParts(baseInstant);
-  const candParts = getCairoDateParts(candidate);
+  // Guard against rare midnight/DST boundary drift so we stay on the intended calendar date
+  const baseParts = getCairoDateParts(baseInstant, tz);
+  const candParts = getCairoDateParts(candidate, tz);
   if (candParts.dateKey !== baseParts.dateKey) {
     const wantMinFloor = Math.floor(clampedMin);
     const candMinFloor = candParts.hour * 60 + candParts.minute;
@@ -57,10 +60,11 @@ export function setCairoMinutesOnSameDay(
   return candidate;
 }
 
-function formatCairoClockWithSeconds(d: Date): string {
+function formatCairoClockWithSeconds(d: Date, tz = "Africa/Cairo"): string {
+  const safeTz = resolveSafeTimeZone(tz);
   return toWesternNumerals(
     new Intl.DateTimeFormat("en-US", {
-      timeZone: "Africa/Cairo",
+      timeZone: safeTz,
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
@@ -84,6 +88,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
   isOpen,
   onClose,
   effectiveNow,
+  timeZone = "Africa/Cairo",
   isSimulating,
   isPlaying,
   speed,
@@ -97,6 +102,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
   onResetLive,
 }) => {
   const isAr = strings.isArabic;
+  const activeTz = resolveSafeTimeZone(timeZone);
   const [isCompact, setIsCompact] = useState(false);
   const [isWideScreen, setIsWideScreen] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth >= 980 : true
@@ -108,16 +114,18 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const currentMinutes = dateToCairoMinutesExact(effectiveNow);
-  const cairoParts = getCairoDateParts(effectiveNow);
+  const currentMinutes = dateToCairoMinutesExact(effectiveNow, activeTz);
+  const cairoParts = getCairoDateParts(effectiveNow, activeTz);
 
   const milestones = useMemo((): TimelineMilestone[] => {
     const list: TimelineMilestone[] = [];
     const fajrSlot = todaySchedule.slots.find((s) => s.id === "fajr");
     const maghribSlot = todaySchedule.slots.find((s) => s.id === "maghrib");
-    const fajrMin = fajrSlot ? dateToCairoMinutesExact(fajrSlot.prayerTime) : 313;
+    const fajrMin = fajrSlot
+      ? dateToCairoMinutesExact(fajrSlot.prayerTime, activeTz)
+      : 313;
     const maghribMin = maghribSlot
-      ? dateToCairoMinutesExact(maghribSlot.prayerTime)
+      ? dateToCairoMinutesExact(maghribSlot.prayerTime, activeTz)
       : 1019;
     const nightLen = 1440 - maghribMin + fajrMin;
     const saharMin = Math.max(15, fajrMin - nightLen / 3);
@@ -128,7 +136,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
       labelEn: "Last Third • Sahar",
       kindLabelAr: "فلكي",
       kindLabelEn: "Sky",
-      instant: setCairoMinutesOnSameDay(effectiveNow, saharMin),
+      instant: setCairoMinutesOnSameDay(effectiveNow, saharMin, activeTz),
       minutesOfDay: saharMin,
       accent: "#818CF8",
     });
@@ -140,7 +148,10 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
       kindLabelAr: "نافلة",
       kindLabelEn: "Optional",
       instant: todaySchedule.extraSlot.readingTime,
-      minutesOfDay: dateToCairoMinutesExact(todaySchedule.extraSlot.readingTime),
+      minutesOfDay: dateToCairoMinutesExact(
+        todaySchedule.extraSlot.readingTime,
+        activeTz
+      ),
       accent: "#A78BFA",
     });
 
@@ -161,7 +172,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
         kindLabelAr: "أذان",
         kindLabelEn: "Adhan",
         instant: slot.prayerTime,
-        minutesOfDay: dateToCairoMinutesExact(slot.prayerTime),
+        minutesOfDay: dateToCairoMinutesExact(slot.prayerTime, activeTz),
         accent: acc,
       });
       list.push({
@@ -171,7 +182,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
         kindLabelAr: "ورد",
         kindLabelEn: "Wird",
         instant: slot.readingTime,
-        minutesOfDay: dateToCairoMinutesExact(slot.readingTime),
+        minutesOfDay: dateToCairoMinutesExact(slot.readingTime, activeTz),
         accent: colors.accentEmerald,
       });
       if (slot.id === "fajr") {
@@ -182,7 +193,10 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
           kindLabelAr: "شروق",
           kindLabelEn: "Solar",
           instant: todaySchedule.sunrise,
-          minutesOfDay: dateToCairoMinutesExact(todaySchedule.sunrise),
+          minutesOfDay: dateToCairoMinutesExact(
+            todaySchedule.sunrise,
+            activeTz
+          ),
           accent: "#FCD34D",
         });
       }
@@ -194,13 +208,13 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
       labelEn: "Late Night Sanctuary",
       kindLabelAr: "ليل",
       kindLabelEn: "Night",
-      instant: setCairoMinutesOnSameDay(effectiveNow, 23 * 60 + 15),
+      instant: setCairoMinutesOnSameDay(effectiveNow, 23 * 60 + 15, activeTz),
       minutesOfDay: 23 * 60 + 15,
       accent: "#60A5FA",
     });
 
     return list.sort((a, b) => a.minutesOfDay - b.minutesOfDay);
-  }, [todaySchedule, effectiveNow, colors.accentEmerald]);
+  }, [todaySchedule, effectiveNow, colors.accentEmerald, activeTz]);
 
   // Identify current/most-recent milestone along the 24h timeline
   const activeMilestoneId = useMemo(() => {
@@ -291,7 +305,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
               color: colors.textPrimary,
             }}
           >
-            <span>{formatCairoClockWithSeconds(effectiveNow)}</span>
+            <span>{formatCairoClockWithSeconds(effectiveNow, activeTz)}</span>
             <span style={{ color: colors.accentGold, fontSize: 10.5 }}>
               {getPrayerAtmosphereCaption(skyPhase, isAr)}
             </span>
@@ -305,7 +319,11 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
             aria-label={isAr ? "شريط ساعات اليوم" : "Time of day slider"}
             onChange={(e) =>
               onSetSimulatedTime(
-                setCairoMinutesOnSameDay(effectiveNow, Number(e.target.value))
+                setCairoMinutesOnSameDay(
+                  effectiveNow,
+                  Number(e.target.value),
+                  activeTz
+                )
               )
             }
             style={{
@@ -521,7 +539,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
                 lineHeight: 1.1,
               }}
             >
-              {formatCairoClockWithSeconds(effectiveNow)}
+              {formatCairoClockWithSeconds(effectiveNow, activeTz)}
             </div>
             <div
               className="tnum"
@@ -577,11 +595,12 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
             />
             {/* Prayer Milestone Tick Marks on the 24h Track */}
             {todaySchedule.slots.map((sl) => {
-              const pct = (dateToCairoMinutesExact(sl.prayerTime) / 1440) * 100;
+              const pct =
+                (dateToCairoMinutesExact(sl.prayerTime, activeTz) / 1440) * 100;
               return (
                 <span
                   key={sl.id}
-                  title={`${sl.nameEn}: ${formatCairoTime(sl.prayerTime)}`}
+                  title={`${sl.nameEn}: ${formatCairoTime(sl.prayerTime, false, activeTz)}`}
                   style={{
                     position: "absolute",
                     left: `${pct}%`,
@@ -607,7 +626,11 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
               aria-label={isAr ? "منزلق محاكاة ساعات اليوم" : "24-hour day scrubber"}
               onChange={(e) =>
                 onSetSimulatedTime(
-                  setCairoMinutesOnSameDay(effectiveNow, Number(e.target.value))
+                  setCairoMinutesOnSameDay(
+                    effectiveNow,
+                    Number(e.target.value),
+                    activeTz
+                  )
                 )
               }
               style={{
@@ -869,7 +892,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
                     flexShrink: 0,
                   }}
                 >
-                  {toWesternNumerals(formatCairoTime(m.instant))}
+                  {toWesternNumerals(formatCairoTime(m.instant, false, activeTz))}
                 </span>
               </button>
             );

@@ -14,10 +14,11 @@ export function build48HourAlarmPlan(
   state: AppState,
   now: Date = new Date()
 ): QueuedAlarmItem[] {
+  const tz = state.location.tz;
   const todayBuild = buildDaySchedule(state, now, state.cursorPage, now);
   const tomorrowBuild = buildDaySchedule(
     state,
-    addCairoDays(now, 1),
+    addCairoDays(now, 1, tz),
     todayBuild.nextCursorPage,
     now
   );
@@ -126,8 +127,10 @@ export async function reschedule48HourNotifications(
           notifications: plan.map((item) => ({
             id: item.id,
             title: `${item.slotLabel} • ${item.pagesLabel}`,
-            body: `Time for your 4-page Madani Mushaf reading (${formatCairoTime(
-              item.fireAt
+            body: `Time for your Madani Mushaf reading (${formatCairoTime(
+              item.fireAt,
+              false,
+              state.location.tz
             )}).`,
             schedule: {
               at: item.fireAt,
@@ -148,8 +151,10 @@ export async function reschedule48HourNotifications(
     if (delayMs > 0 && delayMs <= 48 * 3600_000) {
       const timer = setTimeout(() => {
         const title = `${item.slotLabel} • ${item.pagesLabel}`;
-        const body = `Open your 4-page Mushaf wird (${formatCairoTime(
-          item.fireAt
+        const body = `Open your Mushaf wird (${formatCairoTime(
+          item.fireAt,
+          false,
+          state.location.tz
         )}).`;
         onInAppReminder?.(title, body);
         if (

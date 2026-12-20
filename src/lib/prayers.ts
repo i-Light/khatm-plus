@@ -1,7 +1,5 @@
 import {
-  CalculationMethod,
   Coordinates,
-  Madhab,
   PrayerTimes,
 } from "adhan";
 import type {
@@ -18,6 +16,14 @@ import {
   DEFAULT_TADABBUR_KHATM,
   sanitizePrayerPages,
 } from "./storage";
+import {
+  buildAdhanCalculationParams,
+  getAlAdhanMethodNumber,
+  getTimeZoneUtcOffsetHours,
+  resolveSafeTimeZone,
+  type AsrMadhabId,
+  type PrayerCalcMethodId,
+} from "./worldLocations";
 
 export const CAIRO_TZ = "Africa/Cairo";
 
@@ -78,6 +84,85 @@ export function resolvePrayerVolumes(state: AppState): Record<PrayerId, number> 
  * so schedule generation, 30-Juz mosaics, streaks, and finish-date timelines
  * run identically across both independent Khatm journeys.
  */
+export function resolveEffectiveTodayGoal(
+  state: AppState,
+  dateKey: string
+): {
+  baseDailyGoal: number;
+  effectiveDailyGoal: number;
+  hasOverride: boolean;
+} {
+  const vols = resolvePrayerVolumes(state);
+  const baseDailyGoal = Math.max(1, sumPrayerVolumes(vols));
+  const rawOverride = state.todayGoalOverrides?.[dateKey];
+  const hasOverride =
+    typeof rawOverride === "number" && Number.isFinite(rawOverride);
+  const effectiveDailyGoal = hasOverride
+    ? Math.max(0, Math.min(604, Math.round(rawOverride!)))
+    : baseDailyGoal;
+  return { baseDailyGoal, effectiveDailyGoal, hasOverride };
+}
+
+export function computeTodayPrayerAllocations(
+  baseAllocations: ReadonlyArray<number>,
+  doneList: ReadonlyArray<PrayerId>,
+  pagesReadToday: number,
+  effectiveDailyGoal: number
+): {
+  uncompletedCounts: number[];
+  sumBaseUncompleted: number;
+  remainingNeeded: number;
+} {
+  const uncompletedCounts = [...baseAllocations];
+  const remainingNeeded = Math.max(0, effectiveDailyGoal - pagesReadToday);
+  const uncompletedIndices = PRAYER_META.map((_, idx) => idx).filter(
+    (idx) => !doneList.includes(PRAYER_META[idx].id)
+  );
+  const sumBaseUncompleted = uncompletedIndices.reduce(
+    (sum, idx) => sum + baseAllocations[idx],
+    0
+  );
+
+  if (uncompletedIndices.length === 0) {
+    return { uncompletedCounts, sumBaseUncompleted, remainingNeeded };
+  }
+
+  let lastCompletedIdx = -1;
+  for (let idx = 0; idx < PRAYER_META.length; idx++) {
+    if (doneList.includes(PRAYER_META[idx].id)) {
+      lastCompletedIdx = idx;
+    }
+  }
+  const orderedUncompleted = [
+    ...uncompletedIndices.filter((idx) => idx > lastCompletedIdx),
+    ...uncompletedIndices.filter((idx) => idx <= lastCompletedIdx),
+  ];
+
+  if (remainingNeeded < sumBaseUncompleted) {
+    let creditToDeduct = sumBaseUncompleted - remainingNeeded;
+    for (const idx of orderedUncompleted) {
+      if (creditToDeduct <= 0) break;
+      const deduct = Math.min(uncompletedCounts[idx], creditToDeduct);
+      uncompletedCounts[idx] -= deduct;
+      creditToDeduct -= deduct;
+    }
+  } else if (remainingNeeded > sumBaseUncompleted) {
+    const extraToAdd = remainingNeeded - sumBaseUncompleted;
+    const activeRecipients = orderedUncompleted.filter(
+      (idx) => baseAllocations[idx] > 0
+    );
+    const recipients =
+      activeRecipients.length > 0 ? activeRecipients : orderedUncompleted;
+    const perSlot = Math.floor(extraToAdd / recipients.length);
+    const rem = extraToAdd % recipients.length;
+    for (let r = 0; r < recipients.length; r++) {
+      uncompletedCounts[recipients[r]] += perSlot + (r < rem ? 1 : 0);
+    }
+  }
+
+  return { uncompletedCounts, sumBaseUncompleted, remainingNeeded };
+}
+
 export function projectStateForTrack(
   state: AppState,
   track: KhatmTrackId
@@ -92,6 +177,7 @@ export function projectStateForTrack(
           : null,
       tilawaPrayerPages: vols,
       dailyPagesGoal: Math.max(1, sumPrayerVolumes(vols)),
+      todayGoalOverrides: state.todayGoalOverrides ?? {},
     };
   }
   const tad = state.tadabburKhatm ?? DEFAULT_TADABBUR_KHATM;
@@ -112,6 +198,7 @@ export function projectStateForTrack(
     completedExtra: tad.completedExtra ?? {},
     slotPagesRead: tad.slotPagesRead ?? {},
     bonusPagesByDay: tad.bonusPagesByDay ?? {},
+    todayGoalOverrides: tad.todayGoalOverrides ?? {},
   };
 }
 
@@ -574,7 +661,10 @@ export function computePagesReadOnDay(state: AppState, dateKey: string): number 
   return total;
 }
 
-export function getCairoDateParts(instant: Date = new Date()): {
+export function getCairoDateParts(
+  instant: Date = new Date(),
+  tz: string = CAIRO_TZ
+): {
   year: number;
   month: number;
   day: number;
@@ -582,8 +672,9 @@ export function getCairoDateParts(instant: Date = new Date()): {
   minute: number;
   dateKey: string;
 } {
+  const safeTz = resolveSafeTimeZone(tz);
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: CAIRO_TZ,
+    timeZone: safeTz,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -609,25 +700,43 @@ export function getCairoDateParts(instant: Date = new Date()): {
   return { year, month, day, hour, minute, dateKey };
 }
 
-export function addCairoDays(baseInstant: Date, daysOffset: number): Date {
-  const { year, month, day } = getCairoDateParts(baseInstant);
-  const utcNoon = Date.UTC(year, month - 1, day + daysOffset, 12, 0, 0);
-  return new Date(utcNoon);
+export function addCairoDays(
+  baseInstant: Date,
+  daysOffset: number,
+  tz: string = CAIRO_TZ
+): Date {
+  const safeTz = resolveSafeTimeZone(tz);
+  const { year, month, day } = getCairoDateParts(baseInstant, safeTz);
+  const approxUtc = new Date(Date.UTC(year, month - 1, day + daysOffset, 12, 0, 0));
+  const offsetHours = getTimeZoneUtcOffsetHours(safeTz, approxUtc);
+  return new Date(
+    Date.UTC(year, month - 1, day + daysOffset, 12, 0, 0) -
+      Math.round(offsetHours * 3_600_000)
+  );
 }
 
-export function formatCairoTime(date: Date, use24h = false): string {
+export function formatCairoTime(
+  date: Date,
+  use24h = false,
+  tz: string = CAIRO_TZ
+): string {
+  const safeTz = resolveSafeTimeZone(tz);
   return new Intl.DateTimeFormat("en-US", {
-    timeZone: CAIRO_TZ,
+    timeZone: safeTz,
     hour: "numeric",
     minute: "2-digit",
     hour12: !use24h,
   }).format(date);
 }
 
-export function formatHijriCairo(date: Date): string {
+export function formatHijriCairo(
+  date: Date,
+  tz: string = CAIRO_TZ
+): string {
+  const safeTz = resolveSafeTimeZone(tz);
   try {
     return new Intl.DateTimeFormat("en-US-u-ca-islamic-umalqura", {
-      timeZone: CAIRO_TZ,
+      timeZone: safeTz,
       day: "numeric",
       month: "long",
       year: "numeric",
@@ -640,7 +749,10 @@ export function formatHijriCairo(date: Date): string {
 export function computeEgyptianPrayerTimesForCairoDay(
   targetDayInstant: Date,
   lat: number,
-  lng: number
+  lng: number,
+  tz: string = CAIRO_TZ,
+  calcMethod: PrayerCalcMethodId = "egyptian",
+  asrMadhab: AsrMadhabId = "shafi"
 ): {
   dateKey: string;
   fajr: Date;
@@ -650,11 +762,20 @@ export function computeEgyptianPrayerTimesForCairoDay(
   maghrib: Date;
   isha: Date;
 } {
-  const { year, month, day, dateKey } = getCairoDateParts(targetDayInstant);
+  const safeTz = resolveSafeTimeZone(tz);
+  const { year, month, day, dateKey } = getCairoDateParts(
+    targetDayInstant,
+    safeTz
+  );
   const localCalendarAnchor = new Date(year, month - 1, day, 12, 0, 0);
   const coords = new Coordinates(lat, lng);
-  const params = CalculationMethod.Egyptian();
-  params.madhab = Madhab.Shafi;
+  const params = buildAdhanCalculationParams(
+    calcMethod,
+    asrMadhab,
+    lat,
+    lng,
+    safeTz
+  );
 
   const pt = new PrayerTimes(coords, localCalendarAnchor, params);
   return {
@@ -678,22 +799,26 @@ export function buildDaySchedule(
   startingCursorPage: number,
   referenceNow: Date = dayInstant
 ): { schedule: ComputedDaySchedule; nextCursorPage: number } {
+  const activeTz = resolveSafeTimeZone(state.location.tz);
   const raw = computeEgyptianPrayerTimesForCairoDay(
     dayInstant,
     state.location.lat,
-    state.location.lng
+    state.location.lng,
+    activeTz,
+    state.location.calcMethod ?? "auto",
+    state.location.asrMadhab ?? "shafi"
   );
   const doneList = state.completedSlots[raw.dateKey] ?? [];
   const extraDone = Boolean(state.completedExtra[raw.dateKey]);
   const rawSavedSlotPages = state.slotPagesRead?.[raw.dateKey] ?? {};
 
   const weekdayShort = new Intl.DateTimeFormat("en-US", {
-    timeZone: CAIRO_TZ,
+    timeZone: activeTz,
     weekday: "short",
   }).format(dayInstant);
 
   const dateLabel = new Intl.DateTimeFormat("en-US", {
-    timeZone: CAIRO_TZ,
+    timeZone: activeTz,
     month: "short",
     day: "numeric",
   }).format(dayInstant);
@@ -702,10 +827,9 @@ export function buildDaySchedule(
   const baseAllocations = PRAYER_META.map((m) =>
     Math.max(0, Math.round(prayerVols[m.id] ?? 0))
   );
-  const dailyGoal = Math.max(1, sumPrayerVolumes(prayerVols));
 
   let runningCursor = wrapMushafPage(startingCursorPage);
-  const todayKey = getCairoDateParts(referenceNow).dateKey;
+  const todayKey = getCairoDateParts(referenceNow, activeTz).dateKey;
   const isToday = raw.dateKey === todayKey;
 
   const savedSlotPages = isToday
@@ -758,50 +882,36 @@ export function buildDaySchedule(
     extraAssignedPages = getPageRangeOfLength(runningCursor, extraVolume);
   }
 
-  // Dynamic allocation for today's remaining uncompleted prayer slots
-  const uncompletedCounts = [...baseAllocations];
+  // Dynamic allocation for today's remaining uncompleted prayer slots (both reduction & override increase)
+  let uncompletedCounts = [...baseAllocations];
   if (isToday) {
     const pagesReadToday = computePagesReadOnDay(state, raw.dateKey);
-    const remainingNeeded = Math.max(0, dailyGoal - pagesReadToday);
-    const uncompletedIndices = PRAYER_META.map((_, idx) => idx).filter(
-      (idx) => !doneList.includes(PRAYER_META[idx].id)
+    const { effectiveDailyGoal } = resolveEffectiveTodayGoal(
+      state,
+      raw.dateKey
     );
-    const sumBaseUncompleted = uncompletedIndices.reduce(
-      (sum, idx) => sum + baseAllocations[idx],
-      0
-    );
-
-    if (uncompletedIndices.length > 0 && remainingNeeded < sumBaseUncompleted) {
-      let creditToDeduct = sumBaseUncompleted - remainingNeeded;
-      let lastCompletedIdx = -1;
-      for (let idx = 0; idx < PRAYER_META.length; idx++) {
-        if (doneList.includes(PRAYER_META[idx].id)) {
-          lastCompletedIdx = idx;
-        }
-      }
-      const orderedUncompleted = [
-        ...uncompletedIndices.filter((idx) => idx > lastCompletedIdx),
-        ...uncompletedIndices.filter((idx) => idx <= lastCompletedIdx),
-      ];
-      for (const idx of orderedUncompleted) {
-        if (creditToDeduct <= 0) break;
-        const deduct = Math.min(uncompletedCounts[idx], creditToDeduct);
-        uncompletedCounts[idx] -= deduct;
-        creditToDeduct -= deduct;
-      }
-    }
+    uncompletedCounts = computeTodayPrayerAllocations(
+      baseAllocations,
+      doneList,
+      pagesReadToday,
+      effectiveDailyGoal
+    ).uncompletedCounts;
   }
 
   const slots: ComputedPrayerSlot[] = PRAYER_META.map((meta, idx) => {
     const prayerTime = raw[meta.id];
-    const spacing = state.spacingMin[meta.id] ?? DEFAULT_PRAYER_SPACING_MIN[meta.id];
+    const spacing =
+      state.spacingMin[meta.id] ?? DEFAULT_PRAYER_SPACING_MIN[meta.id];
     const readingTime = addMinutes(prayerTime, spacing);
     const done = doneList.includes(meta.id);
     const basePageCount = baseAllocations[idx];
-    const scheduledRest = basePageCount === 0 && !done;
+    const targetCount = isToday ? uncompletedCounts[idx] : basePageCount;
+    const scheduledRest =
+      basePageCount === 0 && targetCount === 0 && !done;
 
     let assignedPages: number[];
     let reducedByExtra = 0;
+    let increasedByOverride = 0;
     let coveredByExtra = false;
 
     if (isToday && done) {
@@ -814,13 +924,14 @@ export function buildDaySchedule(
         completedBackCursor = wrapMushafPage(completedBackCursor + len);
       }
     } else if (isToday) {
-      const targetCount = uncompletedCounts[idx];
       assignedPages = getPageRangeOfLength(runningCursor, targetCount);
       if (targetCount > 0) {
         runningCursor = wrapMushafPage(runningCursor + targetCount);
       }
       reducedByExtra = Math.max(0, basePageCount - targetCount);
-      coveredByExtra = !scheduledRest && targetCount === 0 && reducedByExtra > 0;
+      increasedByOverride = Math.max(0, targetCount - basePageCount);
+      coveredByExtra =
+        !scheduledRest && targetCount === 0 && reducedByExtra > 0;
     } else {
       assignedPages = getPageRangeOfLength(runningCursor, basePageCount);
       if (basePageCount > 0) {
@@ -839,6 +950,7 @@ export function buildDaySchedule(
       assignedPages,
       basePageCount,
       reducedByExtra,
+      increasedByOverride,
       coveredByExtra,
       scheduledRest,
     };
@@ -851,7 +963,7 @@ export function buildDaySchedule(
       dateKey: raw.dateKey,
       weekdayShort,
       dateLabel,
-      hijriLabel: formatHijriCairo(dayInstant),
+      hijriLabel: formatHijriCairo(dayInstant, activeTz),
       sunrise: raw.sunrise,
       extraSlot: {
         enabled: state.extraSlot.enabled,
@@ -872,10 +984,11 @@ export function buildSevenDayPreview(
   state: AppState,
   now: Date = new Date()
 ): ComputedDaySchedule[] {
+  const activeTz = resolveSafeTimeZone(state.location.tz);
   const days: ComputedDaySchedule[] = [];
   let cursor = state.cursorPage;
   for (let i = 0; i < 7; i++) {
-    const dayInstant = addCairoDays(now, i);
+    const dayInstant = addCairoDays(now, i, activeTz);
     const { schedule, nextCursorPage } = buildDaySchedule(
       state,
       dayInstant,
@@ -897,14 +1010,21 @@ export function computeStreakAndTodayStats(
   activeSlotsPerDay: number;
   pagesReadToday: number;
   dailyPagesGoal: number;
+  effectiveTodayGoal: number;
+  hasTodayGoalOverride: boolean;
   streakDays: number;
   yesterdayMissedSlots: number;
   projectedFinishDateLabel: string;
   daysRemainingForKhatma: number;
 } {
-  const todayKey = getCairoDateParts(now).dateKey;
+  const activeTz = resolveSafeTimeZone(state.location.tz);
+  const todayKey = getCairoDateParts(now, activeTz).dateKey;
   const prayerVols = resolvePrayerVolumes(state);
   const dailyRate = Math.max(1, sumPrayerVolumes(prayerVols));
+  const { effectiveDailyGoal, hasOverride } = resolveEffectiveTodayGoal(
+    state,
+    todayKey
+  );
   const activeSlotsPerDay = Math.max(
     1,
     PRAYER_META.filter((m) => (prayerVols[m.id] ?? 0) > 0).length
@@ -919,7 +1039,10 @@ export function computeStreakAndTodayStats(
       ? 0
       : -1;
   for (let offset = startOffset; offset >= -365; offset--) {
-    const key = getCairoDateParts(addCairoDays(now, offset)).dateKey;
+    const key = getCairoDateParts(
+      addCairoDays(now, offset, activeTz),
+      activeTz
+    ).dateKey;
     const count =
       (state.completedSlots[key]?.length ?? 0) +
       (state.completedExtra[key] ? 1 : 0) +
@@ -931,7 +1054,10 @@ export function computeStreakAndTodayStats(
     }
   }
 
-  const yesterdayKey = getCairoDateParts(addCairoDays(now, -1)).dateKey;
+  const yesterdayKey = getCairoDateParts(
+    addCairoDays(now, -1, activeTz),
+    activeTz
+  ).dateKey;
   const hasPriorHistory = Object.keys(state.completedSlots).some(
     (k) => k < todayKey
   );
@@ -944,9 +1070,13 @@ export function computeStreakAndTodayStats(
 
   const remainingPages = Math.max(0, 604 - (state.cursorPage - 1));
   const daysRemainingForKhatma = Math.ceil(remainingPages / dailyRate);
-  const finishInstant = addCairoDays(now, Math.max(0, daysRemainingForKhatma));
+  const finishInstant = addCairoDays(
+    now,
+    Math.max(0, daysRemainingForKhatma),
+    activeTz
+  );
   const projectedFinishDateLabel = new Intl.DateTimeFormat("en-US", {
-    timeZone: CAIRO_TZ,
+    timeZone: activeTz,
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -958,6 +1088,8 @@ export function computeStreakAndTodayStats(
     activeSlotsPerDay,
     pagesReadToday,
     dailyPagesGoal: dailyRate,
+    effectiveTodayGoal: effectiveDailyGoal,
+    hasTodayGoalOverride: hasOverride,
     streakDays,
     yesterdayMissedSlots,
     projectedFinishDateLabel,
@@ -978,7 +1110,8 @@ export interface NextSlotCountdown {
 export function getNextSlotCountdown(
   today: ComputedDaySchedule,
   tomorrow: ComputedDaySchedule,
-  now: Date = new Date()
+  now: Date = new Date(),
+  tz: string = CAIRO_TZ
 ): NextSlotCountdown {
   const candidates: Array<{
     label: string;
@@ -1018,7 +1151,7 @@ export function getNextSlotCountdown(
       ) {
         candidates.push({
           label: `${prefix}${s.nameEn} Reading`,
-          sublabel: `Adhan ${formatCairoTime(s.prayerTime)}`,
+          sublabel: `Adhan ${formatCairoTime(s.prayerTime, false, tz)}`,
           targetTime: s.readingTime,
           windowStart: s.prayerTime,
           pages: s.assignedPages,
@@ -1069,7 +1202,10 @@ export function getNextSlotCountdown(
 export async function crossCheckAlAdhanMethod5(
   lat: number,
   lng: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  tz: string = CAIRO_TZ,
+  calcMethod: PrayerCalcMethodId = "auto",
+  asrMadhab: AsrMadhabId = "shafi"
 ): Promise<{
   dateKey: string;
   rows: Array<{
@@ -1079,15 +1215,27 @@ export async function crossCheckAlAdhanMethod5(
     diffMin: number;
   }>;
 }> {
-  const { day, month, year, dateKey } = getCairoDateParts(now);
-  const local = computeEgyptianPrayerTimesForCairoDay(now, lat, lng);
+  const safeTz = resolveSafeTimeZone(tz);
+  const { day, month, year, dateKey } = getCairoDateParts(now, safeTz);
+  const local = computeEgyptianPrayerTimesForCairoDay(
+    now,
+    lat,
+    lng,
+    safeTz,
+    calcMethod,
+    asrMadhab
+  );
+  const methodId = getAlAdhanMethodNumber(calcMethod, lat, lng, safeTz);
+  const school = asrMadhab === "hanafi" ? 1 : 0;
   const url = `https://api.aladhan.com/v1/timings/${String(day).padStart(
     2,
     "0"
   )}-${String(month).padStart(
     2,
     "0"
-  )}-${year}?latitude=${lat}&longitude=${lng}&method=5`;
+  )}-${year}?latitude=${lat}&longitude=${lng}&method=${methodId}&school=${school}&timezonestring=${encodeURIComponent(
+    safeTz
+  )}`;
 
   const res = await fetch(url);
   if (!res.ok) {
@@ -1098,7 +1246,7 @@ export async function crossCheckAlAdhanMethod5(
 
   const to24 = (d: Date) =>
     new Intl.DateTimeFormat("en-GB", {
-      timeZone: CAIRO_TZ,
+      timeZone: safeTz,
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
