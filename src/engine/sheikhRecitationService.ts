@@ -759,6 +759,7 @@ class SheikhRecitationService {
   private aiTrackerHandle: ExternalAudioTrackerHandle | null = null;
   private latestAiWord: TilawaWordPosition | null = null;
   private wordCountCache = new Map<string, number>();
+  private metaMemoryCache = new Map<string, StoredChapterMeta>();
 
   // Download abort controller
   private downloadAbort: AbortController | null = null;
@@ -943,6 +944,7 @@ class SheikhRecitationService {
       // ignore
     }
     if (this.audio) {
+      this.applyPitchPreservation(this.audio);
       this.audio.playbackRate = clamped;
     }
     this.updateState((s) => ({ ...s, playbackRate: clamped }));
@@ -1007,11 +1009,23 @@ class SheikhRecitationService {
     return { remoteAudioUrl, timings };
   }
 
+  private applyPitchPreservation(el: HTMLAudioElement): void {
+    const ext = el as HTMLAudioElement & {
+      preservesPitch?: boolean;
+      mozPreservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+    };
+    ext.preservesPitch = true;
+    ext.mozPreservesPitch = true;
+    ext.webkitPreservesPitch = true;
+  }
+
   private ensureAudioElement(): HTMLAudioElement {
     if (this.audio) return this.audio;
     const el = new Audio();
     el.crossOrigin = "anonymous";
     el.preload = "auto";
+    this.applyPitchPreservation(el);
 
     const isSilentUnlockSrc = () =>
       !el.src || el.src.startsWith("data:audio/wav");
@@ -1377,11 +1391,17 @@ class SheikhRecitationService {
     }));
 
     try {
-      // 1. Check 100% Offline Downloaded Audio + Timings first!
-      const [offlineBlob, savedMeta] = await Promise.all([
+      const metaKey = formatChapterStorageKey(reciter.id, surahId);
+      const memMeta = this.metaMemoryCache.get(metaKey) ?? null;
+      // 1. Check 100% Offline Downloaded Audio + Cached Timings first (ZERO repeated API fetches!)
+      const [offlineBlob, diskMeta] = await Promise.all([
         this.storage.getDownloadedBlob(reciter.id, surahId),
-        this.storage.getMeta(reciter.id, surahId),
+        memMeta ? Promise.resolve(memMeta) : this.storage.getMeta(reciter.id, surahId),
       ]);
+      const savedMeta = memMeta ?? diskMeta;
+      if (savedMeta) {
+        this.metaMemoryCache.set(metaKey, savedMeta);
+      }
       if (token !== this.playToken) return;
 
       let playSrcUrl: string;
@@ -1395,43 +1415,86 @@ class SheikhRecitationService {
           try {
             const fetched = await this.fetchRemoteChapterMeta(reciter, surahId);
             timings = fetched.timings;
-            await this.storage.putMetaOnly({
-              key: formatChapterStorageKey(reciter.id, surahId),
+            const nextMeta: StoredChapterMeta = {
+              key: metaKey,
               reciterId: reciter.id,
               surahId,
               byteLength: offlineBlob.size,
               downloadedAt: savedMeta?.downloadedAt ?? Date.now(),
               remoteAudioUrl: fetched.remoteAudioUrl,
               timings,
-            });
+            };
+            this.metaMemoryCache.set(metaKey, nextMeta);
+            await this.storage.putMetaOnly(nextMeta);
           } catch {
             // offline without timings -> Tilawa AI tap will still track words!
           }
         }
+      } else if (
+        savedMeta &&
+        savedMeta.remoteAudioUrl &&
+        (savedMeta.timings.length > 0 || !reciter.hasWordSegments)
+      ) {
+        this.revokeActiveBlobUrl();
+        playSrcUrl = savedMeta.remoteAudioUrl;
+        timings = savedMeta.timings;
       } else {
         const fetched = await this.fetchRemoteChapterMeta(reciter, surahId);
         if (token !== this.playToken) return;
         this.revokeActiveBlobUrl();
         playSrcUrl = fetched.remoteAudioUrl;
         timings = fetched.timings;
-        // Cache lightweight verse/word timings metadata even when streaming!
-        void this.storage.putMetaOnly({
-          key: formatChapterStorageKey(reciter.id, surahId),
+        const nextMeta: StoredChapterMeta = {
+          key: metaKey,
           reciterId: reciter.id,
           surahId,
           byteLength: 0,
           downloadedAt: 0,
           remoteAudioUrl: fetched.remoteAudioUrl,
           timings,
-        });
+        };
+        this.metaMemoryCache.set(metaKey, nextMeta);
+        // Persist lightweight verse/word timings metadata so subsequent plays start in 0ms without re-downloading!
+        void this.storage.putMetaOnly(nextMeta);
       }
 
       if (token !== this.playToken) return;
       this.activeTimings = timings;
 
+      // Quietly pre-warm next Surah metadata in a multi-Surah Wird playlist
+      const plIdx = this.playlistSurahs.indexOf(surahId);
+      if (plIdx !== -1 && plIdx + 1 < this.playlistSurahs.length) {
+        const nextSid = this.playlistSurahs[plIdx + 1];
+        const nextKey = formatChapterStorageKey(reciter.id, nextSid);
+        if (!this.metaMemoryCache.has(nextKey)) {
+          void this.storage.getMeta(reciter.id, nextSid).then((existing) => {
+            if (existing && existing.remoteAudioUrl) {
+              this.metaMemoryCache.set(nextKey, existing);
+            } else if (navigator.onLine) {
+              void this.fetchRemoteChapterMeta(reciter, nextSid)
+                .then((fetchedNext) => {
+                  const m: StoredChapterMeta = {
+                    key: nextKey,
+                    reciterId: reciter.id,
+                    surahId: nextSid,
+                    byteLength: 0,
+                    downloadedAt: 0,
+                    remoteAudioUrl: fetchedNext.remoteAudioUrl,
+                    timings: fetchedNext.timings,
+                  };
+                  this.metaMemoryCache.set(nextKey, m);
+                  void this.storage.putMetaOnly(m);
+                })
+                .catch(() => {});
+            }
+          });
+        }
+      }
+
       const el = gestureAudioEl;
       el.pause();
       el.src = playSrcUrl;
+      this.applyPitchPreservation(el);
       el.playbackRate = this._state.playbackRate;
       el.load();
 
@@ -1767,6 +1830,7 @@ class SheikhRecitationService {
           remoteAudioUrl,
           timings,
         };
+        this.metaMemoryCache.set(key, meta);
         await this.storage.putDownloadedChapter(meta, mp3Bytes);
 
         const nextMap = {
@@ -1810,8 +1874,9 @@ class SheikhRecitationService {
     reciterId: string,
     surahId: number
   ): Promise<void> {
-    await this.storage.deleteChapter(reciterId, surahId);
     const key = formatChapterStorageKey(reciterId, surahId);
+    this.metaMemoryCache.delete(key);
+    await this.storage.deleteChapter(reciterId, surahId);
     const nextMap = { ...this._state.downloadedChapters };
     delete nextMap[key];
     saveDownloadIndex(nextMap);
@@ -1884,5 +1949,69 @@ export function useSheikhRecitationState(): SheikhRecitationUiState {
   return useSyncExternalStore(
     sheikhRecitationService.subscribe,
     sheikhRecitationService.getState
+  );
+}
+
+export interface SheikhWordTrackingSlice {
+  selectedReciterId: string;
+  isPlaying: boolean;
+  isPaused: boolean;
+  isLoadingAudio: boolean;
+  currentSurahId: number | null;
+  currentAyah: number | null;
+  activeWord: SheikhActiveWord | null;
+  syncSource: SheikhSyncSource;
+  followMode: SheikhFollowMode;
+  repeatMode: SheikhRepeatMode;
+  playbackRate: number;
+  error: string | null;
+}
+
+let cachedWordTrackingSlice: SheikhWordTrackingSlice | null = null;
+
+function getSheikhWordTrackingSlice(): SheikhWordTrackingSlice {
+  const s = sheikhRecitationService.getState();
+  if (
+    cachedWordTrackingSlice &&
+    cachedWordTrackingSlice.selectedReciterId === s.selectedReciterId &&
+    cachedWordTrackingSlice.isPlaying === s.isPlaying &&
+    cachedWordTrackingSlice.isPaused === s.isPaused &&
+    cachedWordTrackingSlice.isLoadingAudio === s.isLoadingAudio &&
+    cachedWordTrackingSlice.currentSurahId === s.currentSurahId &&
+    cachedWordTrackingSlice.currentAyah === s.currentAyah &&
+    cachedWordTrackingSlice.activeWord?.wordKey === s.activeWord?.wordKey &&
+    cachedWordTrackingSlice.syncSource === s.syncSource &&
+    cachedWordTrackingSlice.followMode === s.followMode &&
+    cachedWordTrackingSlice.repeatMode === s.repeatMode &&
+    cachedWordTrackingSlice.playbackRate === s.playbackRate &&
+    cachedWordTrackingSlice.error === s.error
+  ) {
+    return cachedWordTrackingSlice;
+  }
+  cachedWordTrackingSlice = {
+    selectedReciterId: s.selectedReciterId,
+    isPlaying: s.isPlaying,
+    isPaused: s.isPaused,
+    isLoadingAudio: s.isLoadingAudio,
+    currentSurahId: s.currentSurahId,
+    currentAyah: s.currentAyah,
+    activeWord: s.activeWord,
+    syncSource: s.syncSource,
+    followMode: s.followMode,
+    repeatMode: s.repeatMode,
+    playbackRate: s.playbackRate,
+    error: s.error,
+  };
+  return cachedWordTrackingSlice;
+}
+
+/**
+ * High-performance selector hook for Mushaf/Tadabbur screens:
+ * ignores 5.5Hz `currentTimeSec` scrubber ticks so the reader ONLY re-renders on actual word/ayah transitions!
+ */
+export function useSheikhWordTrackingState(): SheikhWordTrackingSlice {
+  return useSyncExternalStore(
+    sheikhRecitationService.subscribe,
+    getSheikhWordTrackingSlice
   );
 }

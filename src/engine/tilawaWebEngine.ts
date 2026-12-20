@@ -514,7 +514,9 @@ export class TilawaWebEngine {
   };
 
   private updateState(updater: (prev: TilawaUiState) => TilawaUiState): void {
-    this._state = updater(this._state);
+    const next = updater(this._state);
+    if (next === this._state) return;
+    this._state = next;
     this.listeners.forEach((l) => l());
   }
 
@@ -1488,8 +1490,10 @@ export class TilawaWebEngine {
             sumSq += chunk[i] * chunk[i];
           }
           const rms = Math.sqrt(sumSq / chunk.length);
-          const level = Math.max(0, Math.min(1, rms * 5.0));
-          this.updateState((s) => ({ ...s, micLevel: level }));
+          const level = Math.round(Math.max(0, Math.min(1, rms * 5.0)) * 20) / 20;
+          if (Math.abs(level - this._state.micLevel) >= 0.12) {
+            this.updateState((s) => ({ ...s, micLevel: level }));
+          }
 
           const targetSess = this.session;
           if (!targetSess) break;
@@ -1676,18 +1680,28 @@ export class TilawaWebEngine {
         }
       }
 
-      if (pos && pos.surah >= 1 && pos.surah <= 114 && pos.ayah > 0) {
-        this.lastLockedWord = pos;
+      const validPos =
+        pos && pos.surah >= 1 && pos.surah <= 114 && pos.ayah > 0 ? pos : null;
+      if (validPos) {
+        this.lastLockedWord = validPos;
       }
-      this.updateState((current) => ({
-        ...current,
-        trackingState: trState,
-        lastHoldOrLossMs: hasHoldOrLoss ? nowMs : current.lastHoldOrLossMs,
-        activeWord:
-          pos && pos.surah >= 1 && pos.surah <= 114 && pos.ayah > 0
-            ? pos
-            : current.activeWord,
-      }));
+      this.updateState((current) => {
+        const nextWord = validPos ?? current.activeWord;
+        const wordUnchanged = nextWord?.wordKey === current.activeWord?.wordKey;
+        if (
+          wordUnchanged &&
+          current.trackingState === trState &&
+          (!hasHoldOrLoss || nowMs - current.lastHoldOrLossMs < 400)
+        ) {
+          return current;
+        }
+        return {
+          ...current,
+          trackingState: trState,
+          lastHoldOrLossMs: hasHoldOrLoss ? nowMs : current.lastHoldOrLossMs,
+          activeWord: nextWord,
+        };
+      });
     } else if (ev.type === "checker") {
       const id = ev.id ?? "";
       const stateStr = ev.state ?? "";
@@ -2038,4 +2052,38 @@ export const tilawaEngine: TilawaWebEngine =
 
 export function useTilawaState(): TilawaUiState {
   return useSyncExternalStore(tilawaEngine.subscribe, tilawaEngine.getState);
+}
+
+let cachedReaderTilawaSlice: TilawaUiState | null = null;
+
+function getReaderTilawaSlice(): TilawaUiState {
+  const s = tilawaEngine.getState();
+  if (
+    cachedReaderTilawaSlice &&
+    cachedReaderTilawaSlice.isModelDownloaded === s.isModelDownloaded &&
+    cachedReaderTilawaSlice.cachedTier === s.cachedTier &&
+    cachedReaderTilawaSlice.isDownloadingModel === s.isDownloadingModel &&
+    cachedReaderTilawaSlice.downloadProgress === s.downloadProgress &&
+    cachedReaderTilawaSlice.isInitializing === s.isInitializing &&
+    cachedReaderTilawaSlice.isListening === s.isListening &&
+    cachedReaderTilawaSlice.isFreeMode === s.isFreeMode &&
+    cachedReaderTilawaSlice.trackingState === s.trackingState &&
+    cachedReaderTilawaSlice.activeWord?.wordKey === s.activeWord?.wordKey &&
+    cachedReaderTilawaSlice.lastHoldOrLossMs === s.lastHoldOrLossMs &&
+    cachedReaderTilawaSlice.mistakes === s.mistakes &&
+    cachedReaderTilawaSlice.latestAlert === s.latestAlert &&
+    cachedReaderTilawaSlice.engineError === s.engineError
+  ) {
+    return cachedReaderTilawaSlice;
+  }
+  cachedReaderTilawaSlice = s;
+  return s;
+}
+
+/**
+ * High-performance reader selector that ignores `micLevel` RMS fluctuations,
+ * waking the Mushaf reader strictly on actual word/ayah/mistake/status transitions.
+ */
+export function useTilawaReaderState(): TilawaUiState {
+  return useSyncExternalStore(tilawaEngine.subscribe, getReaderTilawaSlice);
 }

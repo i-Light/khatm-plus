@@ -1,5 +1,10 @@
 import { Preferences } from "@capacitor/preferences";
-import type { AppState, KhatmTrackData, PrayerId } from "../types";
+import type {
+  AppState,
+  KhatmAyahCursor,
+  KhatmTrackData,
+  PrayerId,
+} from "../types";
 
 export const STORAGE_KEY = "wird_tilawa_state_v2";
 
@@ -28,6 +33,7 @@ export const DEFAULT_TADABBUR_PRAYER_PAGES: Record<PrayerId, number> = {
 
 export const DEFAULT_TADABBUR_KHATM: KhatmTrackData = {
   cursorPage: 1,
+  cursorAyah: null,
   completedKhatmas: 0,
   prayerPages: { ...DEFAULT_TADABBUR_PRAYER_PAGES },
   extraPages: 1,
@@ -49,10 +55,12 @@ export const DEFAULT_STATE: AppState = {
   extraSlot: {
     enabled: true,
     offsetMin: -60,
-    locked: true,
+    locked: false,
+    cursorLockExplicit: false,
   },
   activeKhatmTrack: "tilawa",
   cursorPage: 1,
+  cursorAyah: null,
   completedKhatmas: 0,
   dailyPagesGoal: 20,
   tilawaPrayerPages: { ...DEFAULT_TILAWA_PRAYER_PAGES },
@@ -84,6 +92,31 @@ const PRAYER_IDS: PrayerId[] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
 
 function clampInt(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function sanitizeCursorAyah(
+  raw: unknown,
+  expectedPage: number
+): KhatmAyahCursor | null {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Partial<KhatmAyahCursor>;
+  if (
+    typeof c.surahId !== "number" ||
+    !Number.isFinite(c.surahId) ||
+    typeof c.verseNumber !== "number" ||
+    !Number.isFinite(c.verseNumber) ||
+    typeof c.page !== "number" ||
+    !Number.isFinite(c.page)
+  ) {
+    return null;
+  }
+  const page = clampInt(c.page, 1, 604);
+  if (page !== expectedPage) return null;
+  return {
+    surahId: clampInt(c.surahId, 1, 114),
+    verseNumber: clampInt(c.verseNumber, 1, 286),
+    page,
+  };
 }
 
 export function sanitizePrayerPages(
@@ -131,11 +164,13 @@ function sanitizeTadabburTrack(raw: unknown): KhatmTrackData {
     t.prayerPages,
     DEFAULT_TADABBUR_PRAYER_PAGES
   );
+  const cursorPage = clampInt(t.cursorPage ?? 1, 1, 604);
   return {
-    cursorPage: clampInt(t.cursorPage ?? 1, 1, 604),
+    cursorPage,
+    cursorAyah: sanitizeCursorAyah(t.cursorAyah, cursorPage),
     completedKhatmas: clampInt(t.completedKhatmas ?? 0, 0, 999),
     prayerPages,
-    extraPages: clampInt(t.extraPages ?? 1, 1, 20),
+    extraPages: clampInt(t.extraPages ?? 1, 1, 25),
     completedSlots:
       t.completedSlots && typeof t.completedSlots === "object"
         ? t.completedSlots
@@ -161,6 +196,7 @@ export function sanitizeState(raw: unknown): AppState {
   }
   const r = raw as Partial<AppState>;
   const cursorPage = clampInt(r.cursorPage ?? DEFAULT_STATE.cursorPage, 1, 604);
+  const cursorAyah = sanitizeCursorAyah(r.cursorAyah, cursorPage);
   const activeViewPage = clampInt(
     r.reader?.activeViewPage ?? cursorPage,
     1,
@@ -183,6 +219,13 @@ export function sanitizeState(raw: unknown): AppState {
     (acc, p) => acc + tilawaPrayerPages[p],
     0
   );
+
+  // Migrate legacy states where extraSlot.locked defaulted to true without explicit user choice
+  const explicitCursorLock = Boolean(r.extraSlot?.cursorLockExplicit);
+  const resolvedExtraLocked =
+    explicitCursorLock && typeof r.extraSlot?.locked === "boolean"
+      ? r.extraSlot.locked
+      : false;
 
   return {
     location: {
@@ -211,14 +254,13 @@ export function sanitizeState(raw: unknown): AppState {
         Number.isFinite(r.extraSlot.offsetMin)
           ? clampInt(r.extraSlot.offsetMin, -180, -5)
           : DEFAULT_STATE.extraSlot.offsetMin,
-      locked:
-        typeof r.extraSlot?.locked === "boolean"
-          ? r.extraSlot.locked
-          : DEFAULT_STATE.extraSlot.locked,
+      locked: resolvedExtraLocked,
+      cursorLockExplicit: explicitCursorLock,
     },
     activeKhatmTrack:
       r.activeKhatmTrack === "tadabbur" ? "tadabbur" : "tilawa",
     cursorPage,
+    cursorAyah,
     completedKhatmas: clampInt(r.completedKhatmas ?? 0, 0, 999),
     dailyPagesGoal: tilawaDailySum,
     tilawaPrayerPages,
@@ -300,9 +342,29 @@ export function loadSyncFallbackState(): AppState {
 }
 
 export async function loadPersistedState(): Promise<AppState> {
+  let localCandidate: AppState | null = null;
+  let localRaw: string | null = null;
+  try {
+    localRaw = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
+    if (localRaw) {
+      localCandidate = sanitizeState(JSON.parse(localRaw));
+    }
+  } catch {
+    // ignore
+  }
+
   try {
     const { value } = await Preferences.get({ key: STORAGE_KEY });
     if (value) {
+      // If localStorage was written synchronously right before unload and differs, prefer the fresher write if localStorage exists in browser
+      if (localRaw && localCandidate && localRaw !== value) {
+        try {
+          await Preferences.set({ key: STORAGE_KEY, value: localRaw });
+        } catch {
+          // ignore
+        }
+        return localCandidate;
+      }
       const parsed = sanitizeState(JSON.parse(value));
       try {
         globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(parsed));
@@ -314,16 +376,21 @@ export async function loadPersistedState(): Promise<AppState> {
   } catch {
     // Fall back to localStorage
   }
-  return loadSyncFallbackState();
+  return localCandidate ?? structuredClone(DEFAULT_STATE);
 }
 
-export async function savePersistedState(state: AppState): Promise<void> {
+export function savePersistedStateSync(state: AppState): string {
   const payload = JSON.stringify(state);
   try {
     globalThis.localStorage?.setItem(STORAGE_KEY, payload);
   } catch {
     // ignore
   }
+  return payload;
+}
+
+export async function savePersistedState(state: AppState): Promise<void> {
+  const payload = savePersistedStateSync(state);
   try {
     await Preferences.set({ key: STORAGE_KEY, value: payload });
   } catch {

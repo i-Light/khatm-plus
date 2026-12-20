@@ -5,6 +5,8 @@ import path from "node:path";
 import { DEFAULT_STATE, sanitizeState } from "../lib/storage";
 import { isLoopbackHost, sha256PureJs } from "../engine/tilawaWebEngine";
 import {
+  applySlotPagesMutation,
+  applyStopKhatmAtPosition,
   buildDaySchedule,
   buildSevenDayPreview,
   computeEgyptianPrayerTimesForCairoDay,
@@ -12,9 +14,11 @@ import {
   getFourPageRange,
   getNextSlotCountdown,
   projectStateForTrack,
+  resolvePrayerVolumes,
   sumPrayerVolumes,
   wrapMushafPage,
 } from "../lib/prayers";
+import { formatFineRate } from "../components/SheikhRecitationSheet";
 import { RecitationGuard } from "../engine/recitation-guard";
 import {
   clampMonotonicSheikhWord,
@@ -717,5 +721,142 @@ describe("Offline King Fahd Tajweed & Imbaba Prayer Reader Core", () => {
     // Backward seek (timeMs jumped backward > 60ms) resets cleanly to the seeked word
     const cSeekBack = clampMonotonicSheikhWord(cForward, 2, 1, 1, 200);
     expect(cSeekBack).toEqual({ surah: 2, ayah: 1, word: 1, timeMs: 200 });
+  });
+
+  it("migrates legacy extraSlot.locked=true to unlocked by default unless cursorLockExplicit=true", () => {
+    expect(DEFAULT_STATE.extraSlot.locked).toBe(false);
+
+    const legacySaved = sanitizeState({
+      ...DEFAULT_STATE,
+      extraSlot: {
+        enabled: true,
+        offsetMin: -30,
+        locked: true,
+      },
+    });
+    expect(legacySaved.extraSlot.locked).toBe(false);
+
+    const explicitLocked = sanitizeState({
+      ...DEFAULT_STATE,
+      extraSlot: {
+        enabled: true,
+        offsetMin: -30,
+        locked: true,
+        cursorLockExplicit: true,
+      },
+    });
+    expect(explicitLocked.extraSlot.locked).toBe(true);
+  });
+
+  it("re-sequences out-of-order prayer completions and logs 17 Pre-Fajr Sahar pages even after Fajr is done", () => {
+    const todayKey = "2026-12-16";
+    const now = new Date("2026-12-16T08:00:00Z");
+    let state = sanitizeState({
+      ...DEFAULT_STATE,
+      cursorPage: 1,
+    });
+
+    const toTrack = () => ({
+      cursorPage: state.cursorPage,
+      cursorAyah: state.cursorAyah ?? null,
+      completedKhatmas: state.completedKhatmas,
+      prayerPages: resolvePrayerVolumes(state),
+      extraPages: state.tilawaExtraPages ?? 4,
+      completedSlots: state.completedSlots,
+      completedExtra: state.completedExtra,
+      slotPagesRead: state.slotPagesRead ?? {},
+      bonusPagesByDay: state.bonusPagesByDay ?? {},
+    });
+    const applyPatch = (patch: Partial<ReturnType<typeof toTrack>>) => {
+      state = {
+        ...state,
+        cursorPage: patch.cursorPage ?? state.cursorPage,
+        cursorAyah: "cursorAyah" in patch ? (patch.cursorAyah ?? null) : state.cursorAyah,
+        completedKhatmas: patch.completedKhatmas ?? state.completedKhatmas,
+        completedSlots: patch.completedSlots ?? state.completedSlots,
+        completedExtra: patch.completedExtra ?? state.completedExtra,
+        slotPagesRead: patch.slotPagesRead ?? state.slotPagesRead,
+        bonusPagesByDay: patch.bonusPagesByDay ?? state.bonusPagesByDay,
+      };
+    };
+
+    // 1. User marks Dhuhr first (p. 1-4), then Fajr second -> Fajr becomes 1-4, Dhuhr becomes 5-8 (never inverted!)
+    applyPatch(applySlotPagesMutation(toTrack(), todayKey, "dhuhr", { mode: "toggle", pageCount: 4 }));
+    applyPatch(applySlotPagesMutation(toTrack(), todayKey, "fajr", { mode: "toggle", pageCount: 4 }));
+
+    let sched = buildDaySchedule(state, now, state.cursorPage, now).schedule;
+    expect(state.cursorPage).toBe(9);
+    expect(sched.slots[0].assignedPages).toEqual([1, 2, 3, 4]); // Fajr
+    expect(sched.slots[1].assignedPages).toEqual([5, 6, 7, 8]); // Dhuhr
+    expect(sched.slots[2].assignedPages).toEqual([9, 10, 11, 12]); // Asr
+
+    // 2. User unmarks Dhuhr, then logs 17 pages in Pre-Fajr Sahar AFTER Fajr was already completed!
+    applyPatch(applySlotPagesMutation(toTrack(), todayKey, "dhuhr", { mode: "toggle" }));
+    expect(state.cursorPage).toBe(5);
+    expect(state.slotPagesRead?.[todayKey]?.fajr).toEqual([1, 2, 3, 4]);
+
+    applyPatch(applySlotPagesMutation(toTrack(), todayKey, "extra", { mode: "set_count", pageCount: 17 }));
+    expect(state.cursorPage).toBe(22); // 4 (Fajr) + 17 (Sahar) = 21 pages read -> cursor at 22!
+
+    sched = buildDaySchedule(state, now, state.cursorPage, now).schedule;
+    expect(sched.extraSlot.done).toBe(true);
+    expect(sched.extraSlot.assignedPages).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+    ]);
+    expect(sched.slots[0].assignedPages).toEqual([18, 19, 20, 21]); // Fajr shifted cleanly after Sahar
+    // Remaining prayers (Dhuhr, Asr, Maghrib, Isha) immediately react because 21 >= 20 daily goal!
+    expect(sched.slots[1].coveredByExtra).toBe(true);
+    expect(sched.slots[2].coveredByExtra).toBe(true);
+    expect(sched.slots[3].coveredByExtra).toBe(true);
+    expect(sched.slots[4].coveredByExtra).toBe(true);
+  });
+
+  it("saves exact mid-page Ayah cursor when stopping at a specific verse and records full pages when finishing page 17", () => {
+    const todayKey = "2026-12-16";
+    const baseTrack = {
+      cursorPage: 1,
+      cursorAyah: null,
+      completedKhatmas: 0,
+      prayerPages: { fajr: 4, dhuhr: 4, asr: 4, maghrib: 4, isha: 4 },
+      extraPages: 4,
+      completedSlots: {},
+      completedExtra: {},
+      slotPagesRead: {},
+      bonusPagesByDay: {},
+    };
+
+    // Mid-page stop on Page 3 (Al-Baqarah Ayah 10) after completing pages 1 & 2
+    const midStop = applyStopKhatmAtPosition(baseTrack, todayKey, {
+      surahId: 2,
+      verseNumber: 10,
+      page: 3,
+      isLastVerseOnPage: false,
+      nextVerseOnSamePage: { surahId: 2, verseNumber: 10 },
+      activeSlotId: "fajr",
+    });
+    expect(midStop.pagesRecordedCount).toBe(2); // Pages 1 and 2 completed
+    expect(midStop.newCursorPage).toBe(3);
+    expect(midStop.newCursorAyah).toEqual({ surahId: 2, verseNumber: 10, page: 3 });
+
+    // End-of-page finish at Page 17 from cursorPage 1 -> records all 17 pages and moves cursor to 18
+    const page17Finish = applyStopKhatmAtPosition(baseTrack, todayKey, {
+      surahId: 2,
+      verseNumber: 112,
+      page: 17,
+      isLastVerseOnPage: true,
+      activeSlotId: "extra",
+    });
+    expect(page17Finish.pagesRecordedCount).toBe(17);
+    expect(page17Finish.newCursorPage).toBe(18);
+    expect(page17Finish.newCursorAyah).toBeNull();
+    expect(page17Finish.patch.slotPagesRead?.[todayKey]?.extra).toHaveLength(17);
+  });
+
+  it("formats fine-grained 0.05x playback rates cleanly with Western numerals", () => {
+    expect(formatFineRate(1)).toBe("1.0x");
+    expect(formatFineRate(1.05)).toBe("1.05x");
+    expect(formatFineRate(0.85)).toBe("0.85x");
+    expect(formatFineRate(1.25)).toBe("1.25x");
+    expect(/[\u0660-\u0669]/.test(formatFineRate(1.15))).toBe(false);
   });
 });

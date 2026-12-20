@@ -71,6 +71,11 @@ export interface TadabburStudyViewProps {
   ) => void;
   onCurrentVerseChange?: (verseNumber: number, verseSurahId?: number) => void;
   onBackgroundTap?: () => void;
+  onStopKhatmAtAyah?: (surahId: number, verseNumber: number) => void;
+  onFinishPageAt?: (page: number) => void;
+  onTogglePageBookmark?: (page: number) => void;
+  isPageBookmarked?: (page: number) => boolean;
+  khatmStoppedAtVerseKey?: string | null;
   headerSlot?: React.ReactNode;
   footerSlot?: React.ReactNode;
 }
@@ -166,6 +171,8 @@ interface TadabburVerseCardProps {
   onToggleTab: (verseKey: string, surahId: number, tabId: ActiveAyahStudyTab) => void;
   onSelectEdition: (editionId: string) => void;
   onChangeLangFilter: (filter: "ar" | "en" | "all") => void;
+  isKhatmStopVerse?: boolean;
+  onStopKhatmAtAyah?: (surahId: number, verseNumber: number) => void;
   onToggleBookmark: (surahId: number, verseNumber: number) => void;
   onWordTap: (payload: TadabburWordTapPayload) => void;
   onJumpToConnectedVerse: (
@@ -202,6 +209,8 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
     onToggleTab,
     onSelectEdition,
     onChangeLangFilter,
+    isKhatmStopVerse = false,
+    onStopKhatmAtAyah,
     onToggleBookmark,
     onWordTap,
     onJumpToConnectedVerse,
@@ -381,6 +390,43 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                   ? "☆ علامة"
                   : "☆ Save"}
             </button>
+
+            {onStopKhatmAtAyah && (
+              <button
+                type="button"
+                onClick={() => onStopKhatmAtAyah(vSid, v.verseNumber)}
+                className="qt-tap-btn"
+                title={
+                  isAr
+                    ? "الوقوف عند هذه الآية في الختمة وتحديث الأوراد"
+                    : "Stop Khatm here & update today's prayers"
+                }
+                style={{
+                  padding: "4px 9px",
+                  borderRadius: 999,
+                  border: `1px solid ${
+                    isKhatmStopVerse ? colors.accentEmerald : colors.pillBorder
+                  }`,
+                  background: isKhatmStopVerse
+                    ? `${colors.accentEmerald}26`
+                    : colors.pillBackground,
+                  color: isKhatmStopVerse
+                    ? colors.accentEmerald
+                    : colors.textSubtle,
+                  fontSize: 11.4,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                {isKhatmStopVerse
+                  ? isAr
+                    ? "✓ موضع الختمة"
+                    : "✓ Khatm Stop"
+                  : isAr
+                    ? "📍 توقف هنا"
+                    : "📍 Stop Here"}
+              </button>
+            )}
           </div>
         </div>
 
@@ -731,6 +777,11 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
   onWordTap,
   onJumpToConnectedVerse,
   onCurrentVerseChange,
+  onStopKhatmAtAyah,
+  onFinishPageAt,
+  onTogglePageBookmark,
+  isPageBookmarked,
+  khatmStoppedAtVerseKey = null,
   headerSlot,
   footerSlot,
 }) => {
@@ -1508,52 +1559,104 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                 onToggleTab={handleToggleVerseTab}
                 onSelectEdition={handleSelectEdition}
                 onChangeLangFilter={handleChangeLangFilter}
+                isKhatmStopVerse={khatmStoppedAtVerseKey === v.verseKey}
+                onStopKhatmAtAyah={onStopKhatmAtAyah}
                 onToggleBookmark={stableToggleBookmark}
                 onWordTap={stableWordTap}
                 onJumpToConnectedVerse={stableJumpToConnectedVerse}
               />
 
-              {/* Quiet Single-Line Mushaf Page Marker (Zero mid-Wird popups or buttons!) */}
+              {/* Mushaf Page Footer Marker with Per-Page Bookmark & 1-Tap Page Completion */}
               {isEndOfMushafPage && !(isWirdStream && isVeryLastVerseInStream) && (
                 <div
                   dir={isAr ? "rtl" : "ltr"}
                   style={{
                     margin: "8px 0 14px",
-                    padding: "7px 13px",
-                    borderRadius: 999,
+                    padding: "7px 12px",
+                    borderRadius: 16,
                     border: `1px solid ${colors.cardBorder}`,
                     background: colors.cardSurface,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: 8,
+                    flexWrap: "wrap",
                     fontSize: 11.4,
                     color: colors.textSubtle,
                   }}
                 >
-                  <span style={{ fontWeight: 750, color: colors.textPrimary }}>
-                    {isAr
-                      ? `صفحة ${strings.formatNumber(v.page)} من 604 • الجزء ${strings.formatNumber(v.juz)}`
-                      : `Page ${v.page} of 604 • Juz ${v.juz}`}
-                  </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    <span style={{ fontWeight: 800, color: colors.textPrimary }}>
+                      {isAr
+                        ? `ص ${strings.formatNumber(v.page)} / 604 • ج ${strings.formatNumber(v.juz)}`
+                        : `p. ${v.page} / 604 • Juz ${v.juz}`}
+                    </span>
+                    {stepInWird !== null && totalWirdPages > 0 && (
+                      <span
+                        style={{
+                          fontWeight: 750,
+                          color: colors.accentEmerald,
+                        }}
+                      >
+                        ({strings.formatNumber(stepInWird)}/{strings.formatNumber(totalWirdPages)})
+                      </span>
+                    )}
+                  </div>
 
-                  <span
-                    style={{
-                      fontWeight: 750,
-                      color:
-                        stepInWird !== null
-                          ? colors.accentEmerald
-                          : colors.textSubtle,
-                    }}
-                  >
-                    {stepInWird !== null && totalWirdPages > 0
-                      ? isAr
-                        ? `${strings.formatNumber(stepInWird)} / ${strings.formatNumber(totalWirdPages)} من الورد`
-                        : `${stepInWird} / ${totalWirdPages} of Wird`
-                      : isAr
-                        ? `الحزب ${strings.formatNumber(v.hizb)}`
-                        : `Hizb ${v.hizb}`}
-                  </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    {onTogglePageBookmark && (
+                      <button
+                        type="button"
+                        onClick={() => onTogglePageBookmark(v.page)}
+                        className="qt-tap-btn"
+                        style={{
+                          height: 28,
+                          padding: "0 9px",
+                          borderRadius: 999,
+                          backgroundColor: isPageBookmarked?.(v.page)
+                            ? `${colors.accentGold}24`
+                            : colors.pillBackground,
+                          border: `1px solid ${
+                            isPageBookmarked?.(v.page)
+                              ? colors.accentGold
+                              : colors.pillBorder
+                          }`,
+                          color: isPageBookmarked?.(v.page)
+                            ? colors.accentGold
+                            : colors.textPrimary,
+                          fontSize: 11.2,
+                          fontWeight: 750,
+                        }}
+                      >
+                        {isPageBookmarked?.(v.page)
+                          ? isAr
+                            ? "★ علامة"
+                            : "★ Saved"
+                          : isAr
+                            ? "☆ علامة"
+                            : "☆ Mark"}
+                      </button>
+                    )}
+                    {onFinishPageAt && (
+                      <button
+                        type="button"
+                        onClick={() => onFinishPageAt(v.page)}
+                        className="qt-tap-btn"
+                        style={{
+                          height: 28,
+                          padding: "0 10px",
+                          borderRadius: 999,
+                          backgroundColor: `${colors.accentEmerald}1e`,
+                          border: `1px solid ${colors.accentEmerald}77`,
+                          color: colors.accentEmerald,
+                          fontSize: 11.2,
+                          fontWeight: 800,
+                        }}
+                      >
+                        {isAr ? "✓ أنهيت هنا" : "✓ Finished Here"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </React.Fragment>
@@ -1599,6 +1702,8 @@ export interface AyahStudyBottomSheetProps {
   isBookmarked: boolean;
   playingWbwWordKey?: string | null;
   onToggleBookmark: () => void;
+  onStopKhatmHere?: () => void;
+  isKhatmStopHere?: boolean;
   onClose: () => void;
   onWordTap: (payload: TadabburWordTapPayload) => void;
   onJumpToConnectedVerse: (
@@ -1617,6 +1722,8 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
   isBookmarked,
   playingWbwWordKey = null,
   onToggleBookmark,
+  onStopKhatmHere,
+  isKhatmStopHere = false,
   onClose,
   onWordTap,
   onJumpToConnectedVerse,
@@ -1731,7 +1838,37 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
             </span>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {onStopKhatmHere && (
+              <button
+                type="button"
+                onClick={() => {
+                  onStopKhatmHere();
+                  onClose();
+                }}
+                className="qt-tap-btn"
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  border: `1px solid ${colors.accentEmerald}`,
+                  background: isKhatmStopHere
+                    ? colors.accentEmerald
+                    : `${colors.accentEmerald}20`,
+                  color: isKhatmStopHere ? "#FFFFFF" : colors.accentEmerald,
+                  fontSize: 11.6,
+                  fontWeight: 850,
+                  cursor: "pointer",
+                }}
+              >
+                {isKhatmStopHere
+                  ? isAr
+                    ? "✓ موضع الختمة"
+                    : "✓ Khatm Stop"
+                  : isAr
+                    ? "📍 الوقوف هنا في الختمة"
+                    : "📍 Stop Khatm Here"}
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleBookmark}

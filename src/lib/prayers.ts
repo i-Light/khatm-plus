@@ -8,6 +8,8 @@ import type {
   AppState,
   ComputedDaySchedule,
   ComputedPrayerSlot,
+  KhatmAyahCursor,
+  KhatmTrackData,
   KhatmTrackId,
   PrayerId,
 } from "../types";
@@ -83,6 +85,10 @@ export function projectStateForTrack(
     const vols = resolvePrayerVolumes(state);
     return {
       ...state,
+      cursorAyah:
+        state.cursorAyah && state.cursorAyah.page === state.cursorPage
+          ? state.cursorAyah
+          : null,
       tilawaPrayerPages: vols,
       dailyPagesGoal: Math.max(1, sumPrayerVolumes(vols)),
     };
@@ -93,6 +99,10 @@ export function projectStateForTrack(
     ...state,
     activeKhatmTrack: "tadabbur",
     cursorPage: tad.cursorPage,
+    cursorAyah:
+      tad.cursorAyah && tad.cursorAyah.page === tad.cursorPage
+        ? tad.cursorAyah
+        : null,
     completedKhatmas: tad.completedKhatmas ?? 0,
     dailyPagesGoal: Math.max(1, sumPrayerVolumes(vols)),
     tilawaPrayerPages: vols,
@@ -101,6 +111,439 @@ export function projectStateForTrack(
     completedExtra: tad.completedExtra ?? {},
     slotPagesRead: tad.slotPagesRead ?? {},
     bonusPagesByDay: tad.bonusPagesByDay ?? {},
+  };
+}
+
+/**
+ * When multiple slots on the same day (e.g. Pre-Fajr Sahar added after Fajr,
+ * or Fajr marked after Dhuhr) cover a single contiguous block of Mushaf pages
+ * ending right before `cursorPage`, re-sequences their saved page arrays in
+ * strict chronological order (`extra` -> `fajr` -> `dhuhr` -> `asr` -> `maghrib` -> `isha`)
+ * while preserving each slot's exact page count—preventing inverted displays like
+ * Fajr showing p. 5–8 above Dhuhr showing p. 1–4.
+ */
+function isDayMapContiguousWithCursor(
+  dayMap: Partial<Record<PrayerId | "extra", number[]>>,
+  doneSlots: PrayerId[],
+  extraDone: boolean,
+  cursorPage: number
+): boolean {
+  const orderedKeys: Array<PrayerId | "extra"> = [];
+  if (extraDone && Array.isArray(dayMap.extra) && dayMap.extra.length > 0) {
+    orderedKeys.push("extra");
+  }
+  for (const m of PRAYER_META) {
+    if (
+      doneSlots.includes(m.id) &&
+      Array.isArray(dayMap[m.id]) &&
+      (dayMap[m.id]?.length ?? 0) > 0
+    ) {
+      orderedKeys.push(m.id);
+    }
+  }
+  if (orderedKeys.length === 0) return true;
+  const totalLen = orderedKeys.reduce((s, k) => s + dayMap[k]!.length, 0);
+  if (totalLen <= 0 || totalLen > 604) return false;
+  const expectedStart = wrapMushafPage(cursorPage - totalLen);
+  const expectedRange = getPageRangeOfLength(expectedStart, totalLen);
+  const actualAll = orderedKeys.flatMap((k) => dayMap[k]!);
+  if (actualAll.length !== expectedRange.length) return false;
+  const counts = new Map<number, number>();
+  for (const p of expectedRange) counts.set(p, (counts.get(p) ?? 0) + 1);
+  for (const p of actualAll) {
+    const c = counts.get(p);
+    if (!c) return false;
+    if (c === 1) counts.delete(p);
+    else counts.set(p, c - 1);
+  }
+  return counts.size === 0;
+}
+
+export function resequenceContiguousDaySlots(
+  dayMap: Partial<Record<PrayerId | "extra", number[]>>,
+  doneSlots: PrayerId[],
+  extraDone: boolean,
+  cursorPage: number,
+  forceResequence = false
+): Partial<Record<PrayerId | "extra", number[]>> {
+  const orderedKeys: Array<PrayerId | "extra"> = [];
+  if (extraDone && Array.isArray(dayMap.extra) && dayMap.extra.length > 0) {
+    orderedKeys.push("extra");
+  }
+  for (const m of PRAYER_META) {
+    if (
+      doneSlots.includes(m.id) &&
+      Array.isArray(dayMap[m.id]) &&
+      (dayMap[m.id]?.length ?? 0) > 0
+    ) {
+      orderedKeys.push(m.id);
+    }
+  }
+  if (orderedKeys.length === 0) return dayMap;
+  if (!forceResequence && orderedKeys.length <= 1) return dayMap;
+
+  const lengths = orderedKeys.map((k) => dayMap[k]!.length);
+  const totalLen = lengths.reduce((a, b) => a + b, 0);
+  if (totalLen <= 0 || totalLen > 604) return dayMap;
+
+  const expectedStart = wrapMushafPage(cursorPage - totalLen);
+  const expectedRange = getPageRangeOfLength(expectedStart, totalLen);
+
+  if (!forceResequence) {
+    const actualAll = orderedKeys.flatMap((k) => dayMap[k]!);
+    if (actualAll.length !== expectedRange.length) return dayMap;
+
+    const expectedCounts = new Map<number, number>();
+    for (const p of expectedRange) {
+      expectedCounts.set(p, (expectedCounts.get(p) ?? 0) + 1);
+    }
+    for (const p of actualAll) {
+      const c = expectedCounts.get(p);
+      if (!c) return dayMap;
+      if (c === 1) expectedCounts.delete(p);
+      else expectedCounts.set(p, c - 1);
+    }
+    if (expectedCounts.size !== 0) return dayMap;
+  }
+
+  const nextMap: Partial<Record<PrayerId | "extra", number[]>> = { ...dayMap };
+  let offset = 0;
+  for (let i = 0; i < orderedKeys.length; i++) {
+    const k = orderedKeys[i];
+    const len = lengths[i];
+    nextMap[k] = expectedRange.slice(offset, offset + len);
+    offset += len;
+  }
+  return nextMap;
+}
+
+/**
+ * Records, updates, or toggles page completion on any Prayer slot or Pre-Fajr Sahar (`"extra"`),
+ * supporting arbitrary page counts (e.g. 17 pages read in Sahar or outside the app),
+ * target end pages, and out-of-order logging (such as logging Sahar after Fajr is already done).
+ */
+export function applySlotPagesMutation(
+  curr: KhatmTrackData,
+  todayKey: string,
+  slotId: PrayerId | "extra",
+  opts: {
+    mode: "toggle" | "set_count" | "add_count" | "set_pages";
+    pageCount?: number;
+    explicitPages?: number[];
+    moveCursor?: boolean;
+  }
+): Partial<KhatmTrackData> {
+  const moveCursor = opts.moveCursor ?? true;
+  const currentDoneSlots = curr.completedSlots[todayKey] ?? [];
+  const currentExtraDone = Boolean(curr.completedExtra[todayKey]);
+  const isAlreadyDone =
+    slotId === "extra"
+      ? currentExtraDone
+      : currentDoneSlots.includes(slotId);
+
+  const prevDayMap: Partial<Record<PrayerId | "extra", number[]>> = {
+    ...(curr.slotPagesRead[todayKey] ?? {}),
+  };
+  const wasContiguousBefore = isDayMapContiguousWithCursor(
+    prevDayMap,
+    currentDoneSlots,
+    currentExtraDone,
+    curr.cursorPage
+  );
+  const existingPages = prevDayMap[slotId] ?? [];
+  const defaultLen =
+    slotId === "extra"
+      ? Math.max(1, curr.extraPages || 4)
+      : Math.max(1, curr.prayerPages[slotId] || 4);
+  const existingLen =
+    existingPages.length > 0 ? existingPages.length : isAlreadyDone ? defaultLen : 0;
+
+  // 1. Toggle OFF an already-completed slot
+  if (opts.mode === "toggle" && isAlreadyDone) {
+    delete prevDayMap[slotId];
+    const rawCursor = moveCursor
+      ? curr.cursorPage - existingLen
+      : curr.cursorPage;
+    const nextCursor = wrapMushafPage(rawCursor);
+    const nextKhatmas =
+      moveCursor && rawCursor < 1
+        ? Math.max(0, curr.completedKhatmas - 1)
+        : curr.completedKhatmas;
+
+    const nextDoneSlots =
+      slotId === "extra"
+        ? currentDoneSlots
+        : currentDoneSlots.filter((id) => id !== slotId);
+    const nextExtraDone = slotId === "extra" ? false : currentExtraDone;
+    const normalizedDayMap = resequenceContiguousDaySlots(
+      prevDayMap,
+      nextDoneSlots,
+      nextExtraDone,
+      nextCursor,
+      moveCursor && wasContiguousBefore
+    );
+
+    return {
+      cursorPage: nextCursor,
+      cursorAyah: null,
+      completedKhatmas: nextKhatmas,
+      completedSlots: {
+        ...curr.completedSlots,
+        [todayKey]: nextDoneSlots,
+      },
+      completedExtra: {
+        ...curr.completedExtra,
+        [todayKey]: nextExtraDone,
+      },
+      slotPagesRead: {
+        ...curr.slotPagesRead,
+        [todayKey]: normalizedDayMap,
+      },
+    };
+  }
+
+  // 2. Determine target pages to record for this slot
+  let nextSlotPages: number[];
+  let deltaPages = 0;
+
+  if (opts.mode === "set_pages" && opts.explicitPages && opts.explicitPages.length > 0) {
+    nextSlotPages = opts.explicitPages.map(wrapMushafPage);
+    deltaPages = nextSlotPages.length - existingLen;
+  } else if (opts.mode === "add_count") {
+    const addN = Math.max(1, Math.min(604, Math.round(opts.pageCount ?? 1)));
+    const baseExisting =
+      existingPages.length > 0
+        ? existingPages
+        : isAlreadyDone
+          ? getPageRangeOfLength(wrapMushafPage(curr.cursorPage - existingLen), existingLen)
+          : [];
+    const addedRange = getPageRangeOfLength(curr.cursorPage, addN);
+    nextSlotPages = [...baseExisting, ...addedRange];
+    deltaPages = addN;
+  } else if (opts.mode === "set_count") {
+    const desiredCount = Math.max(
+      1,
+      Math.min(604, Math.round(opts.pageCount ?? defaultLen))
+    );
+    deltaPages = desiredCount - existingLen;
+    if (isAlreadyDone && existingPages.length > 0) {
+      nextSlotPages =
+        deltaPages >= 0
+          ? [...existingPages, ...getPageRangeOfLength(curr.cursorPage, deltaPages)]
+          : existingPages.slice(0, desiredCount);
+    } else {
+      const slotStart = isAlreadyDone
+        ? wrapMushafPage(curr.cursorPage - existingLen)
+        : curr.cursorPage;
+      nextSlotPages = getPageRangeOfLength(slotStart, desiredCount);
+    }
+  } else {
+    // mode === "toggle" (completing an uncompleted slot)
+    if (opts.explicitPages && opts.explicitPages.length > 0) {
+      nextSlotPages = opts.explicitPages.map(wrapMushafPage);
+    } else {
+      const count = Math.max(
+        1,
+        Math.min(604, Math.round(opts.pageCount ?? defaultLen))
+      );
+      nextSlotPages = getPageRangeOfLength(curr.cursorPage, count);
+    }
+    deltaPages = nextSlotPages.length;
+  }
+
+  prevDayMap[slotId] = nextSlotPages;
+  const rawNextCursor = moveCursor
+    ? curr.cursorPage + deltaPages
+    : curr.cursorPage;
+  const nextCursor = wrapMushafPage(rawNextCursor);
+  const nextKhatmas =
+    moveCursor && rawNextCursor > 604
+      ? curr.completedKhatmas + Math.floor((rawNextCursor - 1) / 604)
+      : moveCursor && rawNextCursor < 1
+        ? Math.max(0, curr.completedKhatmas - 1)
+        : curr.completedKhatmas;
+
+  const nextDoneSlots =
+    slotId === "extra"
+      ? currentDoneSlots
+      : currentDoneSlots.includes(slotId)
+        ? currentDoneSlots
+        : [...currentDoneSlots, slotId];
+  const nextExtraDone = slotId === "extra" ? true : currentExtraDone;
+
+  const normalizedDayMap = resequenceContiguousDaySlots(
+    prevDayMap,
+    nextDoneSlots,
+    nextExtraDone,
+    nextCursor,
+    moveCursor && wasContiguousBefore && opts.mode !== "set_pages"
+  );
+
+  return {
+    cursorPage: nextCursor,
+    cursorAyah: null,
+    completedKhatmas: nextKhatmas,
+    completedSlots: {
+      ...curr.completedSlots,
+      [todayKey]: nextDoneSlots,
+    },
+    completedExtra: {
+      ...curr.completedExtra,
+      [todayKey]: nextExtraDone,
+    },
+    slotPagesRead: {
+      ...curr.slotPagesRead,
+      [todayKey]: normalizedDayMap,
+    },
+  };
+}
+
+/**
+ * Stops the Khatm at an exact Ayah or end of a specific Mushaf page,
+ * recording all full pages covered from `curr.cursorPage` up to that point
+ * (whether 1 page or 17+ pages) and saving `cursorAyah` when stopping mid-page
+ * so the Khatm position is never lost and all remaining daily prayers update immediately.
+ */
+export function applyStopKhatmAtPosition(
+  curr: KhatmTrackData,
+  todayKey: string,
+  params: {
+    surahId: number;
+    verseNumber: number;
+    page: number;
+    isLastVerseOnPage: boolean;
+    nextVerseOnSamePage?: { surahId: number; verseNumber: number } | null;
+    activeSlotId?: PrayerId | "extra" | null;
+    moveCursor?: boolean;
+  }
+): {
+  patch: Partial<KhatmTrackData>;
+  pagesRecordedCount: number;
+  newCursorPage: number;
+  newCursorAyah: KhatmAyahCursor | null;
+} {
+  const targetPage = wrapMushafPage(params.page);
+  const moveCursor = params.moveCursor ?? true;
+  const forwardDist = (targetPage - curr.cursorPage + 604) % 604;
+  // Treat up to 120 forward pages (6 full Juz in one sitting!) as genuine continuous reading
+  const isContinuousForward = forwardDist <= 120;
+
+  let fullPagesCovered: number[] = [];
+  let newCursorPage: number;
+  let newCursorAyah: KhatmAyahCursor | null = null;
+
+  if (params.isLastVerseOnPage) {
+    if (isContinuousForward) {
+      fullPagesCovered = getPageRangeOfLength(curr.cursorPage, forwardDist + 1);
+    }
+    newCursorPage = moveCursor ? wrapMushafPage(targetPage + 1) : curr.cursorPage;
+    newCursorAyah = null;
+  } else {
+    if (isContinuousForward && forwardDist > 0) {
+      fullPagesCovered = getPageRangeOfLength(curr.cursorPage, forwardDist);
+    }
+    newCursorPage = moveCursor ? targetPage : curr.cursorPage;
+    if (moveCursor) {
+      const resumeTarget = params.nextVerseOnSamePage ?? {
+        surahId: params.surahId,
+        verseNumber: params.verseNumber,
+      };
+      newCursorAyah = {
+        surahId: resumeTarget.surahId,
+        verseNumber: resumeTarget.verseNumber,
+        page: targetPage,
+      };
+    }
+  }
+
+  const wrappedKhatmaCrossed =
+    moveCursor &&
+    fullPagesCovered.length > 0 &&
+    curr.cursorPage + fullPagesCovered.length > 604;
+  const nextKhatmas = wrappedKhatmaCrossed
+    ? curr.completedKhatmas + 1
+    : curr.completedKhatmas;
+
+  const slotId = params.activeSlotId ?? null;
+  const currentDoneSlots = curr.completedSlots[todayKey] ?? [];
+  const currentExtraDone = Boolean(curr.completedExtra[todayKey]);
+  const prevDayMap: Partial<Record<PrayerId | "extra", number[]>> = {
+    ...(curr.slotPagesRead[todayKey] ?? {}),
+  };
+
+  if (slotId) {
+    const prevSlotPages = prevDayMap[slotId] ?? [];
+    const mergedPages = [...prevSlotPages];
+    for (const p of fullPagesCovered) {
+      if (!mergedPages.includes(p)) mergedPages.push(p);
+    }
+    if (mergedPages.length > 0) {
+      prevDayMap[slotId] = mergedPages;
+    }
+    // Mark slot done if >= 1 full page was finished OR user explicitly stopped their Wird here after reading
+    const shouldMarkSlotDone = mergedPages.length > 0;
+    const nextDoneSlots =
+      slotId === "extra" || !shouldMarkSlotDone
+        ? currentDoneSlots
+        : currentDoneSlots.includes(slotId)
+          ? currentDoneSlots
+          : [...currentDoneSlots, slotId];
+    const nextExtraDone =
+      slotId === "extra"
+        ? shouldMarkSlotDone || currentExtraDone
+        : currentExtraDone;
+
+    const normalizedDayMap = resequenceContiguousDaySlots(
+      prevDayMap,
+      nextDoneSlots,
+      nextExtraDone,
+      newCursorPage
+    );
+
+    return {
+      patch: {
+        cursorPage: newCursorPage,
+        cursorAyah: newCursorAyah,
+        completedKhatmas: nextKhatmas,
+        completedSlots: {
+          ...curr.completedSlots,
+          [todayKey]: nextDoneSlots,
+        },
+        completedExtra: {
+          ...curr.completedExtra,
+          [todayKey]: nextExtraDone,
+        },
+        slotPagesRead: {
+          ...curr.slotPagesRead,
+          [todayKey]: normalizedDayMap,
+        },
+      },
+      pagesRecordedCount: fullPagesCovered.length,
+      newCursorPage,
+      newCursorAyah,
+    };
+  }
+
+  // Free Mushaf/Tadabbur reading stop (no specific prayer slot open):
+  // Credit fullPagesCovered to today's bonusPagesByDay so today's remaining prayers react & deduct automatically!
+  const nextBonus =
+    (curr.bonusPagesByDay[todayKey] ?? 0) + fullPagesCovered.length;
+  return {
+    patch: {
+      cursorPage: newCursorPage,
+      cursorAyah: newCursorAyah,
+      completedKhatmas: nextKhatmas,
+      bonusPagesByDay:
+        fullPagesCovered.length > 0
+          ? {
+              ...curr.bonusPagesByDay,
+              [todayKey]: nextBonus,
+            }
+          : curr.bonusPagesByDay,
+    },
+    pagesRecordedCount: fullPagesCovered.length,
+    newCursorPage,
+    newCursorAyah,
   };
 }
 
@@ -241,7 +684,7 @@ export function buildDaySchedule(
   );
   const doneList = state.completedSlots[raw.dateKey] ?? [];
   const extraDone = Boolean(state.completedExtra[raw.dateKey]);
-  const savedSlotPages = state.slotPagesRead?.[raw.dateKey] ?? {};
+  const rawSavedSlotPages = state.slotPagesRead?.[raw.dateKey] ?? {};
 
   const weekdayShort = new Intl.DateTimeFormat("en-US", {
     timeZone: CAIRO_TZ,
@@ -264,19 +707,55 @@ export function buildDaySchedule(
   const todayKey = getCairoDateParts(referenceNow).dateKey;
   const isToday = raw.dateKey === todayKey;
 
+  const savedSlotPages = isToday
+    ? resequenceContiguousDaySlots(
+        rawSavedSlotPages,
+        doneList,
+        extraDone,
+        state.cursorPage
+      )
+    : rawSavedSlotPages;
+
+  const extraVolume = Math.max(1, state.tilawaExtraPages ?? 4);
+  const savedExtraList = savedSlotPages.extra;
+
   // Reconstruct legacy completed slots that did not persist explicit slotPagesRead
-  const legacyDonePagesSum = doneList.reduce((sum, pid) => {
-    const s = savedSlotPages[pid];
-    if (Array.isArray(s) && s.length > 0) return sum;
-    return sum + Math.max(1, prayerVols[pid] ?? 4);
-  }, 0);
-  const savedDonePagesCount = doneList.reduce((sum, pid) => {
-    const s = savedSlotPages[pid];
-    return sum + (Array.isArray(s) && s.length > 0 ? s.length : 0);
-  }, 0);
+  const legacyExtraLen =
+    extraDone && !(Array.isArray(savedExtraList) && savedExtraList.length > 0)
+      ? extraVolume
+      : 0;
+  const savedExtraLen =
+    extraDone && Array.isArray(savedExtraList) && savedExtraList.length > 0
+      ? savedExtraList.length
+      : 0;
+  const legacyDonePagesSum =
+    legacyExtraLen +
+    doneList.reduce((sum, pid) => {
+      const s = savedSlotPages[pid];
+      if (Array.isArray(s) && s.length > 0) return sum;
+      return sum + Math.max(1, prayerVols[pid] ?? 4);
+    }, 0);
+  const savedDonePagesCount =
+    savedExtraLen +
+    doneList.reduce((sum, pid) => {
+      const s = savedSlotPages[pid];
+      return sum + (Array.isArray(s) && s.length > 0 ? s.length : 0);
+    }, 0);
   let completedBackCursor = wrapMushafPage(
     state.cursorPage - savedDonePagesCount - legacyDonePagesSum
   );
+
+  let extraAssignedPages: number[];
+  if (isToday && extraDone) {
+    if (Array.isArray(savedExtraList) && savedExtraList.length > 0) {
+      extraAssignedPages = [...savedExtraList];
+    } else {
+      extraAssignedPages = getPageRangeOfLength(completedBackCursor, extraVolume);
+      completedBackCursor = wrapMushafPage(completedBackCursor + extraVolume);
+    }
+  } else {
+    extraAssignedPages = getPageRangeOfLength(runningCursor, extraVolume);
+  }
 
   // Dynamic allocation for today's remaining uncompleted prayer slots
   const uncompletedCounts = [...baseAllocations];
@@ -379,7 +858,8 @@ export function buildDaySchedule(
         offsetMin: state.extraSlot.offsetMin,
         readingTime: extraReadingTime,
         done: extraDone,
-        volumePages: Math.max(1, state.tilawaExtraPages ?? 4),
+        volumePages: extraVolume,
+        assignedPages: extraAssignedPages,
       },
       slots,
     },
@@ -511,12 +991,17 @@ export function getNextSlotCountdown(
   const pushDay = (d: ComputedDaySchedule, prefix: string) => {
     if (d.extraSlot.enabled && !d.extraSlot.done) {
       const extraVol = Math.max(1, d.extraSlot.volumePages ?? 4);
-      const firstAnchor =
-        d.slots.find((sl) => sl.assignedPages.length > 0)?.assignedPages[0] ?? 1;
-      const extraPages = getPageRangeOfLength(firstAnchor, extraVol);
+      const extraPages =
+        d.extraSlot.assignedPages && d.extraSlot.assignedPages.length > 0
+          ? d.extraSlot.assignedPages
+          : getPageRangeOfLength(
+              d.slots.find((sl) => !sl.done && sl.assignedPages.length > 0)
+                ?.assignedPages[0] ?? 1,
+              extraVol
+            );
       candidates.push({
         label: `${prefix}Pre-Fajr Extra Reading`,
-        sublabel: `Locked at Fajr ${d.extraSlot.offsetMin} min`,
+        sublabel: `Fajr ${d.extraSlot.offsetMin} min`,
         targetTime: d.extraSlot.readingTime,
         windowStart: addMinutes(d.extraSlot.readingTime, -60),
         pages: extraPages,
@@ -550,6 +1035,7 @@ export function getNextSlotCountdown(
     candidates.find(
       (c) => c.targetTime.getTime() > now.getTime() - 15 * 60_000
     ) ??
+    candidates.find((c) => c.slotId !== "extra") ??
     candidates[0] ?? {
       label: "Fajr Reading",
       sublabel: "Next day cycle",

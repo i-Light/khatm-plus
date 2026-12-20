@@ -2,14 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { quranRepo } from "../data/quranRepository";
 import { MIN_DWELL_MS } from "../data/readingLog";
 import type { BookmarkEntry, SurahInfo, VerseData } from "../data/quranRepository";
-import type { AppStrings } from "../data/strings";
+import type { AppLanguageCode, AppStrings } from "../data/strings";
 import {
   APP_THEMES,
   getThemeColors,
   type AppThemeId,
   type ThemeColors,
 } from "../data/themes";
-import { tilawaEngine, useTilawaState } from "../engine/tilawaWebEngine";
+import { tilawaEngine, useTilawaReaderState } from "../engine/tilawaWebEngine";
 import type {
   TilawaListeningContext,
   TilawaPriorAyahRange,
@@ -51,12 +51,14 @@ import {
 } from "../engine/wordAudioService";
 import {
   getReciterById,
-  useSheikhRecitationState,
+  useSheikhWordTrackingState,
 } from "../engine/sheikhRecitationService";
 import {
+  formatFineRate,
   HeadphoneReciterIcon,
   SheikhRecitationMiniPlayer,
   SheikhRecitationSheet,
+  SpeedAndListeningSheet,
 } from "./SheikhRecitationSheet";
 import { WirdEndUnlockFooter } from "./WirdEndUnlockFooter";
 import { LiveVoiceEqualizer } from "./SacredIllustrationsAndVfx";
@@ -96,6 +98,8 @@ interface ContinuousReaderScreenProps {
   colors: ThemeColors;
   currentTheme: AppThemeId;
   onThemeSelect: (theme: AppThemeId) => void;
+  currentLanguage: AppLanguageCode;
+  onLanguageSelect: (lang: AppLanguageCode) => void;
   isTajweedEnabled: boolean;
   onTajweedEnabledChange: (enabled: boolean) => void;
   bookmarks: BookmarkEntry[];
@@ -108,8 +112,10 @@ interface ContinuousReaderScreenProps {
   voiceFollowEnabled: boolean;
   onVoiceFollowChange: (enabled: boolean) => void;
   voiceMistakesEnabled: boolean;
+  onVoiceMistakesChange: (enabled: boolean) => void;
   voiceHighlightOpacity: number;
   voiceVibrateEnabled: boolean;
+  onVoiceVibrateChange: (enabled: boolean) => void;
   voiceVibrateStrength: number;
   onVibrateAlert: (strength: number) => void;
   onShowToast: (msg: string) => void;
@@ -117,6 +123,9 @@ interface ContinuousReaderScreenProps {
   pagesReadToday: number;
   dailyPagesGoal: number;
   onLogFreeWirdPages: (track?: "tilawa" | "tadabbur") => void;
+  onStopKhatmAtAyah: (surahId: number, verseNumber: number) => void;
+  onFinishPageAt: (page: number) => void;
+  khatmStoppedAtVerseKey?: string | null;
 }
 
 interface LineStreamItem {
@@ -139,8 +148,82 @@ interface PageDividerStreamItem {
 
 type VirtualStreamItem = LineStreamItem | PageDividerStreamItem;
 
-const PAGE_DIVIDER_QUIET_H = 54;
+const PAGE_DIVIDER_QUIET_H = 58;
 const EMPTY_WIRD_PAGES: number[] = [];
+
+const READER_TAJWEED_CHIPS: ReadonlyArray<{
+  darkColor: string;
+  lightColor: string;
+  ar: string;
+  en: string;
+  before: string;
+  colored: string;
+  after: string;
+}> = [
+  {
+    darkColor: "#E30000",
+    lightColor: "#D60000",
+    ar: "مد لازم (6)",
+    en: "Madd Lazim (6)",
+    before: "ٱلضَّ",
+    colored: "آلّ",
+    after: "ينَ",
+  },
+  {
+    darkColor: "#FF8E3B",
+    lightColor: "#E66E00",
+    ar: "مد واجب (4–5)",
+    en: "Madd Wajib",
+    before: "جَ",
+    colored: "آ",
+    after: "ءَ",
+  },
+  {
+    darkColor: "#FF5E8E",
+    lightColor: "#BE185D",
+    ar: "مد طبيعي / جائز",
+    en: "Normal Madd",
+    before: "ٱلرَّحْمَ",
+    colored: "ـٰ",
+    after: "نِ",
+  },
+  {
+    darkColor: "#26B55D",
+    lightColor: "#15803D",
+    ar: "غنة وإخفاء",
+    en: "Ghunnah / Ikhfa",
+    before: "مَ",
+    colored: "ن يَ",
+    after: "قُولُ",
+  },
+  {
+    darkColor: "#3C84D5",
+    lightColor: "#1D4ED8",
+    ar: "قلقلة (قطب جد)",
+    en: "Qalqalah",
+    before: "أَحَ",
+    colored: "دٌ",
+    after: "",
+  },
+  {
+    darkColor: "#00DEFF",
+    lightColor: "#0284C7",
+    ar: "إقلاب / تفخيم",
+    en: "Iqlab",
+    before: "مِ",
+    colored: "نۢ",
+    after: " بَعْدِ",
+  },
+  {
+    darkColor: "#9D9999",
+    lightColor: "#8E8E93",
+    ar: "لا يُنطق وصلاً",
+    en: "Silent Letter",
+    before: "وَ",
+    colored: "ٱل",
+    after: "شَّمْسِ",
+  },
+];
 
 interface WirdSurahRun {
   surahId: number;
@@ -190,6 +273,9 @@ interface WirdPageBlockViewProps {
     fromSurahId: number,
     fromAyah: number
   ) => void;
+  isPageBookmarked: boolean;
+  onTogglePageBookmark: (page: number) => void;
+  onFinishPageAt: (page: number) => void;
   onUndoExtraPage?: (pageToUndo: number) => void;
 }
 
@@ -219,6 +305,9 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
     onLongPressVerse,
     onJumpToAyah,
     onJumpWithReturn,
+    isPageBookmarked,
+    onTogglePageBookmark,
+    onFinishPageAt,
     onUndoExtraPage,
   }) => {
     const isAr = strings.isArabic;
@@ -272,6 +361,81 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
           flexDirection: "column",
         }}
       >
+        {/* Per-Page Header Strip with Bookmark Toggle on Every Page */}
+        <div
+          dir={isAr ? "rtl" : "ltr"}
+          style={{
+            margin: "2px auto 8px",
+            width: "100%",
+            maxWidth: 580,
+            padding: "5px 12px",
+            borderRadius: 999,
+            backgroundColor: `${colors.cardSurface}cc`,
+            border: `1px solid ${colors.cardBorder}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            fontSize: 11.4,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              color: colors.textSubtle,
+              fontWeight: 750,
+            }}
+          >
+            <span style={{ color: colors.accentGold, display: "inline-flex" }}>
+              <RubElHizbIcon size={13} />
+            </span>
+            <span className="tnum" style={{ color: colors.textPrimary }}>
+              {isAr
+                ? `ص ${strings.formatNumber(block.page)}`
+                : `Page ${block.page}`}
+            </span>
+            <span>•</span>
+            <span className="tnum">
+              {isAr
+                ? `الجزء ${strings.formatNumber(block.juz)}`
+                : `Juz ${block.juz}`}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onTogglePageBookmark(block.page)}
+            className="qt-tap-btn"
+            aria-label={
+              isAr
+                ? `حفظ علامة صفحة ${strings.formatNumber(block.page)}`
+                : `Bookmark Page ${block.page}`
+            }
+            style={{
+              height: 26,
+              padding: "0 9px",
+              borderRadius: 999,
+              backgroundColor: isPageBookmarked
+                ? `${colors.accentGold}24`
+                : colors.pillBackground,
+              border: `1px solid ${
+                isPageBookmarked ? colors.accentGold : colors.pillBorder
+              }`,
+              color: isPageBookmarked ? colors.accentGold : colors.textSubtle,
+              fontSize: 11,
+              fontWeight: 800,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <span>{isPageBookmarked ? "★" : "☆"}</span>
+            <span>{isAr ? "علامة" : "Mark"}</span>
+          </button>
+        </div>
+
         {block.isExtraPage && (
           <div
             dir={isAr ? "rtl" : "ltr"}
@@ -478,7 +642,7 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
           })
         )}
 
-        {/* Intermediate Wird Page Separator: Quiet 1-Line Marker (ZERO Buttons / ZERO Prompts!) */}
+        {/* Intermediate Wird Page Footer: End-of-Page 1-Tap Stop/Complete + Step Counter */}
         {!isLastWirdPage && (
           <div
             dir={isAr ? "rtl" : "ltr"}
@@ -486,17 +650,18 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
               margin: "12px auto",
               width: "100%",
               maxWidth: 560,
-              borderRadius: 999,
+              borderRadius: 16,
               backgroundColor: colors.cardSurface,
               border: `1px solid ${
                 block.isExtraPage ? `${colors.accentGold}66` : colors.cardBorder
               }`,
-              padding: "7px 14px",
+              padding: "7px 12px",
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
               gap: 8,
-              fontSize: 11.6,
+              flexWrap: "wrap",
+              fontSize: 11.5,
             }}
           >
             <div
@@ -504,42 +669,50 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
                 display: "flex",
                 alignItems: "center",
                 gap: 6,
-                color: colors.textPrimary,
+                color: colors.textSubtle,
                 fontWeight: 750,
               }}
             >
+              <span className="tnum" style={{ color: colors.textPrimary }}>
+                {isAr
+                  ? `نهاية ص ${strings.formatNumber(block.page)}`
+                  : `End of p. ${block.page}`}
+              </span>
+              <span>•</span>
               <span
+                className="tnum"
                 style={{
-                  color: colors.accentGold,
-                  display: "inline-flex",
+                  color: block.isExtraPage
+                    ? colors.accentGold
+                    : colors.accentEmerald,
+                  fontWeight: 800,
                 }}
               >
-                <RubElHizbIcon size={14} />
-              </span>
-              <span className="tnum">
                 {isAr
-                  ? `صفحة ${strings.formatNumber(block.page)} من 604`
-                  : `Page ${block.page} of 604`}
+                  ? `${strings.formatNumber(block.stepIndex)}/${strings.formatNumber(totalWirdPages)}`
+                  : `${block.stepIndex}/${totalWirdPages}`}
               </span>
             </div>
 
-            <span
-              className="tnum"
+            <button
+              type="button"
+              onClick={() => onFinishPageAt(block.page)}
+              className="qt-tap-btn tnum"
               style={{
-                color: block.isExtraPage
-                  ? colors.accentGold
-                  : colors.accentEmerald,
+                height: 28,
+                padding: "0 11px",
+                borderRadius: 999,
+                backgroundColor: `${colors.accentEmerald}1e`,
+                border: `1px solid ${colors.accentEmerald}77`,
+                color: colors.accentEmerald,
+                fontSize: 11.3,
                 fontWeight: 800,
               }}
             >
-              {block.isExtraPage
-                ? isAr
-                  ? `صفحة إضافية • ص ${strings.formatNumber(block.page)}`
-                  : `Extra Page • p. ${block.page}`
-                : isAr
-                  ? `${strings.formatNumber(block.stepIndex)} / ${strings.formatNumber(totalWirdPages)} من ${wirdLabel}`
-                  : `${block.stepIndex} / ${totalWirdPages} of ${wirdLabel}`}
-            </span>
+              {isAr
+                ? `✓ الاكتفاء هنا (ص ${strings.formatNumber(block.page)})`
+                : `✓ Stop Here (p. ${block.page})`}
+            </button>
           </div>
         )}
       </div>
@@ -609,6 +782,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   colors,
   currentTheme,
   onThemeSelect,
+  currentLanguage,
+  onLanguageSelect,
   isTajweedEnabled,
   onTajweedEnabledChange,
   bookmarks,
@@ -621,8 +796,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   voiceFollowEnabled,
   onVoiceFollowChange,
   voiceMistakesEnabled,
+  onVoiceMistakesChange,
   voiceHighlightOpacity,
   voiceVibrateEnabled,
+  onVoiceVibrateChange,
   voiceVibrateStrength,
   onVibrateAlert,
   onShowToast,
@@ -630,8 +807,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   pagesReadToday,
   dailyPagesGoal,
   onLogFreeWirdPages,
+  onStopKhatmAtAyah,
+  onFinishPageAt,
+  khatmStoppedAtVerseKey = null,
 }) => {
-  const tilawaState = useTilawaState();
+  const tilawaState = useTilawaReaderState();
   const wordAudioState = useWordAudioState();
   const isAr = strings.isArabic;
 
@@ -813,8 +993,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     }
   }, [onShowToast, strings.fullscreenIosHint]);
 
-  const sheikhState = useSheikhRecitationState();
+  const sheikhState = useSheikhWordTrackingState();
   const [showSheikhSheet, setShowSheikhSheet] = useState(false);
+  const [showSpeedSheet, setShowSpeedSheet] = useState(false);
 
   // Voice tracking refs & state
   const lastVoiceScrolledLineRef = useRef(-1);
@@ -844,10 +1025,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const hadFastJumpBeforeDwellRef = useRef<boolean>(false);
   const pageDwellMsMapRef = useRef<Map<number, number>>(new Map());
   const [verifiedReadPages, setVerifiedReadPages] = useState<number[]>([]);
-  const [skimConfirmBanner, setSkimConfirmBanner] = useState<{
-    verifiedPages: number[];
-    allPages: number[];
-  } | null>(null);
 
   const markPageVerifiedRead = useCallback((pg: number) => {
     if (!Number.isInteger(pg) || pg < 1 || pg > 604) return;
@@ -959,8 +1136,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     setSelectedVerse(null);
     setInspectedWord(null);
     setShowDisplayMenu(false);
+    setShowSpeedSheet(false);
     setAutoScrollActive(false);
-    setSkimConfirmBanner(null);
     setCurrentReadingSurahId(surahId);
     setCurrentReadingVerseNumber(initialVerse);
     setStudyJumpTarget({ surahId, verseNumber: initialVerse });
@@ -1014,14 +1191,31 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
     if (!isWirdStream || wirdPages.length === 0) return;
 
-    // 1. Brand-new Wird slot opened -> always start cleanly at top (first line!)
+    // 1. Brand-new Wird slot opened -> resume at exact mid-page stop Ayah if provided, else top!
     if (currKey !== prevKey) {
       lastAutoUnlockedPageRef.current = -1;
       pageDwellMsMapRef.current.clear();
       setVerifiedReadPages([]);
-      setSkimConfirmBanner(null);
-      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "auto" });
-      tadabburScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+      const firstWirdVerse = wirdVerses[0];
+      if (
+        firstWirdVerse &&
+        (surahId !== firstWirdVerse.surahId ||
+          initialVerse !== firstWirdVerse.verseNumber)
+      ) {
+        window.setTimeout(() => {
+          const row = scrollContainerRef.current?.querySelector<HTMLElement>(
+            `[data-line-verses*="|${surahId}:${initialVerse}|"]`
+          );
+          if (row) {
+            row.scrollIntoView({ behavior: "auto", block: "start" });
+          } else {
+            scrollContainerRef.current?.scrollTo({ top: 0, behavior: "auto" });
+          }
+        }, 45);
+      } else {
+        scrollContainerRef.current?.scrollTo({ top: 0, behavior: "auto" });
+        tadabburScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+      }
       return;
     }
 
@@ -2220,27 +2414,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       activeWirdSlot.onToggleDone();
       return;
     }
-    const verifiedInWird = wirdPages.filter((p) =>
-      verifiedReadPages.includes(p)
-    );
-    // Single-page Tadabbur Wirds with >= 4s calm presence or fully verified Wirds complete directly
-    const curDwell = pageDwellMsMapRef.current.get(currentPage) ?? 0;
-    const singlePageReady =
-      wirdPages.length === 1 &&
-      (verifiedInWird.length === 1 ||
-        (curDwell >= 4000 && Date.now() - lastFastScrollMsRef.current >= 2200));
-
-    if (verifiedInWird.length >= wirdPages.length || singlePageReady) {
-      setSkimConfirmBanner(null);
-      activeWirdSlot.onToggleDone(wirdPages);
-      return;
-    }
-
-    setSkimConfirmBanner({
-      verifiedPages: verifiedInWird,
-      allPages: wirdPages,
-    });
-  }, [activeWirdSlot, wirdPages, verifiedReadPages, currentPage]);
+    activeWirdSlot.onToggleDone(wirdPages);
+  }, [activeWirdSlot, wirdPages]);
 
   const handleSafeLogFreePages = useCallback(() => {
     const activeTrack: "tilawa" | "tadabbur" =
@@ -2259,15 +2434,38 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     onLogFreeWirdPages(activeTrack);
   }, [readerMode, verifiedReadPages.length, onShowToast, isAr, onLogFreeWirdPages]);
 
-  const currentWirdStep = useMemo(() => {
-    if (!activeWirdSlot) return null;
-    const idx = activeWirdSlot.pages.indexOf(currentPage);
-    if (idx >= 0) return idx + 1;
-    return 1;
-  }, [activeWirdSlot, currentPage]);
+  const checkPageBookmarked = useCallback(
+    (page: number): boolean => {
+      const pgVerses = quranRepo.getVersesForPage(page);
+      for (const pv of pgVerses) {
+        if (bookmarkedKeySet.has(pv.verseKey)) return true;
+      }
+      return false;
+    },
+    [bookmarkedKeySet]
+  );
 
-  const freeSessionPageNumber =
-    ((currentPage - initialAnchorPage + 604) % 604) + 1;
+  const handleTogglePageBookmark = useCallback(
+    (page: number) => {
+      const pgVerses = quranRepo.getVersesForPage(page);
+      if (pgVerses.length === 0) return;
+      const existingOnPage = pgVerses.find((pv) =>
+        bookmarkedKeySet.has(pv.verseKey)
+      );
+      const target = existingOnPage ?? pgVerses[0];
+      const added = onToggleBookmark(target.surahId, target.verseNumber);
+      onShowToast(
+        added
+          ? isAr
+            ? `تم حفظ علامة الصفحة ص ${strings.formatNumber(page)}`
+            : `Bookmarked Page ${page}`
+          : isAr
+            ? `تمت إزالة علامة الصفحة ص ${strings.formatNumber(page)}`
+            : `Removed bookmark from Page ${page}`
+      );
+    },
+    [bookmarkedKeySet, onToggleBookmark, onShowToast, isAr, strings]
+  );
 
   const progressScrollTrackKey = `${readerMode}:${surahId}:${wirdPagesKey}:${fontSizeSp}:${wirdFontsReady}`;
 
@@ -2584,88 +2782,128 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     tilawaState.isDownloadingModel ||
     hasVoiceError;
 
-  const speedFormatted =
-    autoScrollSpeed % 1 === 0
-      ? `${autoScrollSpeed}x`
-      : `${autoScrollSpeed
-          .toFixed(2)
-          .replace(/\.00$/, "")
-          .replace(/\.50$/, ".5")}x`;
+  const effectiveDisplayRate =
+    sheikhState.isPlaying || sheikhState.isPaused
+      ? sheikhState.playbackRate
+      : autoScrollSpeed;
+  const speedFormatted = formatFineRate(effectiveDisplayRate);
 
   const surahMistakeCount =
     tilawaState.mistakes.filter((m) =>
       isWirdStream ? true : m.surah === surahId
     ).length + Object.keys(jumpedSkippedWords).length;
 
-  const renderQuietFreePageDivider = (item: PageDividerStreamItem) => (
-    <div
-      key={item.id}
-      dir={isAr ? "rtl" : "ltr"}
-      onClick={handleSingleTap}
-      style={{
-        position: "absolute",
-        top: item.topPx,
-        left: 0,
-        right: 0,
-        height: item.heightPx,
-        padding: "7px 4px",
-        boxSizing: "border-box",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
+  const renderQuietFreePageDivider = (item: PageDividerStreamItem) => {
+    const pageSaved = checkPageBookmarked(item.page);
+    const prevPageFinished = Math.max(1, item.page - 1);
+    return (
       <div
+        key={item.id}
+        dir={isAr ? "rtl" : "ltr"}
+        onClick={handleSingleTap}
         style={{
-          width: "100%",
-          maxWidth: 560,
-          height: "100%",
+          position: "absolute",
+          top: item.topPx,
+          left: 0,
+          right: 0,
+          height: item.heightPx,
+          padding: "6px 4px",
           boxSizing: "border-box",
-          borderRadius: 999,
-          backgroundColor: colors.cardSurface,
-          border: `1px solid ${colors.cardBorder}`,
-          padding: "0 14px",
           display: "flex",
           alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-          fontSize: 11.8,
+          justifyContent: "center",
         }}
       >
         <div
           style={{
+            width: "100%",
+            maxWidth: 560,
+            height: "100%",
+            boxSizing: "border-box",
+            borderRadius: 999,
+            backgroundColor: colors.cardSurface,
+            border: `1px solid ${colors.cardBorder}`,
+            padding: "0 10px 0 12px",
             display: "flex",
             alignItems: "center",
+            justifyContent: "space-between",
             gap: 6,
-            color: colors.textPrimary,
-            fontWeight: 750,
+            fontSize: 11.5,
           }}
         >
-          <span style={{ color: colors.accentGold, display: "inline-flex" }}>
-            <RubElHizbIcon size={14} />
-          </span>
-          <span className="tnum">
-            {isAr
-              ? `صفحة ${strings.formatNumber(item.page)} من 604`
-              : `Page ${item.page} of 604`}
-          </span>
-        </div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              color: colors.textPrimary,
+              fontWeight: 750,
+              minWidth: 0,
+            }}
+          >
+            <span style={{ color: colors.accentGold, display: "inline-flex" }}>
+              <RubElHizbIcon size={13} />
+            </span>
+            <span className="tnum" style={{ whiteSpace: "nowrap" }}>
+              {isAr
+                ? `ص ${strings.formatNumber(item.page)} • ج ${strings.formatNumber(item.juz)}`
+                : `p. ${item.page} • Juz ${item.juz}`}
+            </span>
+          </div>
 
-        <span
-          className="tnum"
-          style={{
-            color: colors.textSubtle,
-            fontSize: 11.2,
-            fontWeight: 650,
-          }}
-        >
-          {isAr
-            ? `الجزء ${strings.formatNumber(item.juz)} • الحزب ${strings.formatNumber(item.hizb)}`
-            : `Juz ${item.juz} • Hizb ${item.hizb}`}
-        </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleTogglePageBookmark(item.page);
+              }}
+              className="qt-tap-btn"
+              style={{
+                height: 27,
+                padding: "0 9px",
+                borderRadius: 999,
+                backgroundColor: pageSaved
+                  ? `${colors.accentGold}24`
+                  : colors.pillBackground,
+                border: `1px solid ${pageSaved ? colors.accentGold : colors.pillBorder}`,
+                color: pageSaved ? colors.accentGold : colors.textSubtle,
+                fontSize: 11,
+                fontWeight: 800,
+              }}
+            >
+              {pageSaved ? (isAr ? "★ علامة" : "★ Saved") : (isAr ? "☆ علامة" : "☆ Mark")}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onFinishPageAt(prevPageFinished);
+              }}
+              className="qt-tap-btn tnum"
+              style={{
+                height: 27,
+                padding: "0 9px",
+                borderRadius: 999,
+                backgroundColor: `${colors.accentEmerald}1e`,
+                border: `1px solid ${colors.accentEmerald}77`,
+                color: colors.accentEmerald,
+                fontSize: 11,
+                fontWeight: 800,
+              }}
+            >
+              <CheckCircleIcon size={12} />
+              <span style={{ marginInlineStart: 3 }}>
+                {isAr
+                  ? `أنهيت ص ${strings.formatNumber(prevPageFinished)}`
+                  : `Done p. ${prevPageFinished}`}
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div
@@ -2734,75 +2972,135 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             {isAr ? "→" : "←"}
           </button>
 
-          {/* Center Surah & Page Quick-Jump Pill (Cleanly Truncated, Zero Overlap) */}
-          <button
-            type="button"
-            onClick={() => {
-              setShowDisplayMenu(false);
-              setShowQuickJumpModal(true);
-            }}
+          {/* Center Surah & Page Quick-Jump Pill + Top Bookmark Toggle Beside Surah Name */}
+          <div
             style={{
               flex: 1,
               minWidth: 0,
-              borderRadius: 11,
-              padding: "2px 6px",
               display: "flex",
-              flexDirection: "column",
               alignItems: "center",
+              justifyContent: "center",
+              gap: 4,
             }}
           >
-            <div
+            <button
+              type="button"
+              onClick={() => {
+                setShowDisplayMenu(false);
+                setShowQuickJumpModal(true);
+              }}
               style={{
+                minWidth: 0,
+                borderRadius: 11,
+                padding: "2px 6px",
                 display: "flex",
+                flexDirection: "column",
                 alignItems: "center",
-                justifyContent: "center",
-                gap: 5,
-                maxWidth: "100%",
               }}
             >
-              <span
-                className="qt-reader-surah-title"
+              <div
                 style={{
-                  color: colors.textPrimary,
-                  fontWeight: 800,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 5,
+                  maxWidth: "100%",
+                }}
+              >
+                <span
+                  className="qt-reader-surah-title"
+                  style={{
+                    color: colors.textPrimary,
+                    fontWeight: 800,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {strings.readerTopSurahTitle(
+                    activeDisplaySurah.id,
+                    strings.surahName(activeDisplaySurah)
+                  )}
+                </span>
+                <span
+                  style={{
+                    color: colors.accentEmerald,
+                    fontSize: 9.5,
+                    flexShrink: 0,
+                  }}
+                >
+                  ▼
+                </span>
+              </div>
+              <div
+                className="tnum qt-reader-surah-meta"
+                style={{
+                  color: colors.textSubtle,
+                  fontWeight: 650,
                   whiteSpace: "nowrap",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
+                  maxWidth: "100%",
                 }}
               >
-                {strings.readerTopSurahTitle(
-                  activeDisplaySurah.id,
-                  strings.surahName(activeDisplaySurah)
-                )}
-              </span>
-              <span
-                style={{
-                  color: colors.accentEmerald,
-                  fontSize: 9.5,
-                  flexShrink: 0,
-                }}
-              >
-                ▼
-              </span>
-            </div>
-            <div
-              className="tnum qt-reader-surah-meta"
+                {isAr
+                  ? `ص ${strings.formatNumber(currentPage)}/604 • جزء ${strings.formatNumber(currentJuz)} • آية ${strings.formatNumber(currentReadingVerseNumber)}`
+                  : `p. ${currentPage}/604 • Juz ${currentJuz} • Ayah ${currentReadingVerseNumber}`}
+              </div>
+            </button>
+
+            {/* Bookmark Icon Positioned Right Next to Surah Name in Top Bar */}
+            <button
+              type="button"
+              onClick={handleQuickBookmarkTap}
+              data-testid="top-surah-bookmark-btn"
+              aria-label={
+                isCurrentAyahBookmarked
+                  ? isAr
+                    ? "إزالة العلامة"
+                    : "Remove bookmark"
+                  : isAr
+                    ? "حفظ علامة"
+                    : "Add bookmark"
+              }
+              title={
+                isAr
+                  ? `علامة مرجعية (${strings.surahName(activeDisplaySurah)} • آية ${strings.formatNumber(targetBookmarkAyah)})`
+                  : `Bookmark ${strings.surahName(activeDisplaySurah)} : ${targetBookmarkAyah}`
+              }
+              className="qt-tap-btn"
               style={{
-                color: colors.textSubtle,
-                fontWeight: 650,
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                maxWidth: "100%",
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                backgroundColor: isCurrentAyahBookmarked
+                  ? `${colors.accentGold}28`
+                  : colors.pillBackground,
+                border: `1px solid ${
+                  isCurrentAyahBookmarked ? colors.accentGold : colors.pillBorder
+                }`,
+                color: isCurrentAyahBookmarked
+                  ? colors.accentGold
+                  : colors.textSubtle,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
               }}
             >
-              {isAr
-                ? `ص ${strings.formatNumber(currentPage)}/604 • جزء ${strings.formatNumber(currentJuz)} • آية ${strings.formatNumber(currentReadingVerseNumber)}`
-                : `p. ${currentPage}/604 • Juz ${currentJuz} • Ayah ${currentReadingVerseNumber}`}
-            </div>
-          </button>
+              <svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M6.5 4.2h11a1.5 1.5 0 0 1 1.5 1.5v14.6l-7-4.2-7 4.2V5.7a1.5 1.5 0 0 1 1.5-1.5Z"
+                  fill={isCurrentAyahBookmarked ? "currentColor" : "none"}
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
 
-          {/* Right Action Cluster: Single-Button Mode Toggle + Niyyah + Aa */}
+          {/* Right Action Cluster: Mode Toggle + Settings Gear Icon */}
           <div
             style={{
               display: "flex",
@@ -2811,7 +3109,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               flexShrink: 0,
             }}
           >
-            {/* Single-Button Toggle (Flips directly between Mushaf and Tadabbur on press) */}
             <button
               type="button"
               data-testid="single-mode-toggle-btn"
@@ -2866,58 +3163,17 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               </span>
             </button>
 
-            {/* Niyyah Renewal & Fada'il Trigger */}
+            {/* Settings Gear Icon (replaces Aa) */}
             <button
               type="button"
-              aria-label={
-                isAr
-                  ? "تجديد النية وفضائل التلاوة"
-                  : "Renew Intentions & Rewards"
-              }
-              title={
-                isAr
-                  ? "تجديد النية وفضائل السور"
-                  : "Renew Intentions & Rewards"
-              }
-              onClick={() => {
-                setShowDisplayMenu(false);
-                setShowNiyyahModal(true);
-              }}
-              className="qt-tap-btn"
-              style={{
-                width: 35,
-                height: 36,
-                borderRadius: 11,
-                backgroundColor: niyyahRenewedInSession
-                  ? `${colors.accentEmerald}22`
-                  : colors.pillBackground,
-                border: `1px solid ${
-                  niyyahRenewedInSession
-                    ? `${colors.accentEmerald}77`
-                    : colors.pillBorder
-                }`,
-                color: niyyahRenewedInSession
-                  ? colors.accentEmerald
-                  : colors.accentGold,
-                fontSize: 14,
-                fontWeight: 800,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              ✦
-            </button>
-
-            {/* Aa Display & Settings Menu */}
-            <button
-              type="button"
-              aria-label="Reader display options"
+              data-testid="reader-settings-gear-btn"
+              aria-label={isAr ? "إعدادات القراءة" : "Reader settings"}
+              title={isAr ? "إعدادات القراءة والتجويد والتنبيهات" : "Reader, Tajweed & Alert Settings"}
               onClick={() => setShowDisplayMenu((v) => !v)}
               className="qt-tap-btn"
               style={{
+                width: 36,
                 height: 36,
-                padding: "0 10px",
                 borderRadius: 11,
                 backgroundColor: showDisplayMenu
                   ? `${colors.accentEmerald}26`
@@ -2928,14 +3184,12 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 color: showDisplayMenu
                   ? colors.accentEmerald
                   : colors.textPrimary,
-                fontSize: 13,
-                fontWeight: 850,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              Aa
+              <SlidersGearIcon size={17} />
             </button>
           </div>
         </div>
@@ -2981,6 +3235,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             }}
             onWordTap={handleWordTap}
             onJumpToConnectedVerse={handleJumpWithReturn}
+            onStopKhatmAtAyah={onStopKhatmAtAyah}
+            onFinishPageAt={onFinishPageAt}
+            onTogglePageBookmark={handleTogglePageBookmark}
+            isPageBookmarked={checkPageBookmarked}
+            khatmStoppedAtVerseKey={khatmStoppedAtVerseKey}
             onCurrentVerseChange={(vNum, vSid) => {
               markUserActed();
               const nowWall = Date.now();
@@ -3232,6 +3491,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                         onLongPressVerse={handleLongPressVerse}
                         onJumpToAyah={jumpToVerseDirect}
                         onJumpWithReturn={handleJumpWithReturn}
+                        isPageBookmarked={checkPageBookmarked(block.page)}
+                        onTogglePageBookmark={handleTogglePageBookmark}
+                        onFinishPageAt={onFinishPageAt}
                         onUndoExtraPage={activeWirdSlot?.onUndoExtraPage}
                       />
                     ))
@@ -3263,6 +3525,64 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 /* FREE SINGLE-SURAH BROWSE MODE (Non-Overlapping Header + Quiet Page Markers) */
                 <>
                   <div ref={mushafHeaderRef}>
+                    {/* Opening Page Strip with Page Bookmark & Page Finish */}
+                    <div
+                      dir={isAr ? "rtl" : "ltr"}
+                      style={{
+                        margin: "0 auto 8px",
+                        width: "100%",
+                        maxWidth: 580,
+                        padding: "5px 12px",
+                        borderRadius: 999,
+                        backgroundColor: `${colors.cardSurface}cc`,
+                        border: `1px solid ${colors.cardBorder}`,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        fontSize: 11.4,
+                      }}
+                    >
+                      <span className="tnum" style={{ fontWeight: 750, color: colors.textPrimary }}>
+                        {isAr
+                          ? `ص ${strings.formatNumber(surah.startPage)} من 604`
+                          : `Page ${surah.startPage} of 604`}
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePageBookmark(surah.startPage)}
+                          className="qt-tap-btn"
+                          style={{
+                            height: 26,
+                            padding: "0 9px",
+                            borderRadius: 999,
+                            backgroundColor: checkPageBookmarked(surah.startPage)
+                              ? `${colors.accentGold}24`
+                              : colors.pillBackground,
+                            border: `1px solid ${
+                              checkPageBookmarked(surah.startPage)
+                                ? colors.accentGold
+                                : colors.pillBorder
+                            }`,
+                            color: checkPageBookmarked(surah.startPage)
+                              ? colors.accentGold
+                              : colors.textSubtle,
+                            fontSize: 11,
+                            fontWeight: 800,
+                          }}
+                        >
+                          {checkPageBookmarked(surah.startPage)
+                            ? isAr
+                              ? "★ علامة"
+                              : "★ Saved"
+                            : isAr
+                              ? "☆ علامة"
+                              : "☆ Mark"}
+                        </button>
+                      </div>
+                    </div>
+
                     <SurahOrnamentHeaderBanner
                       surah={surah}
                       availableWidthPx={containerWidth}
@@ -3652,12 +3972,12 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                           ? "إيقاف التسميع"
                           : "Stop Voice"
                       : isAr
-                        ? "تسميع ومتابعة"
-                        : "Read-Along"}
+                        ? "تسميع"
+                        : "Recite"}
               </span>
             </button>
 
-            {/* 1B. Popular Sheikh Recitations & Offline Downloads Button */}
+            {/* 2. Popular Sheikh Recitations & Offline Downloads Button */}
             {(() => {
               const activeSheikh = getReciterById(sheikhState.selectedReciterId);
               const sheikhRunning = sheikhState.isPlaying || sheikhState.isLoadingAudio;
@@ -3674,6 +3994,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                   }
                   className="qt-tap-btn"
                   style={{
+                    flex: 1,
+                    minWidth: 0,
                     height: 42,
                     padding: "0 10px",
                     borderRadius: 13,
@@ -3689,10 +4011,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    gap: 5,
-                    fontSize: 12,
+                    gap: 6,
+                    fontSize: 12.4,
                     fontWeight: 850,
-                    flexShrink: 0,
                   }}
                 >
                   <HeadphoneReciterIcon size={16} />
@@ -3701,546 +4022,601 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               );
             })()}
 
-            {/* 2. Wird / Daily Goal Progress & 1-Tap Completion */}
-            {activeWirdSlot ? (
-              <button
-                type="button"
-                onClick={handleRequestCompleteWird}
-                className="qt-tap-btn tnum"
-                style={{
-                  flex: 1.05,
-                  minWidth: 0,
-                  height: 42,
-                  borderRadius: 13,
-                  backgroundColor: activeWirdSlot.done
-                    ? `${colors.accentEmerald}24`
-                    : verifiedReadPages.filter((p) =>
-                          activeWirdSlot.pages.includes(p)
-                        ).length >= activeWirdSlot.pages.length
-                      ? colors.accentGold
-                      : colors.pillBackground,
-                  border: `1.5px solid ${
-                    activeWirdSlot.done
-                      ? colors.accentEmerald
-                      : verifiedReadPages.filter((p) =>
-                            activeWirdSlot.pages.includes(p)
-                          ).length >= activeWirdSlot.pages.length
-                        ? colors.accentGold
-                        : colors.pillBorder
-                  }`,
-                  color: activeWirdSlot.done
-                    ? colors.accentEmerald
-                    : verifiedReadPages.filter((p) =>
-                          activeWirdSlot.pages.includes(p)
-                        ).length >= activeWirdSlot.pages.length
-                      ? "#111827"
-                      : colors.textPrimary,
-                  padding: "0 10px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 5,
-                  fontSize: 12.2,
-                  fontWeight: 850,
-                }}
-              >
-                <CheckCircleIcon size={15} />
-                <span
-                  style={{
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {activeWirdSlot.done
-                    ? isAr
-                      ? "مكتمل"
-                      : "Completed"
-                    : isAr
-                      ? "إتمام الورد"
-                      : "Complete Wird"}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSafeLogFreePages}
-                title={
-                  readerMode === "tadabbur"
-                    ? isAr
-                      ? "تسجيل ورد في ختمة التدبر"
-                      : "Log pages toward Khatm Tadabbur"
-                    : isAr
-                      ? "تسجيل ورد في ختمة التلاوة"
-                      : "Log pages toward Khatm Tilawa"
-                }
-                className="qt-tap-btn tnum"
-                style={{
-                  flex: 1.05,
-                  minWidth: 0,
-                  height: 42,
-                  borderRadius: 13,
-                  backgroundColor:
-                    verifiedReadPages.length >=
-                    (readerMode === "tadabbur" ? 1 : 4)
-                      ? `${colors.accentGold}28`
-                      : colors.pillBackground,
-                  border: `1.2px solid ${
-                    verifiedReadPages.length >=
-                    (readerMode === "tadabbur" ? 1 : 4)
-                      ? colors.accentGold
-                      : colors.pillBorder
-                  }`,
-                  color:
-                    verifiedReadPages.length >=
-                    (readerMode === "tadabbur" ? 1 : 4)
-                      ? colors.accentGold
-                      : colors.textPrimary,
-                  padding: "0 10px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 5,
-                  fontSize: 12.2,
-                  fontWeight: 800,
-                }}
-              >
-                <CheckCircleIcon size={15} />
-                <span
-                  style={{
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {readerMode === "tadabbur"
-                    ? isAr
-                      ? "تسجيل تدبر"
-                      : "Log Tadabbur"
-                    : isAr
-                      ? "تسجيل تلاوة"
-                      : "Log Tilawa"}
-                </span>
-              </button>
-            )}
-
-            {/* 3. 1-Tap Bookmark Current Ayah */}
+            {/* 3. Speed & Listening Controls Button (Opens Fine-Grained Listening-Style Speed Sheet) */}
             <button
               type="button"
-              onClick={handleQuickBookmarkTap}
-              aria-label={
-                isCurrentAyahBookmarked
-                  ? "Remove bookmark from current ayah"
-                  : "Bookmark current ayah"
-              }
-              title={
-                isAr
-                  ? `حفظ علامة عند الآية ${strings.formatNumber(targetBookmarkAyah)}`
-                  : `Bookmark Ayah ${targetBookmarkAyah}`
-              }
-              className="qt-tap-btn"
-              style={{
-                width: 42,
-                height: 42,
-                borderRadius: 13,
-                backgroundColor: isCurrentAyahBookmarked
-                  ? `${colors.accentGold}29`
-                  : colors.pillBackground,
-                border: `1.2px solid ${
-                  isCurrentAyahBookmarked
-                    ? colors.accentGold
-                    : colors.pillBorder
-                }`,
-                color: isCurrentAyahBookmarked
-                  ? colors.accentGold
-                  : colors.textPrimary,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              <svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M6.5 4.2h11a1.5 1.5 0 0 1 1.5 1.5v14.6l-7-4.2-7 4.2V5.7a1.5 1.5 0 0 1 1.5-1.5Z"
-                  fill={isCurrentAyahBookmarked ? "currentColor" : "none"}
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-
-            {/* 4. Compact Auto-Scroll Play / Pause */}
-            <button
-              type="button"
+              data-testid="open-speed-settings-btn"
               onClick={() => {
-                if (tilawaState.isListening) {
-                  void tilawaEngine.stopListening();
-                }
-                setAutoScrollActive((a) => !a);
+                setShowDisplayMenu(false);
+                setShowSpeedSheet(true);
               }}
               aria-label={
-                autoScrollActive ? "Pause auto-scroll" : "Start auto-scroll"
+                isAr ? "إعدادات السرعة والاستماع" : "Speed & Listening Settings"
               }
               className="qt-tap-btn tnum"
               style={{
                 height: 42,
-                padding: "0 10px",
+                padding: "0 13px",
                 borderRadius: 13,
-                backgroundColor: autoScrollActive
-                  ? `${colors.accentEmerald}26`
-                  : colors.pillBackground,
+                backgroundColor:
+                  autoScrollActive || Math.abs(effectiveDisplayRate - 1) > 0.01
+                    ? `${colors.accentGold}24`
+                    : colors.pillBackground,
                 border: `1.2px solid ${
-                  autoScrollActive ? colors.accentEmerald : colors.pillBorder
+                  autoScrollActive || Math.abs(effectiveDisplayRate - 1) > 0.01
+                    ? colors.accentGold
+                    : colors.pillBorder
                 }`,
-                color: autoScrollActive
-                  ? colors.accentEmerald
-                  : colors.textPrimary,
-                fontSize: 11.8,
-                fontWeight: 800,
+                color:
+                  autoScrollActive || Math.abs(effectiveDisplayRate - 1) > 0.01
+                    ? colors.accentGold
+                    : colors.textPrimary,
+                fontSize: 12.2,
+                fontWeight: 850,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 4,
+                gap: 5,
                 flexShrink: 0,
               }}
             >
-              <span>{autoScrollActive ? "⏸" : "▶"}</span>
-              <span style={{ fontSize: 10.8 }}>{speedFormatted}</span>
+              <span>{autoScrollActive ? "⏸" : "⚡"}</span>
+              <span>
+                {isAr ? `السرعة ${speedFormatted}` : speedFormatted}
+              </span>
             </button>
           </div>
         </div>
       </footer>
 
-      {/* Compact 'Aa' Display & Navigation Popover */}
+      {/* Unified Reader Settings Sheet (Language, Theme, Visual Tajweed Guide, Error Highlights & Error Vibration Mute) */}
       {showDisplayMenu && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isAr ? "إعدادات القراءة" : "Reader Settings"}
           dir={isAr ? "rtl" : "ltr"}
+          onClick={() => setShowDisplayMenu(false)}
           style={{
             position: "fixed",
-            top: "calc(58px + env(safe-area-inset-top, 0px))",
-            left: 12,
-            right: 12,
-            margin: "0 auto",
-            maxWidth: 420,
-            zIndex: 52,
-            borderRadius: 20,
-            backgroundColor: `${colors.cardSurface}fa`,
-            backdropFilter: "blur(16px)",
-            border: `1px solid ${colors.cardBorder}`,
-            padding: "14px 15px",
+            inset: 0,
+            zIndex: 105,
+            backgroundColor: "rgba(3, 8, 20, 0.58)",
+            backdropFilter: "blur(6px)",
+            WebkitBackdropFilter: "blur(6px)",
             display: "flex",
-            flexDirection: "column",
-            gap: 11,
-            boxShadow: "0 16px 40px rgba(0,0,0,0.48)",
+            alignItems: "flex-end",
+            justifyContent: "center",
           }}
         >
-          {/* 1. Font Size Slider + A-/A+ */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 480,
+              maxHeight: "85dvh",
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              backgroundColor: colors.cardSurface,
+              borderTop: `1px solid ${colors.cardBorder}`,
+              boxShadow: "0 -12px 36px rgba(0,0,0,0.48)",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
+            {/* Drag Handle & Header */}
             <div
               style={{
+                padding: "10px 16px",
+                borderBottom: `1px solid ${colors.cardBorder}`,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                fontSize: 12,
-                fontWeight: 750,
-                color: colors.textSubtle,
+                flexShrink: 0,
               }}
             >
-              <span>{isAr ? "حجم خط المصحف" : "Mushaf Font Size"}</span>
-              <span
-                className="tnum"
-                style={{ color: colors.accentEmerald, fontWeight: 850 }}
-              >
-                {strings.formatNumber(Math.round(fontSizeSp))}
-              </span>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <strong style={{ fontSize: 15.5, color: colors.textPrimary }}>
+                {isAr ? "إعدادات القراءة والتسميع" : "Reader & Recitation Settings"}
+              </strong>
               <button
                 type="button"
-                onClick={() => onFontSizeChange(Math.max(18, fontSizeSp - 2))}
+                onClick={() => setShowDisplayMenu(false)}
+                className="qt-tap-btn"
                 style={{
-                  width: 36,
-                  height: 34,
-                  borderRadius: 10,
+                  width: 30,
+                  height: 30,
+                  borderRadius: "50%",
                   backgroundColor: colors.pillBackground,
-                  border: `1px solid ${colors.pillBorder}`,
-                  color: colors.textPrimary,
+                  color: colors.textSubtle,
                   fontSize: 13.5,
-                  fontWeight: 800,
+                  fontWeight: 700,
                 }}
               >
-                A−
-              </button>
-              <input
-                type="range"
-                className="qt-slider"
-                min={18}
-                max={maxFontSize}
-                value={Math.round(fontSizeSp)}
-                onChange={(e) => onFontSizeChange(Number(e.target.value))}
-                style={{ flex: 1 }}
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  onFontSizeChange(Math.min(maxFontSize, fontSizeSp + 2))
-                }
-                style={{
-                  width: 36,
-                  height: 34,
-                  borderRadius: 10,
-                  backgroundColor: colors.pillBackground,
-                  border: `1px solid ${colors.pillBorder}`,
-                  color: colors.accentEmerald,
-                  fontSize: 14,
-                  fontWeight: 850,
-                }}
-              >
-                A+
+                ✕
               </button>
             </div>
-          </div>
 
-          {/* 2. Quick 4-Theme Selector */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(4, 1fr)",
-              gap: 6,
-            }}
-          >
-            {APP_THEMES.map((t) => {
-              const sel = t.id === currentTheme;
-              const tc = getThemeColors(t.id);
-              const shortLabel =
-                t.id === "oled"
-                  ? isAr
-                    ? "أوليد"
-                    : "OLED"
-                  : t.id === "dark"
-                    ? isAr
-                      ? "داكن"
-                      : "Dark"
-                    : t.id === "sepia"
-                      ? isAr
-                        ? "ورقي"
-                        : "Sepia"
-                      : isAr
-                        ? "نهاري"
-                        : "Light";
-              return (
+            <div
+              style={{
+                flex: 1,
+                overflowY: "auto",
+                padding: "13px 16px calc(18px + env(safe-area-inset-bottom, 0px))",
+                display: "flex",
+                flexDirection: "column",
+                gap: 13,
+              }}
+            >
+              {/* 1. Language Switcher (العربية / English) */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                }}
+              >
+                <span style={{ fontSize: 13, fontWeight: 800, color: colors.textPrimary }}>
+                  {isAr ? "اللغة" : "Language"}
+                </span>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: 6,
+                    width: 190,
+                  }}
+                >
+                  {([
+                    { code: "ar" as const, label: "العربية" },
+                    { code: "en" as const, label: "English" },
+                  ]).map((lng) => {
+                    const active =
+                      lng.code === "ar"
+                        ? currentLanguage === "ar" || (currentLanguage === "system" && isAr)
+                        : currentLanguage === "en" || (currentLanguage === "system" && !isAr);
+                    return (
+                      <button
+                        key={lng.code}
+                        type="button"
+                        onClick={() => onLanguageSelect(lng.code)}
+                        className="qt-tap-btn"
+                        style={{
+                          height: 33,
+                          borderRadius: 10,
+                          backgroundColor: active
+                            ? `${colors.accentEmerald}24`
+                            : colors.pillBackground,
+                          border: `1.2px solid ${
+                            active ? colors.accentEmerald : colors.pillBorder
+                          }`,
+                          color: active ? colors.accentEmerald : colors.textPrimary,
+                          fontSize: 12.2,
+                          fontWeight: active ? 850 : 700,
+                        }}
+                      >
+                        {lng.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Theme / Color + Font Size */}
+              <div
+                style={{
+                  borderRadius: 15,
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  padding: "11px 12px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontSize: 12.4, fontWeight: 800, color: colors.textPrimary }}>
+                  {isAr ? "لون المظهر وحجم الخط" : "Theme Color & Font Size"}
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(4, 1fr)",
+                    gap: 6,
+                  }}
+                >
+                  {APP_THEMES.map((t) => {
+                    const sel = t.id === currentTheme;
+                    const tc = getThemeColors(t.id);
+                    const shortLabel =
+                      t.id === "oled"
+                        ? isAr
+                          ? "أوليد"
+                          : "OLED"
+                        : t.id === "dark"
+                          ? isAr
+                            ? "داكن"
+                            : "Dark"
+                          : t.id === "sepia"
+                            ? isAr
+                              ? "ورقي"
+                              : "Sepia"
+                            : isAr
+                              ? "نهاري"
+                              : "Light";
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => onThemeSelect(t.id)}
+                        className="qt-tap-btn"
+                        style={{
+                          height: 34,
+                          borderRadius: 10,
+                          backgroundColor: sel
+                            ? `${colors.accentEmerald}24`
+                            : colors.cardSurface,
+                          border: `1.2px solid ${
+                            sel ? colors.accentEmerald : colors.cardBorder
+                          }`,
+                          color: sel ? colors.accentEmerald : colors.textPrimary,
+                          fontSize: 11.5,
+                          fontWeight: sel ? 850 : 750,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 5,
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 11,
+                            height: 11,
+                            borderRadius: "50%",
+                            backgroundColor: tc.background,
+                            border: `1px solid ${tc.textSubtle}`,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span>{shortLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => onFontSizeChange(Math.max(18, fontSizeSp - 2))}
+                    style={{
+                      width: 36,
+                      height: 32,
+                      borderRadius: 9,
+                      backgroundColor: colors.cardSurface,
+                      border: `1px solid ${colors.cardBorder}`,
+                      color: colors.textPrimary,
+                      fontSize: 13,
+                      fontWeight: 800,
+                    }}
+                  >
+                    A−
+                  </button>
+                  <input
+                    type="range"
+                    className="qt-slider"
+                    min={18}
+                    max={maxFontSize}
+                    value={Math.round(fontSizeSp)}
+                    onChange={(e) => onFontSizeChange(Number(e.target.value))}
+                    style={{ flex: 1 }}
+                  />
+                  <span
+                    className="tnum"
+                    style={{
+                      minWidth: 26,
+                      textAlign: "center",
+                      fontSize: 12,
+                      fontWeight: 850,
+                      color: colors.accentEmerald,
+                    }}
+                  >
+                    {strings.formatNumber(Math.round(fontSizeSp))}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onFontSizeChange(Math.min(maxFontSize, fontSizeSp + 2))
+                    }
+                    style={{
+                      width: 36,
+                      height: 32,
+                      borderRadius: 9,
+                      backgroundColor: colors.cardSurface,
+                      border: `1px solid ${colors.cardBorder}`,
+                      color: colors.accentEmerald,
+                      fontSize: 13.5,
+                      fontWeight: 850,
+                    }}
+                  >
+                    A+
+                  </button>
+                </div>
+              </div>
+
+              {/* 3. Recitation Alerts: Show Mistakes Toggle + Mute Vibration on Error */}
+              <div
+                style={{
+                  borderRadius: 15,
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  padding: "11px 12px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <span style={{ fontSize: 12.6, fontWeight: 750, color: colors.textPrimary }}>
+                    {isAr ? "إظهار الأخطاء أثناء التسميع" : "Show Recitation Mistakes"}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    data-testid="toggle-show-mistakes-switch"
+                    aria-checked={voiceMistakesEnabled}
+                    onClick={() => onVoiceMistakesChange(!voiceMistakesEnabled)}
+                    className={`qt-switch ${voiceMistakesEnabled ? "checked" : ""}`}
+                  >
+                    <span className="qt-switch-thumb" />
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    paddingTop: 8,
+                    borderTop: `1px solid ${colors.cardBorder}`,
+                  }}
+                >
+                  <span style={{ fontSize: 12.6, fontWeight: 750, color: colors.textPrimary }}>
+                    {isAr ? "كتم الاهتزاز عند الخطأ" : "Mute Vibration on Mistake"}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    data-testid="toggle-mute-vibration-switch"
+                    aria-checked={!voiceVibrateEnabled}
+                    onClick={() => onVoiceVibrateChange(!voiceVibrateEnabled)}
+                    className={`qt-switch ${!voiceVibrateEnabled ? "checked" : ""}`}
+                  >
+                    <span className="qt-switch-thumb" />
+                  </button>
+                </div>
+              </div>
+
+              {/* 4. Tajweed Colors Toggle + Low-Text Visual Guide */}
+              <div
+                style={{
+                  borderRadius: 15,
+                  backgroundColor: colors.pillBackground,
+                  border: `1px solid ${colors.pillBorder}`,
+                  padding: "11px 12px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <span style={{ fontSize: 12.6, fontWeight: 800, color: colors.textPrimary }}>
+                    {isAr ? "ألوان أحكام التجويد" : "Tajweed Color Coding"}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isTajweedEnabled}
+                    onClick={() => onTajweedEnabledChange(!isTajweedEnabled)}
+                    className={`qt-switch ${isTajweedEnabled ? "checked" : ""}`}
+                  >
+                    <span className="qt-switch-thumb" />
+                  </button>
+                </div>
+
+                {/* Visual Color Key: Compact 2-Column Chips with Single Highlighted Letter (Zero Text Clutter!) */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gap: 6,
+                  }}
+                >
+                  {READER_TAJWEED_CHIPS.map((chip) => {
+                    const c = colors.isDark ? chip.darkColor : chip.lightColor;
+                    return (
+                      <div
+                        key={chip.en}
+                        style={{
+                          borderRadius: 10,
+                          backgroundColor: colors.cardSurface,
+                          border: `1px solid ${colors.cardBorder}`,
+                          padding: "6px 8px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 5,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 5,
+                            minWidth: 0,
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: "50%",
+                              backgroundColor: c,
+                              flexShrink: 0,
+                            }}
+                          />
+                          <span
+                            style={{
+                              fontSize: 11.1,
+                              fontWeight: 750,
+                              color: colors.textPrimary,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {isAr ? chip.ar : chip.en}
+                          </span>
+                        </div>
+                        <span
+                          dir="rtl"
+                          style={{
+                            fontFamily: '"QuranUthmani", serif',
+                            fontSize: 15.5,
+                            color: colors.textPrimary,
+                            whiteSpace: "nowrap",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <span>{chip.before}</span>
+                          <span style={{ color: c, fontWeight: 700 }}>
+                            {chip.colored}
+                          </span>
+                          <span>{chip.after}</span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 5. Quick Actions Row */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 7,
+                  flexWrap: "wrap",
+                }}
+              >
                 <button
-                  key={t.id}
                   type="button"
-                  onClick={() => onThemeSelect(t.id)}
+                  onClick={() => {
+                    setShowDisplayMenu(false);
+                    setShowNiyyahModal(true);
+                  }}
+                  className="qt-tap-btn"
                   style={{
                     height: 34,
+                    padding: "0 11px",
                     borderRadius: 10,
-                    backgroundColor: sel
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    color: colors.accentGold,
+                    fontSize: 11.8,
+                    fontWeight: 800,
+                  }}
+                >
+                  ✦ {isAr ? "النية والفضائل" : "Intentions"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  className="qt-tap-btn"
+                  style={{
+                    height: 34,
+                    padding: "0 11px",
+                    borderRadius: 10,
+                    backgroundColor: isFullscreen
                       ? `${colors.accentEmerald}22`
                       : colors.pillBackground,
-                    border: `1.2px solid ${
-                      sel ? colors.accentEmerald : colors.pillBorder
+                    border: `1px solid ${
+                      isFullscreen ? colors.accentEmerald : colors.pillBorder
                     }`,
-                    color: sel ? colors.accentEmerald : colors.textPrimary,
-                    fontSize: 11.5,
+                    color: isFullscreen ? colors.accentEmerald : colors.textPrimary,
+                    fontSize: 11.8,
                     fontWeight: 750,
-                    display: "flex",
+                  }}
+                >
+                  ⛶ {isAr ? "ملء الشاشة" : "Full"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDisplayMenu(false);
+                    onOpenSettings();
+                  }}
+                  className="qt-tap-btn"
+                  style={{
+                    flex: 1,
+                    minWidth: 130,
+                    height: 34,
+                    padding: "0 11px",
+                    borderRadius: 10,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    color: colors.textPrimary,
+                    fontSize: 11.8,
+                    fontWeight: 750,
+                    display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
                     gap: 5,
                   }}
                 >
-                  <span
-                    style={{
-                      width: 11,
-                      height: 11,
-                      borderRadius: "50%",
-                      backgroundColor: tc.background,
-                      border: `1px solid ${tc.textSubtle}`,
-                      flexShrink: 0,
-                    }}
-                  />
-                  <span>{shortLabel}</span>
+                  <SlidersGearIcon size={14} />
+                  <span>{isAr ? "المواقيت والختمة" : "Khatm & Prayer Times"}</span>
                 </button>
-              );
-            })}
-          </div>
 
-          {/* 3. Tajweed Colors + Auto-Scroll Speed + Fullscreen */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 6,
-              flexWrap: "wrap",
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => onTajweedEnabledChange(!isTajweedEnabled)}
-              style={{
-                height: 34,
-                padding: "0 11px",
-                borderRadius: 10,
-                backgroundColor: isTajweedEnabled
-                  ? `${colors.accentEmerald}22`
-                  : colors.pillBackground,
-                border: `1px solid ${
-                  isTajweedEnabled ? colors.accentEmerald : colors.pillBorder
-                }`,
-                color: isTajweedEnabled
-                  ? colors.accentEmerald
-                  : colors.textSubtle,
-                fontSize: 12,
-                fontWeight: 750,
-              }}
-            >
-              {isAr
-                ? `التجويد: ${isTajweedEnabled ? "مفعل" : "إيقاف"}`
-                : `Tajweed: ${isTajweedEnabled ? "ON" : "OFF"}`}
-            </button>
-
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-                backgroundColor: colors.pillBackground,
-                border: `1px solid ${colors.pillBorder}`,
-                borderRadius: 10,
-                padding: "2px 6px",
-                height: 34,
-              }}
-            >
-              <button
-                type="button"
-                onClick={() =>
-                  onAutoScrollSpeedChange(
-                    Math.max(0.25, Math.round((autoScrollSpeed - 0.25) * 4) / 4)
-                  )
-                }
-                style={{
-                  width: 24,
-                  height: 26,
-                  color: colors.textPrimary,
-                  fontWeight: 850,
-                }}
-              >
-                −
-              </button>
-              <span
-                className="tnum"
-                style={{
-                  fontSize: 11.5,
-                  fontWeight: 750,
-                  color: colors.textPrimary,
-                }}
-              >
-                {speedFormatted}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  onAutoScrollSpeedChange(
-                    Math.min(8.0, Math.round((autoScrollSpeed + 0.25) * 4) / 4)
-                  )
-                }
-                style={{
-                  width: 24,
-                  height: 26,
-                  color: colors.textPrimary,
-                  fontWeight: 850,
-                }}
-              >
-                +
-              </button>
+                {activeWirdSlot && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDisplayMenu(false);
+                      activeWirdSlot.onDismiss();
+                    }}
+                    className="qt-tap-btn"
+                    style={{
+                      height: 34,
+                      padding: "0 11px",
+                      borderRadius: 10,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      color: colors.textSubtle,
+                      fontSize: 11.6,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {isAr ? "السورة كاملة" : "Full Surah"}
+                  </button>
+                )}
+              </div>
             </div>
-
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              style={{
-                height: 34,
-                padding: "0 10px",
-                borderRadius: 10,
-                backgroundColor: isFullscreen
-                  ? `${colors.accentEmerald}22`
-                  : colors.pillBackground,
-                border: `1px solid ${
-                  isFullscreen ? colors.accentEmerald : colors.pillBorder
-                }`,
-                color: isFullscreen ? colors.accentEmerald : colors.textPrimary,
-                fontSize: 12,
-                fontWeight: 750,
-              }}
-            >
-              ⛶ {isAr ? "ملء الشاشة" : "Full"}
-            </button>
-          </div>
-
-          {/* 4. Secondary Surah Jump + Open Full Settings */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              paddingTop: 6,
-              borderTop: `1px solid ${colors.cardBorder}`,
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setShowDisplayMenu(false);
-                onOpenSettings();
-              }}
-              style={{
-                flex: 1,
-                height: 34,
-                borderRadius: 10,
-                backgroundColor: colors.pillBackground,
-                border: `1px solid ${colors.pillBorder}`,
-                color: colors.textPrimary,
-                fontSize: 12,
-                fontWeight: 750,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-              }}
-            >
-              <SlidersGearIcon size={15} />
-              <span>
-                {isAr ? "جميع الإعدادات والمواقيت" : "All Settings & Prayer Times"}
-              </span>
-            </button>
-
-            {activeWirdSlot && (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDisplayMenu(false);
-                  activeWirdSlot.onDismiss();
-                }}
-                style={{
-                  height: 34,
-                  padding: "0 11px",
-                  borderRadius: 10,
-                  backgroundColor: colors.pillBackground,
-                  border: `1px solid ${colors.pillBorder}`,
-                  color: colors.textSubtle,
-                  fontSize: 11.8,
-                  fontWeight: 700,
-                }}
-              >
-                {isAr ? "تصفح السورة كاملة" : "Full Surah"}
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -4314,8 +4690,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         </div>
       )}
 
-      {/* Accidental Page-Open Undo Pill (Issue #7: 1-tap don't record / undo accidental page open) */}
-      {accidentalOpenUndo && !skimConfirmBanner && (
+      {/* Accidental Page-Open Undo Pill */}
+      {accidentalOpenUndo && (
         <div
           dir={isAr ? "rtl" : "ltr"}
           data-testid="accidental-open-undo-pill"
@@ -4382,122 +4758,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         </div>
       )}
 
-      {/* Fast-Scroll / Skim Guard Prompt when Completing Wird with Unread Skimmed Pages (Issue #8) */}
-      {skimConfirmBanner && activeWirdSlot && (
-        <div
-          dir={isAr ? "rtl" : "ltr"}
-          data-testid="skim-guard-banner"
-          style={{
-            position: "fixed",
-            bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
-            left: 12,
-            right: 12,
-            margin: "0 auto",
-            maxWidth: 480,
-            zIndex: 50,
-            borderRadius: 18,
-            backgroundColor: colors.cardSurface,
-            border: `1.5px solid ${colors.accentGold}`,
-            padding: "12px 14px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 9,
-            boxShadow: "0 14px 34px rgba(0, 0, 0, 0.5)",
-          }}
-        >
-          <div
-            style={{
-              fontSize: 12.4,
-              fontWeight: 750,
-              color: colors.textPrimary,
-              lineHeight: 1.45,
-            }}
-          >
-            {skimConfirmBanner.verifiedPages.length > 0
-              ? isAr
-                ? `تمت قراءة ${strings.formatNumber(skimConfirmBanner.verifiedPages.length)} من ${strings.formatNumber(skimConfirmBanner.allPages.length)} صفحات بتأنٍّ (التمرير السريع لا يُحسب تلقائياً). كيف تود التسجيل؟`
-                : `You read ${skimConfirmBanner.verifiedPages.length} of ${skimConfirmBanner.allPages.length} pages steadily (fast scrolling isn't auto-counted). What would you like to record?`
-              : isAr
-                ? "يبدو أنك مررت سريعاً على الصفحات للتصفح أو البحث — هل تريد متابعة القراءة أم تسجيل الورد؟"
-                : "It looks like you scrolled quickly through these pages — continue reading or record this Wird anyway?"}
-          </div>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 7,
-              flexWrap: "wrap",
-            }}
-          >
-            {skimConfirmBanner.verifiedPages.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const pages = skimConfirmBanner.verifiedPages;
-                  setSkimConfirmBanner(null);
-                  activeWirdSlot.onToggleDone(pages);
-                }}
-                className="qt-tap-btn tnum"
-                style={{
-                  flex: 1,
-                  minHeight: 36,
-                  padding: "0 11px",
-                  borderRadius: 11,
-                  backgroundColor: colors.accentEmerald,
-                  color: "#FFFFFF",
-                  fontSize: 11.8,
-                  fontWeight: 850,
-                }}
-              >
-                {isAr
-                  ? `تسجيل المقروء فقط (${strings.formatNumber(skimConfirmBanner.verifiedPages.length)} ص)`
-                  : `Record Read Only (${skimConfirmBanner.verifiedPages.length}p)`}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                const pages = skimConfirmBanner.allPages;
-                setSkimConfirmBanner(null);
-                activeWirdSlot.onToggleDone(pages);
-              }}
-              className="qt-tap-btn tnum"
-              style={{
-                flex: 1,
-                minHeight: 36,
-                padding: "0 11px",
-                borderRadius: 11,
-                backgroundColor: `${colors.accentGold}24`,
-                border: `1px solid ${colors.accentGold}`,
-                color: colors.accentGold,
-                fontSize: 11.8,
-                fontWeight: 800,
-              }}
-            >
-              {isAr
-                ? `تسجيل الكل (${strings.formatNumber(skimConfirmBanner.allPages.length)} ص)`
-                : `Record All (${skimConfirmBanner.allPages.length}p)`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSkimConfirmBanner(null)}
-              className="qt-tap-btn"
-              style={{
-                minHeight: 36,
-                padding: "0 11px",
-                borderRadius: 11,
-                backgroundColor: colors.pillBackground,
-                border: `1px solid ${colors.pillBorder}`,
-                color: colors.textSubtle,
-                fontSize: 11.8,
-                fontWeight: 750,
-              }}
-            >
-              {isAr ? "متابعة القراءة" : "Keep Reading"}
-            </button>
-          </div>
-        </div>
-      )}
+
 
       {/* Return-to-Origin Pill after jumping to a Cross-Quran or Root-Connected Verse */}
       {returnOrigin &&
@@ -4585,6 +4846,14 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           if (!selectedVerse) return;
           onToggleBookmark(selectedVerse.surahId, selectedVerse.verseNumber);
         }}
+        onStopKhatmHere={
+          selectedVerse
+            ? () => onStopKhatmAtAyah(selectedVerse.surahId, selectedVerse.verseNumber)
+            : undefined
+        }
+        isKhatmStopHere={Boolean(
+          selectedVerse && khatmStoppedAtVerseKey === selectedVerse.verseKey
+        )}
         onClose={() => setSelectedVerse(null)}
         onWordTap={handleWordTap}
         onJumpToConnectedVerse={handleJumpWithReturn}
@@ -4615,6 +4884,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             setSelectedVerse(found);
           }
         }}
+        onStopKhatmAtAyah={onStopKhatmAtAyah}
       />
 
       {/* Niyyah Renewal & Authenticated Fada'il Special Rewards Modal */}
@@ -4654,6 +4924,27 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         strings={strings}
         colors={colors}
         onShowToast={onShowToast}
+      />
+
+      {/* Listening-Style Fine Speed & Playback Controls Sheet */}
+      <SpeedAndListeningSheet
+        isOpen={showSpeedSheet}
+        onClose={() => setShowSpeedSheet(false)}
+        currentSurahId={currentReadingSurahId}
+        currentAyah={currentReadingVerseNumber}
+        playlistSurahs={wirdPlaylistSurahs}
+        autoScrollActive={autoScrollActive}
+        autoScrollSpeed={autoScrollSpeed}
+        onToggleAutoScroll={() => {
+          if (tilawaState.isListening) {
+            void tilawaEngine.stopListening();
+          }
+          setAutoScrollActive((a) => !a);
+        }}
+        onAutoScrollSpeedChange={onAutoScrollSpeedChange}
+        onOpenReciterPicker={() => setShowSheikhSheet(true)}
+        strings={strings}
+        colors={colors}
       />
 
       {/* Quick Jump Modal */}

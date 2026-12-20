@@ -5,11 +5,18 @@ export type ReaderTheme = "oled" | "dark" | "sepia" | "light";
 export type TilawaTier = "auto" | "lite" | "full";
 export type ConfirmMode = "next-word" | "delay";
 
+export interface KhatmAyahCursor {
+  surahId: number;
+  verseNumber: number;
+  page: number;
+}
+
 export interface KhatmTrackData {
   cursorPage: number; // 1..604
+  cursorAyah?: KhatmAyahCursor | null; // Exact mid-page Ayah stop marker when user stops on a specific Ayah
   completedKhatmas: number;
-  prayerPages: Record<PrayerId, number>; // Independent volume per prayer (0..20 pages)
-  extraPages: number; // Pre-Fajr Sahar optional volume (1..20 pages)
+  prayerPages: Record<PrayerId, number>; // Independent volume per prayer (0..25 pages)
+  extraPages: number; // Pre-Fajr Sahar optional volume (1..25 pages)
   completedSlots: Record<string, PrayerId[]>; // 'YYYY-MM-DD' -> done slots
   completedExtra: Record<string, boolean>; // 'YYYY-MM-DD' -> extra slot done
   slotPagesRead: Record<string, Partial<Record<PrayerId | "extra", number[]>>>;
@@ -27,11 +34,13 @@ export interface AppState {
   extraSlot: {
     enabled: boolean;
     offsetMin: number; // default -60 (Fajr - 60 min)
-    locked: boolean;
+    locked: boolean; // default false so Pre-Fajr Sahar advances Khatm cursor naturally
+    cursorLockExplicit?: boolean;
   };
   activeKhatmTrack?: KhatmTrackId; // "tilawa" | "tadabbur"
   // Primary Khatm Tilawa state (kept top-level for 100% backward compatibility)
   cursorPage: number; // 1..604
+  cursorAyah?: KhatmAyahCursor | null;
   completedKhatmas?: number;
   dailyPagesGoal: number; // sum of tilawaPrayerPages (default 20 = 5 x 4)
   tilawaPrayerPages?: Record<PrayerId, number>; // Per-prayer volume for Khatm Tilawa
@@ -88,6 +97,7 @@ export interface ComputedDaySchedule {
     readingTime: Date;
     done: boolean;
     volumePages?: number;
+    assignedPages?: number[];
   };
   slots: ComputedPrayerSlot[];
 }

@@ -98,69 +98,93 @@ interface UnifiedSettingsModalProps {
 const SPACING_PRESETS = [10, 15, 20, 30] as const;
 const EXTRA_PRESETS = [-90, -60, -45, -30] as const;
 
-const TAJWEED_GUIDE_ITEMS: ReadonlyArray<{
-  color: string;
+export const VISUAL_TAJWEED_CHIPS: ReadonlyArray<{
+  darkColor: string;
+  lightColor: string;
   arTitle: string;
   enTitle: string;
-  arDesc: string;
-  enDesc: string;
-  sample: string;
+  badgeAr: string;
+  badgeEn: string;
+  before: string;
+  colored: string;
+  after: string;
 }> = [
   {
-    color: "#E30000",
-    arTitle: "المد اللازم (6 حركات)",
-    enTitle: "Necessary Madd Lazim (6 counts)",
-    arDesc: "يمد ست حركات لزوماً عند سكون أصلي أو شدة بعد حرف المد.",
-    enDesc: "Hold strictly for 6 counts before permanent sukoon or shaddah.",
-    sample: "وَلَا ٱلضَّآلِّينَ",
+    darkColor: "#E30000",
+    lightColor: "#D60000",
+    arTitle: "مد لازم",
+    enTitle: "Madd Lazim",
+    badgeAr: "6 حركات",
+    badgeEn: "6 counts",
+    before: "ٱلضَّ",
+    colored: "آلّ",
+    after: "ينَ",
   },
   {
-    color: "#FF8E3B",
-    arTitle: "المد الواجب المتصل (4–5 حركات)",
-    enTitle: "Obligatory Madd Wajib (4–5 counts)",
-    arDesc: "حرف مد تلاه همز في نفس الكلمة.",
-    enDesc: "Madd letter followed by Hamzah within the same word.",
-    sample: "جَآءَ • السَّمَآءِ",
+    darkColor: "#FF8E3B",
+    lightColor: "#E66E00",
+    arTitle: "مد واجب",
+    enTitle: "Madd Wajib",
+    badgeAr: "4–5 حركات",
+    badgeEn: "4–5 counts",
+    before: "جَ",
+    colored: "آ",
+    after: "ءَ",
   },
   {
-    color: "#FF5E8E",
-    arTitle: "المد الجائز والطبيعي (2–6 حركات)",
-    enTitle: "Permissible & Normal Madd (2–6 counts)",
-    arDesc: "المد المنفصل والعارض للسكون والمد الطبيعي.",
-    enDesc: "Munfasil, Arid lis-Sukoon (on pause), and 2-count natural madd.",
-    sample: "ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+    darkColor: "#FF5E8E",
+    lightColor: "#BE185D",
+    arTitle: "مد طبيعي / جائز",
+    enTitle: "Normal Madd",
+    badgeAr: "2–4 حركات",
+    badgeEn: "2–4 counts",
+    before: "ٱلرَّحْمَ",
+    colored: "ـٰ",
+    after: "نِ",
   },
   {
-    color: "#26B55D",
-    arTitle: "الغنّة والإخفاء والإدغام بغنّة",
-    enTitle: "Ghunnah, Ikhfa & Idgham w/ Ghunnah",
-    arDesc: "صوت خيشومي بمقدار حركتين في النون والميم المشددتين والإخفاء.",
-    enDesc: "2-count nasal resonance on Noon/Meem Mushaddadah, Ikhfa & Idgham.",
-    sample: "إِنَّ • مَن يَقُولُ",
+    darkColor: "#26B55D",
+    lightColor: "#15803D",
+    arTitle: "غنة وإخفاء",
+    enTitle: "Ghunnah / Ikhfa",
+    badgeAr: "حركتان",
+    badgeEn: "2 counts",
+    before: "مَ",
+    colored: "ن يَ",
+    after: "قُولُ",
   },
   {
-    color: "#3C84D5",
-    arTitle: "القلقلة (قطب جد)",
-    enTitle: "Qalqalah Echo (ق ط ب ج د)",
-    arDesc: "اضطراب ونبرة خفيفة في الحرف الساكن من حروف قطب جد.",
-    enDesc: "Crisp echoing bounce when any of ق ط ب ج د carries sukoon.",
-    sample: "قُلْ هُوَ ٱللَّهُ أَحَدٌ",
+    darkColor: "#3C84D5",
+    lightColor: "#1D4ED8",
+    arTitle: "قلقلة",
+    enTitle: "Qalqalah",
+    badgeAr: "قطب جد",
+    badgeEn: "ق ط ب ج د",
+    before: "أَحَ",
+    colored: "دٌ",
+    after: "",
   },
   {
-    color: "#00DEFF",
-    arTitle: "الإقلاب والتفخيم",
-    enTitle: "Iqlab & Tafkheem",
-    arDesc: "قلب النون الساكنة أو التنوين ميماً مخفاة مع الغنة قبل الباء.",
-    enDesc: "Labial conversion of Noon/Tanween into hidden Meem before ب.",
-    sample: "مِنۢ بَعْدِ",
+    darkColor: "#00DEFF",
+    lightColor: "#0284C7",
+    arTitle: "إقلاب / تفخيم",
+    enTitle: "Iqlab",
+    badgeAr: "ن ← م",
+    badgeEn: "n -> m",
+    before: "مِ",
+    colored: "نۢ",
+    after: " بَعْدِ",
   },
   {
-    color: "#9D9999",
-    arTitle: "حروف لا تُلفظ وهمزة الوصل",
-    enTitle: "Silent Letters & Hamzat al-Wasl",
-    arDesc: "تُكتب في الرسم العثماني ولا تُنطق وصلاً كاللام الشمسية.",
-    enDesc: "Written in Uthmani script without sound in connected recitation.",
-    sample: "ٱلشَّمْسِ • قَالُوا۟",
+    darkColor: "#9D9999",
+    lightColor: "#8E8E93",
+    arTitle: "لا يُنطق وصلاً",
+    enTitle: "Silent Letter",
+    badgeAr: "إدغام / وصل",
+    badgeEn: "Silent",
+    before: "وَ",
+    colored: "ٱل",
+    after: "شَّمْسِ",
   },
 ];
 
@@ -1156,7 +1180,10 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                         <SwitchControl
                           checked={state.extraSlot.locked}
                           onChange={(next) =>
-                            onUpdateExtraSlot({ locked: next })
+                            onUpdateExtraSlot({
+                              locked: next,
+                              cursorLockExplicit: true,
+                            })
                           }
                           ariaLabel="Lock extra slot cursor"
                         />
@@ -2273,59 +2300,74 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
               </button>
             </div>
 
-            {TAJWEED_GUIDE_ITEMS.map((item) => (
-              <div
-                key={item.enTitle}
-                style={{
-                  borderRadius: 15,
-                  backgroundColor: colors.pillBackground,
-                  border: `1px solid ${colors.pillBorder}`,
-                  padding: "11px 13px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 5,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                  }}
-                >
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                gap: 8,
+              }}
+            >
+              {VISUAL_TAJWEED_CHIPS.map((item) => {
+                const ruleColor = colors.isDark ? item.darkColor : item.lightColor;
+                return (
                   <div
-                    style={{ display: "flex", alignItems: "center", gap: 8 }}
-                  >
-                    <span
-                      style={{
-                        width: 12,
-                        height: 12,
-                        borderRadius: "50%",
-                        backgroundColor: item.color,
-                        flexShrink: 0,
-                      }}
-                    />
-                    <strong style={{ fontSize: 13.5, color: item.color }}>
-                      {isAr ? item.arTitle : item.enTitle}
-                    </strong>
-                  </div>
-                  <span
-                    dir="rtl"
+                    key={item.enTitle}
                     style={{
-                      fontFamily: '"QuranUthmani", serif',
-                      fontSize: 17,
-                      color: item.color,
+                      borderRadius: 14,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      padding: "10px 12px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
                     }}
                   >
-                    {item.sample}
-                  </span>
-                </div>
-                <div style={{ fontSize: 12, color: colors.textSubtle }}>
-                  {isAr ? item.arDesc : item.enDesc}
-                </div>
-              </div>
-            ))}
+                    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span
+                          style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: "50%",
+                            backgroundColor: ruleColor,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <strong style={{ fontSize: 12.8, color: colors.textPrimary }}>
+                          {isAr ? item.arTitle : item.enTitle}
+                        </strong>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 10.8,
+                          fontWeight: 700,
+                          color: ruleColor,
+                          paddingInlineStart: 16,
+                        }}
+                      >
+                        {isAr ? item.badgeAr : item.badgeEn}
+                      </span>
+                    </div>
+                    <span
+                      dir="rtl"
+                      style={{
+                        fontFamily: '"QuranUthmani", serif',
+                        fontSize: 18.5,
+                        color: colors.textPrimary,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <span>{item.before}</span>
+                      <span style={{ color: ruleColor, fontWeight: 700 }}>
+                        {item.colored}
+                      </span>
+                      <span>{item.after}</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

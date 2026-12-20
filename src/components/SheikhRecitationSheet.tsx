@@ -12,7 +12,12 @@ import {
   type SheikhRepeatMode,
 } from "../engine/sheikhRecitationService";
 
-const SPEED_STEPS = [0.75, 1, 1.25, 1.5] as const;
+export function formatFineRate(rate: number): string {
+  const r = Math.round(rate * 100) / 100;
+  if (Number.isInteger(r)) return `${r}.0x`;
+  if (Math.round(r * 10) === r * 10) return `${r.toFixed(1)}x`;
+  return `${r.toFixed(2)}x`;
+}
 const REPEAT_CYCLE: ReadonlyArray<SheikhRepeatMode> = [
   "off",
   "ayah-3",
@@ -496,11 +501,11 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
     }
   };
 
-  const handleCycleSpeed = () => {
-    const idx = SPEED_STEPS.indexOf(
-      snap.playbackRate as (typeof SPEED_STEPS)[number]
+  const handleStepSpeed = (delta: number) => {
+    const next = Math.max(
+      0.5,
+      Math.min(2.0, Math.round((snap.playbackRate + delta) * 20) / 20)
     );
-    const next = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
     sheikhRecitationService.setPlaybackRate(next);
   };
 
@@ -782,7 +787,7 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
 
         {view === "reciters" ? (
           <>
-            {/* Compact 2-Pill Strip: Speed & Repeat */}
+            {/* Fine 0.05x Speed Stepper + Repeat Strip */}
             <div
               className="tnum"
               style={{
@@ -790,29 +795,75 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
                 borderBottom: `1px solid ${colors.cardBorder}`,
                 display: "flex",
                 alignItems: "center",
+                justifyContent: "space-between",
                 gap: 8,
+                flexWrap: "wrap",
                 flexShrink: 0,
               }}
             >
-              <button
-                type="button"
-                onClick={handleCycleSpeed}
-                className="qt-tap-btn"
+              <div
                 style={{
-                  height: 30,
-                  padding: "0 11px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  height: 32,
+                  padding: "0 6px",
                   borderRadius: 999,
                   backgroundColor: colors.pillBackground,
                   border: `1px solid ${colors.pillBorder}`,
-                  color: colors.textPrimary,
-                  fontSize: 11.8,
-                  fontWeight: 750,
                 }}
               >
-                {isAr
-                  ? `السرعة: ${snap.playbackRate}x`
-                  : `Speed: ${snap.playbackRate}x`}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleStepSpeed(-0.05)}
+                  className="qt-tap-btn"
+                  aria-label={isAr ? "تبطيء الصوت" : "Slower"}
+                  style={{
+                    width: 26,
+                    height: 24,
+                    borderRadius: 999,
+                    color: colors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: 850,
+                  }}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sheikhRecitationService.setPlaybackRate(1)}
+                  title={isAr ? "إعادة للسرعة الطبيعية 1.0x" : "Reset to 1.0x"}
+                  style={{
+                    padding: "0 6px",
+                    color:
+                      Math.abs(snap.playbackRate - 1) > 0.01
+                        ? colors.accentEmerald
+                        : colors.textPrimary,
+                    fontSize: 11.8,
+                    fontWeight: 800,
+                  }}
+                >
+                  {isAr
+                    ? `السرعة ${formatFineRate(snap.playbackRate)}`
+                    : `Speed ${formatFineRate(snap.playbackRate)}`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStepSpeed(0.05)}
+                  className="qt-tap-btn"
+                  aria-label={isAr ? "تسريع الصوت" : "Faster"}
+                  style={{
+                    width: 26,
+                    height: 24,
+                    borderRadius: 999,
+                    color: colors.accentEmerald,
+                    fontSize: 14,
+                    fontWeight: 850,
+                  }}
+                >
+                  +
+                </button>
+              </div>
 
               <button
                 type="button"
@@ -1346,6 +1397,696 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+};
+
+export interface SpeedAndListeningSheetProps {
+  isOpen: boolean;
+  onClose: () => void;
+  currentSurahId: number;
+  currentAyah: number;
+  playlistSurahs?: number[];
+  autoScrollActive: boolean;
+  autoScrollSpeed: number;
+  onToggleAutoScroll: () => void;
+  onAutoScrollSpeedChange: (speed: number) => void;
+  onOpenReciterPicker: () => void;
+  strings: AppStrings;
+  colors: ThemeColors;
+}
+
+const FINE_AUDIO_PRESETS = [0.75, 0.85, 1.0, 1.1, 1.25, 1.5, 1.75] as const;
+const FINE_SCROLL_PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0] as const;
+
+export const SpeedAndListeningSheet: React.FC<SpeedAndListeningSheetProps> = ({
+  isOpen,
+  onClose,
+  currentSurahId,
+  currentAyah,
+  playlistSurahs,
+  autoScrollActive,
+  autoScrollSpeed,
+  onToggleAutoScroll,
+  onAutoScrollSpeedChange,
+  onOpenReciterPicker,
+  strings,
+  colors,
+}) => {
+  const snap = useSheikhRecitationState();
+  const isAr = strings.isArabic;
+  const [autoNextSurah, setAutoNextSurah] = useState<boolean>(() =>
+    quranRepo.isAutoNextSurahEnabled()
+  );
+
+  if (!isOpen) return null;
+
+  const reciter = getReciterById(snap.selectedReciterId);
+  const surahInfo = quranRepo.getSurah(snap.currentSurahId ?? currentSurahId);
+
+  const stepSheikhRate = (delta: number) => {
+    const next = Math.max(
+      0.5,
+      Math.min(2.0, Math.round((snap.playbackRate + delta) * 20) / 20)
+    );
+    sheikhRecitationService.setPlaybackRate(next);
+  };
+
+  const stepScrollSpeed = (delta: number) => {
+    const next = Math.max(
+      0.25,
+      Math.min(3.5, Math.round((autoScrollSpeed + delta) * 20) / 20)
+    );
+    onAutoScrollSpeedChange(next);
+  };
+
+  const repeatOptions: Array<{ id: SheikhRepeatMode; ar: string; en: string }> = [
+    { id: "off", ar: "بدون تكرار", en: "Off" },
+    { id: "ayah-3", ar: "الآية 3 مرات", en: "Ayah 3x" },
+    { id: "ayah-inf", ar: "تكرار الآية ∞", en: "Ayah ∞" },
+    { id: "surah", ar: "تكرار السورة", en: "Surah" },
+  ];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isAr ? "إعدادات السرعة والاستماع" : "Speed & Listening Settings"}
+      dir={isAr ? "rtl" : "ltr"}
+      onClick={onClose}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 112,
+        backgroundColor: "rgba(3, 8, 20, 0.62)",
+        backdropFilter: "blur(6px)",
+        WebkitBackdropFilter: "blur(6px)",
+        display: "flex",
+        alignItems: "flex-end",
+        justifyContent: "center",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: "100%",
+          maxWidth: 480,
+          maxHeight: "84dvh",
+          borderTopLeftRadius: 22,
+          borderTopRightRadius: 22,
+          backgroundColor: colors.cardSurface,
+          borderTop: `1px solid ${colors.cardBorder}`,
+          boxShadow: "0 -12px 36px rgba(0, 0, 0, 0.45)",
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
+        }}
+      >
+        {/* Drag Handle */}
+        <div
+          style={{
+            paddingTop: 8,
+            paddingBottom: 2,
+            display: "flex",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              width: 36,
+              height: 4,
+              borderRadius: 999,
+              backgroundColor: colors.pillBorder,
+            }}
+          />
+        </div>
+
+        {/* Header */}
+        <div
+          style={{
+            padding: "8px 16px 10px",
+            borderBottom: `1px solid ${colors.cardBorder}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            flexShrink: 0,
+          }}
+        >
+          <div>
+            <div
+              style={{
+                fontSize: 15.5,
+                fontWeight: 850,
+                color: colors.textPrimary,
+              }}
+            >
+              {isAr ? "السرعة وإعدادات الاستماع" : "Speed & Listening Controls"}
+            </div>
+            <div
+              className="tnum"
+              style={{
+                fontSize: 11.5,
+                color: colors.textSubtle,
+              }}
+            >
+              {surahInfo ? strings.surahName(surahInfo) : `Surah ${currentSurahId}`} •{" "}
+              {isAr ? `آية ${snap.currentAyah ?? currentAyah}` : `Ayah ${snap.currentAyah ?? currentAyah}`}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="qt-tap-btn"
+            aria-label={isAr ? "إغلاق" : "Close"}
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: "50%",
+              backgroundColor: colors.pillBackground,
+              color: colors.textSubtle,
+              fontSize: 14,
+              fontWeight: 700,
+            }}
+          >
+            ✕
+          </button>
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            overflowY: "auto",
+            padding: "14px 16px calc(18px + env(safe-area-inset-bottom, 0px))",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          {/* 1. Sheikh Audio Recitation & Fine 0.05x Speed Control */}
+          <div
+            style={{
+              borderRadius: 16,
+              backgroundColor: colors.pillBackground,
+              border: `1px solid ${colors.pillBorder}`,
+              padding: "12px 13px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 11,
+            }}
+          >
+            {/* Current Sheikh + Play/Pause + Change Reciter */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 9,
+                  minWidth: 0,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    sheikhRecitationService.togglePlayPause({
+                      surahId: currentSurahId,
+                      startAyah: currentAyah,
+                      playlistSurahs,
+                    })
+                  }
+                  className="qt-tap-btn"
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: "50%",
+                    backgroundColor: colors.accentEmerald,
+                    color: "#FFFFFF",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  {snap.isPlaying ? <PauseSvg size={14} /> : <PlaySvg size={14} />}
+                </button>
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 13.4,
+                      fontWeight: 800,
+                      color: colors.textPrimary,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {isAr ? reciter.nameAr : reciter.nameEn}
+                  </div>
+                  <div style={{ fontSize: 11.2, color: colors.textSubtle }}>
+                    {isAr ? "سرعة تلاوة القارئ (بدرجات 0.05x)" : "Reciter Voice Speed (0.05x steps)"}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenReciterPicker();
+                }}
+                className="qt-tap-btn"
+                style={{
+                  height: 30,
+                  padding: "0 10px",
+                  borderRadius: 999,
+                  backgroundColor: colors.cardSurface,
+                  border: `1px solid ${colors.cardBorder}`,
+                  color: colors.accentEmerald,
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  flexShrink: 0,
+                }}
+              >
+                {isAr ? "تغيير القارئ" : "Change Sheikh"}
+              </button>
+            </div>
+
+            {/* Fine Stepper + Slider */}
+            <div
+              className="tnum"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => stepSheikhRate(-0.05)}
+                className="qt-tap-btn"
+                style={{
+                  width: 38,
+                  height: 36,
+                  borderRadius: 11,
+                  backgroundColor: colors.cardSurface,
+                  border: `1px solid ${colors.cardBorder}`,
+                  color: colors.textPrimary,
+                  fontSize: 12.2,
+                  fontWeight: 850,
+                  flexShrink: 0,
+                }}
+              >
+                −0.05
+              </button>
+
+              <div
+                style={{
+                  flex: 1,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    fontSize: 12,
+                    fontWeight: 800,
+                  }}
+                >
+                  <span style={{ color: colors.textSubtle }}>0.50x</span>
+                  <span
+                    style={{
+                      color: colors.accentEmerald,
+                      fontSize: 15,
+                      fontWeight: 900,
+                    }}
+                  >
+                    {formatFineRate(snap.playbackRate)}
+                  </span>
+                  <span style={{ color: colors.textSubtle }}>2.00x</span>
+                </div>
+                <input
+                  type="range"
+                  className="qt-slider"
+                  min={0.5}
+                  max={2.0}
+                  step={0.05}
+                  value={snap.playbackRate}
+                  onChange={(e) =>
+                    sheikhRecitationService.setPlaybackRate(Number(e.target.value))
+                  }
+                  style={{ width: "100%" }}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => stepSheikhRate(0.05)}
+                className="qt-tap-btn"
+                style={{
+                  width: 38,
+                  height: 36,
+                  borderRadius: 11,
+                  backgroundColor: colors.cardSurface,
+                  border: `1px solid ${colors.cardBorder}`,
+                  color: colors.accentEmerald,
+                  fontSize: 12.2,
+                  fontWeight: 850,
+                  flexShrink: 0,
+                }}
+              >
+                +0.05
+              </button>
+            </div>
+
+            {/* Quick Presets */}
+            <div
+              className="tnum"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+                flexWrap: "wrap",
+              }}
+            >
+              {FINE_AUDIO_PRESETS.map((pr) => {
+                const active = Math.abs(snap.playbackRate - pr) < 0.015;
+                return (
+                  <button
+                    key={pr}
+                    type="button"
+                    onClick={() => sheikhRecitationService.setPlaybackRate(pr)}
+                    className="qt-tap-btn"
+                    style={{
+                      flex: "1 1 auto",
+                      minWidth: 44,
+                      height: 29,
+                      borderRadius: 9,
+                      backgroundColor: active
+                        ? colors.accentEmerald
+                        : colors.cardSurface,
+                      border: `1px solid ${
+                        active ? colors.accentEmerald : colors.cardBorder
+                      }`,
+                      color: active ? "#FFFFFF" : colors.textPrimary,
+                      fontSize: 11.4,
+                      fontWeight: active ? 850 : 700,
+                    }}
+                  >
+                    {formatFineRate(pr)}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Listening Settings: Repeat Mode + Auto-Next Surah + Word Follow */}
+            <div
+              style={{
+                paddingTop: 8,
+                borderTop: `1px solid ${colors.cardBorder}`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 11.6,
+                  fontWeight: 750,
+                  color: colors.textSubtle,
+                }}
+              >
+                {isAr ? "تكرار التلاوة للحفظ والتدبر" : "Repeat Mode"}
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                  gap: 5,
+                }}
+              >
+                {repeatOptions.map((opt) => {
+                  const sel = snap.repeatMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => sheikhRecitationService.setRepeatMode(opt.id)}
+                      className="qt-tap-btn"
+                      style={{
+                        height: 31,
+                        borderRadius: 9,
+                        backgroundColor: sel
+                          ? `${colors.accentGold}24`
+                          : colors.cardSurface,
+                        border: `1px solid ${
+                          sel ? colors.accentGold : colors.cardBorder
+                        }`,
+                        color: sel ? colors.accentGold : colors.textPrimary,
+                        fontSize: 11,
+                        fontWeight: sel ? 850 : 700,
+                        padding: "0 4px",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {isAr ? opt.ar : opt.en}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  paddingTop: 2,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 12.2,
+                    fontWeight: 750,
+                    color: colors.textPrimary,
+                  }}
+                >
+                  {isAr
+                    ? "الانتقال التلقائي للسورة التالية"
+                    : "Auto-play Next Surah"}
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoNextSurah}
+                  onClick={() => {
+                    const next = !autoNextSurah;
+                    setAutoNextSurah(next);
+                    quranRepo.saveAutoNextSurahEnabled(next);
+                  }}
+                  className={`qt-switch ${autoNextSurah ? "checked" : ""}`}
+                >
+                  <span className="qt-switch-thumb" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Silent Mushaf Auto-Scroll Speed (Fine 0.05x Control) */}
+          <div
+            style={{
+              borderRadius: 16,
+              backgroundColor: colors.pillBackground,
+              border: `1px solid ${colors.pillBorder}`,
+              padding: "12px 13px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    fontSize: 13.2,
+                    fontWeight: 800,
+                    color: colors.textPrimary,
+                  }}
+                >
+                  {isAr ? "التمرير التلقائي للمصحف" : "Silent Mushaf Auto-Scroll"}
+                </div>
+                <div style={{ fontSize: 11.2, color: colors.textSubtle }}>
+                  {isAr
+                    ? "تحريك الصفحة تلقائياً للقراءة الصامتة بدرجات دقيقة"
+                    : "Smooth hands-free page scrolling in fine 0.05x steps"}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onToggleAutoScroll}
+                className="qt-tap-btn"
+                style={{
+                  height: 34,
+                  padding: "0 13px",
+                  borderRadius: 999,
+                  backgroundColor: autoScrollActive
+                    ? colors.accentEmerald
+                    : colors.cardSurface,
+                  border: `1px solid ${
+                    autoScrollActive ? colors.accentEmerald : colors.cardBorder
+                  }`,
+                  color: autoScrollActive ? "#FFFFFF" : colors.textPrimary,
+                  fontSize: 12,
+                  fontWeight: 850,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  flexShrink: 0,
+                }}
+              >
+                <span>{autoScrollActive ? "⏸" : "▶"}</span>
+                <span>
+                  {autoScrollActive
+                    ? isAr
+                      ? "إيقاف"
+                      : "Pause"
+                    : isAr
+                      ? "تشغيل"
+                      : "Start"}
+                </span>
+              </button>
+            </div>
+
+            <div
+              className="tnum"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => stepScrollSpeed(-0.05)}
+                className="qt-tap-btn"
+                style={{
+                  width: 38,
+                  height: 34,
+                  borderRadius: 10,
+                  backgroundColor: colors.cardSurface,
+                  border: `1px solid ${colors.cardBorder}`,
+                  color: colors.textPrimary,
+                  fontSize: 12,
+                  fontWeight: 850,
+                  flexShrink: 0,
+                }}
+              >
+                −0.05
+              </button>
+              <input
+                type="range"
+                className="qt-slider"
+                min={0.25}
+                max={3.5}
+                step={0.05}
+                value={autoScrollSpeed}
+                onChange={(e) => onAutoScrollSpeedChange(Number(e.target.value))}
+                style={{ flex: 1 }}
+              />
+              <span
+                style={{
+                  minWidth: 42,
+                  textAlign: "center",
+                  fontSize: 13,
+                  fontWeight: 850,
+                  color: colors.accentGold,
+                }}
+              >
+                {formatFineRate(autoScrollSpeed)}
+              </span>
+              <button
+                type="button"
+                onClick={() => stepScrollSpeed(0.05)}
+                className="qt-tap-btn"
+                style={{
+                  width: 38,
+                  height: 34,
+                  borderRadius: 10,
+                  backgroundColor: colors.cardSurface,
+                  border: `1px solid ${colors.cardBorder}`,
+                  color: colors.accentGold,
+                  fontSize: 12,
+                  fontWeight: 850,
+                  flexShrink: 0,
+                }}
+              >
+                +0.05
+              </button>
+            </div>
+
+            <div
+              className="tnum"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+                flexWrap: "wrap",
+              }}
+            >
+              {FINE_SCROLL_PRESETS.map((pr) => {
+                const active = Math.abs(autoScrollSpeed - pr) < 0.015;
+                return (
+                  <button
+                    key={pr}
+                    type="button"
+                    onClick={() => onAutoScrollSpeedChange(pr)}
+                    className="qt-tap-btn"
+                    style={{
+                      flex: "1 1 auto",
+                      minWidth: 44,
+                      height: 28,
+                      borderRadius: 8,
+                      backgroundColor: active
+                        ? `${colors.accentGold}26`
+                        : colors.cardSurface,
+                      border: `1px solid ${
+                        active ? colors.accentGold : colors.cardBorder
+                      }`,
+                      color: active ? colors.accentGold : colors.textPrimary,
+                      fontSize: 11.2,
+                      fontWeight: active ? 850 : 700,
+                    }}
+                  >
+                    {formatFineRate(pr)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

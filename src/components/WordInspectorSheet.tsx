@@ -32,6 +32,7 @@ export interface WordInspectorSheetProps {
   onSelectWord: (next: SelectedWordTarget) => void;
   onJumpToVerse: (surahId: number, verseNumber: number) => void;
   onOpenAyahStudy?: (surahId: number, verseNumber: number) => void;
+  onStopKhatmAtAyah?: (surahId: number, verseNumber: number) => void;
 }
 
 export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
@@ -44,6 +45,7 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
   onSelectWord,
   onJumpToVerse,
   onOpenAyahStudy,
+  onStopKhatmAtAyah,
 }) => {
   const isAr = strings.isArabic;
   const audioState = useWordAudioState();
@@ -331,7 +333,33 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
             )}
           </div>
 
-          <button
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            {onStopKhatmAtAyah && (
+              <button
+                type="button"
+                onClick={() => {
+                  wordAudioService.stop();
+                  onStopKhatmAtAyah(surahId, verseNumber);
+                  onClose();
+                }}
+                className="qt-tap-btn"
+                style={{
+                  height: 30,
+                  padding: "0 10px",
+                  borderRadius: 999,
+                  backgroundColor: `${colors.accentEmerald}22`,
+                  border: `1px solid ${colors.accentEmerald}`,
+                  color: colors.accentEmerald,
+                  fontSize: 11.4,
+                  fontWeight: 850,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {isAr ? "📍 الوقوف هنا" : "📍 Stop Here"}
+              </button>
+            )}
+            <button
             type="button"
             onClick={() => {
               wordAudioService.stop();
@@ -351,6 +379,7 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
           >
             ✕
           </button>
+          </div>
         </div>
 
         {/* Scrollable Content */}

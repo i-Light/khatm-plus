@@ -854,7 +854,7 @@ export const CelestialMihrabBackdrop: React.FC<{
     >
       <svg
         viewBox="0 0 600 340"
-        preserveAspectRatio="xMaxYMid slice"
+        preserveAspectRatio="xMinYMid slice"
         style={{
           position: "absolute",
           inset: 0,
@@ -959,12 +959,12 @@ export const CelestialMihrabBackdrop: React.FC<{
             <stop offset="100%" stopColor={sky.beamEnd} />
           </linearGradient>
 
-          {/* 9. Copy-Safe Directional Sanctuary Scrim (Protects Typography on inline-start) */}
+          {/* 9. Copy-Safe Directional Sanctuary Scrim (Protects Typography Across All Mobile Widths) */}
           <linearGradient id={`${uid}-copy-scrim`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor={sky.quietScrim} />
-            <stop offset="44%" stopColor={sky.quietScrimMid} />
-            <stop offset="59%" stopColor={sky.quietScrimMid} stopOpacity="0.08" />
-            <stop offset="71%" stopColor={sky.quietScrimMid} stopOpacity="0" />
+            <stop offset="0%" stopColor={sky.quietScrim} stopOpacity="0.97" />
+            <stop offset="56%" stopColor={sky.quietScrim} stopOpacity="0.90" />
+            <stop offset="78%" stopColor={sky.quietScrimMid} stopOpacity="0.72" />
+            <stop offset="100%" stopColor={sky.quietScrimMid} stopOpacity="0.46" />
           </linearGradient>
 
           {/* 10. Fine Gouache Paper Chalk Grain (Smooth, Non-Static) */}
@@ -1264,7 +1264,14 @@ export const CelestialMihrabBackdrop: React.FC<{
           />
         </g>
 
-        {/* LAYER 4: Copy-Safe Directional Sanctuary Scrim on inline-start Only */}
+        {/* LAYER 4: Calm Full-Card Contrast Veil + Directional Copy-Safe Scrim (Zero Glare on Mobile) */}
+        <rect
+          x="0"
+          y="0"
+          width="600"
+          height="340"
+          fill={isDark ? "rgba(4, 9, 22, 0.42)" : "rgba(247, 244, 236, 0.52)"}
+        />
         <rect
           x="0"
           y="0"

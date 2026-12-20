@@ -115,8 +115,8 @@ class QuranRepository {
     if (this.loadPromise) return this.loadPromise;
     this.loadPromise = (async () => {
       const [surahsText, versesText] = await Promise.all([
-        fetch(`${BASE_URL}assets/data/surahs.tsv`).then((r) => r.text()),
-        fetch(`${BASE_URL}assets/data/verses.tsv`).then((r) => r.text()),
+        fetch(`${BASE_URL}assets/data/surahs.tsv`, { cache: "force-cache" }).then((r) => r.text()),
+        fetch(`${BASE_URL}assets/data/verses.tsv`, { cache: "force-cache" }).then((r) => r.text()),
       ]);
       this.parseSurahs(surahsText);
       this.parseVerses(versesText);
@@ -133,7 +133,7 @@ class QuranRepository {
     if (this.readerAssetsPromise) return this.readerAssetsPromise;
     this.readerAssetsPromise = (async () => {
       const [colrBuf] = await Promise.all([
-        fetch(`${BASE_URL}assets/data/colr_layers.bin`).then((r) => r.arrayBuffer()),
+        fetch(`${BASE_URL}assets/data/colr_layers.bin`, { cache: "force-cache" }).then((r) => r.arrayBuffer()),
         this.loadNamedFont("QuranUthmani", `${BASE_URL}assets/fonts/uthmani.ttf`),
         this.loadNamedFont("QuranSurahIcons", `${BASE_URL}assets/fonts/surah_icons.ttf`),
         this.ensureFontLoaded(605),
