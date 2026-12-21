@@ -112,6 +112,7 @@ describe("Desktop viewport tier engine & keyboard target guards", () => {
       "components/UnifiedSettingsModal.tsx",
       "components/ReadingHistoryPage.tsx",
       "components/ShortsStudioPage.tsx",
+      "components/VoiceAudioSourceModal.tsx",
     ];
 
     for (const rel of targets) {

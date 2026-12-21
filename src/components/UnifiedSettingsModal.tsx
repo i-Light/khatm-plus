@@ -1659,6 +1659,87 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                   </div>
                 </div>
 
+                {/* Audio Source Selector (Solo Mic vs Windows + Mic Discord Halaqah) */}
+                <div
+                  style={{
+                    borderRadius: 14,
+                    backgroundColor: colors.pillBackground,
+                    border: `1px solid ${colors.pillBorder}`,
+                    padding: 11,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 12.4,
+                      fontWeight: 800,
+                      color: colors.textPrimary,
+                    }}
+                  >
+                    {isAr
+                      ? "مصدر صوت التسميع (فردي أو حلقة ديسكورد)"
+                      : "Recitation Audio Source (Solo or Discord Group)"}
+                  </div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {(
+                      [
+                        {
+                          id: "mic",
+                          label: isAr ? "المايك فقط" : "Mic Only",
+                          desktopOnly: false,
+                        },
+                        {
+                          id: "mic+system",
+                          label: isAr
+                            ? "المايك + صوت الويندوز"
+                            : "Mic + Windows",
+                          desktopOnly: true,
+                        },
+                        {
+                          id: "system",
+                          label: isAr ? "صوت الويندوز فقط" : "Windows Only",
+                          desktopOnly: true,
+                        },
+                      ] as const
+                    ).map((srcOpt) => {
+                      const disabled =
+                        srcOpt.desktopOnly && !tilawaState.systemAudioSupported;
+                      const active = tilawaState.audioInputMode === srcOpt.id;
+                      return (
+                        <button
+                          key={srcOpt.id}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => tilawaEngine.setAudioInputMode(srcOpt.id)}
+                          style={{
+                            flex: 1,
+                            minWidth: 110,
+                            padding: "8px 8px",
+                            borderRadius: 10,
+                            backgroundColor: active
+                              ? `${colors.accentEmerald}22`
+                              : colors.cardSurface,
+                            border: `1px solid ${
+                              active ? colors.accentEmerald : colors.cardBorder
+                            }`,
+                            color: active
+                              ? colors.accentEmerald
+                              : colors.textSubtle,
+                            opacity: disabled ? 0.5 : 1,
+                            cursor: disabled ? "not-allowed" : "pointer",
+                            fontSize: 11.8,
+                            fontWeight: 800,
+                          }}
+                        >
+                          {srcOpt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Model Tier & Download Box */}
                 <div
                   style={{

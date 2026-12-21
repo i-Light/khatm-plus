@@ -8,7 +8,16 @@ import type {
 } from "../data/quranRepository";
 import { toWesternNumerals, type AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
-import { tilawaEngine, useTilawaReaderState } from "../engine/tilawaWebEngine";
+import {
+  tilawaEngine,
+  useTilawaReaderState,
+  type TilawaAudioInputMode,
+} from "../engine/tilawaWebEngine";
+import {
+  useMicLongPressHandlers,
+  VoiceAudioSourceModal,
+  VoiceModeIcon,
+} from "./VoiceAudioSourceModal";
 import {
   getReciterById,
   useSheikhWordTrackingState,
@@ -112,7 +121,7 @@ interface UnifiedHomeScreenProps {
     pages: number
   ) => void;
   onApplyVolumeToAllPrayers: (track: KhatmTrackId, pagesEach: number) => void;
-  onStartVoiceFromHome: () => void;
+  onStartVoiceFromHome: (explicitMode?: TilawaAudioInputMode) => void;
   strings: AppStrings;
   colors: ThemeColors;
   todaySchedule: ComputedDaySchedule;
@@ -330,7 +339,13 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   const [dismissedCatchup, setDismissedCatchup] = useState(false);
   const sheikhState = useSheikhWordTrackingState();
   const [showHomeSheikhSheet, setShowHomeSheikhSheet] = useState(false);
+  const [showHomeVoiceSourceModal, setShowHomeVoiceSourceModal] = useState(false);
   const [showHomeQuickJump, setShowHomeQuickJump] = useState(false);
+
+  const homeMicPressHandlers = useMicLongPressHandlers(
+    () => onStartVoiceFromHome(),
+    () => setShowHomeVoiceSourceModal(true)
+  );
   const [logSheetOpen, setLogSheetOpen] = useState(false);
   const [logTargetSlot, setLogTargetSlot] = useState<PrayerId | "extra" | "external">("extra");
   const [logInputMode, setLogInputMode] = useState<"count" | "target_page">("count");
@@ -1943,21 +1958,14 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       );
                     })()}
 
-                    <button
-                      type="button"
-                      data-testid="hero-mic-btn"
-                      onClick={onStartVoiceFromHome}
-                      className={`qt-tap-btn ${isDirectActive ? "qt-pulse" : ""}`}
-                      title={
-                        isAr
-                          ? "افتح المصحف وابدأ التسميع فوراً"
-                          : "Open Quran & start live recitation immediately"
-                      }
-                      aria-label={isAr ? "تسميع فوري" : "Instant Recite"}
+                    <div
                       style={{
-                        width: 44,
                         height: 44,
                         borderRadius: 14,
+                        overflow: "hidden",
+                        display: "flex",
+                        alignItems: "stretch",
+                        flexShrink: 0,
                         backgroundColor: isDirectActive
                           ? colors.accentEmerald
                           : colors.isDark
@@ -1968,23 +1976,109 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                         border: `1.2px solid ${
                           isDirectActive
                             ? colors.accentEmerald
-                            : colors.isDark
-                              ? "rgba(246, 195, 84, 0.36)"
-                              : "rgba(39, 89, 150, 0.22)"
+                            : tilawaState.audioInputMode !== "mic"
+                              ? colors.accentGold
+                              : colors.isDark
+                                ? "rgba(246, 195, 84, 0.36)"
+                                : "rgba(39, 89, 150, 0.22)"
                         }`,
-                        color: isDirectActive ? "#FFFFFF" : colors.accentEmerald,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
                       }}
                     >
-                      {isDirectActive ? (
-                        <LiveVoiceEqualizer color="#FFFFFF" />
-                      ) : (
-                        <VoiceWaveIcon size={19} />
-                      )}
-                    </button>
+                      <button
+                        type="button"
+                        data-testid="hero-mic-btn"
+                        {...homeMicPressHandlers}
+                        className={`qt-tap-btn ${isDirectActive ? "qt-pulse" : ""}`}
+                        title={
+                          isAr
+                            ? "افتح المصحف وابدأ التسميع • اضغط مطولاً لاختيار (المايك + صوت الويندوز)"
+                            : "Open Quran & recite • Long-press for Mic + Windows Audio"
+                        }
+                        aria-label={isAr ? "تسميع فوري" : "Instant Recite"}
+                        style={{
+                          width: 42,
+                          height: "100%",
+                          border: "none",
+                          borderRadius: 0,
+                          backgroundColor: "transparent",
+                          color: isDirectActive ? "#FFFFFF" : colors.accentEmerald,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {isDirectActive ? (
+                          <LiveVoiceEqualizer color="#FFFFFF" />
+                        ) : (
+                          <VoiceModeIcon
+                            mode={tilawaState.audioInputMode}
+                            size={19}
+                          />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="home-mic-settings-btn"
+                        onClick={() => setShowHomeVoiceSourceModal(true)}
+                        className="qt-tap-btn"
+                        title={
+                          isAr
+                            ? "إعدادات مصدر الصوت (المايك + صوت الويندوز للديسكورد)"
+                            : "Audio Source Settings (Mic + Windows Audio for Discord)"
+                        }
+                        aria-label={
+                          isAr
+                            ? "إعدادات مصدر صوت التسميع"
+                            : "Voice Audio Source Settings"
+                        }
+                        style={{
+                          width: 30,
+                          height: "100%",
+                          border: "none",
+                          borderInlineStart: `1px solid ${
+                            isDirectActive
+                              ? "rgba(255,255,255,0.28)"
+                              : colors.isDark
+                                ? "rgba(246, 195, 84, 0.22)"
+                                : "rgba(39, 89, 150, 0.16)"
+                          }`,
+                          borderRadius: 0,
+                          backgroundColor:
+                            tilawaState.audioInputMode !== "mic" && !isDirectActive
+                              ? `${colors.accentGold}20`
+                              : "transparent",
+                          color: isDirectActive
+                            ? "#FFFFFF"
+                            : tilawaState.audioInputMode !== "mic"
+                              ? colors.accentGold
+                              : colors.accentEmerald,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                          position: "relative",
+                        }}
+                      >
+                        <SlidersGearIcon size={14} />
+                        {tilawaState.audioInputMode !== "mic" && (
+                          <span
+                            style={{
+                              position: "absolute",
+                              top: 6,
+                              insetInlineEnd: 4,
+                              width: 5.5,
+                              height: 5.5,
+                              borderRadius: "50%",
+                              backgroundColor: isDirectActive
+                                ? "#FFFFFF"
+                                : colors.accentGold,
+                            }}
+                          />
+                        )}
+                      </button>
+                    </div>
 
                     <button
                       type="button"
@@ -5848,6 +5942,14 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
           }}
         />
       )}
+
+      <VoiceAudioSourceModal
+        open={showHomeVoiceSourceModal}
+        onClose={() => setShowHomeVoiceSourceModal(false)}
+        onStartWithMode={(mode) => onStartVoiceFromHome(mode)}
+        colors={colors}
+        isAr={isAr}
+      />
     </div>
   );
 });

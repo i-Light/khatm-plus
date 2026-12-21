@@ -12,10 +12,16 @@ import {
 } from "../data/themes";
 import { tilawaEngine, useTilawaReaderState } from "../engine/tilawaWebEngine";
 import type {
+  TilawaAudioInputMode,
   TilawaListeningContext,
   TilawaPriorAyahRange,
   TilawaWordPosition,
 } from "../engine/tilawaWebEngine";
+import {
+  useMicLongPressHandlers,
+  VoiceAudioSourceModal,
+  VoiceModeIcon,
+} from "./VoiceAudioSourceModal";
 import { wrapMushafPage } from "../lib/prayers";
 import {
   BismillahOrnamentBanner,
@@ -841,6 +847,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const selectedVerseRef = useRef<VerseData | null>(null);
   selectedVerseRef.current = selectedVerse;
   const [showQuickJumpModal, setShowQuickJumpModal] = useState(false);
+  const [showVoiceSourceModal, setShowVoiceSourceModal] = useState(false);
   const [autoScrollActive, setAutoScrollActive] = useState(false);
 
   const [currentReadingSurahId, setCurrentReadingSurahId] =
@@ -2693,11 +2700,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       ? `${inspectedWord.surahId}:${inspectedWord.verseNumber}:${inspectedWord.wordIndex}`
       : null);
 
-  const handleVoiceToggleClick = async () => {
-    if (isVoiceSessionActive) {
-      await tilawaEngine.stopListening();
-      return;
-    }
+  const startReaderVoiceWithMode = async (
+    explicitMode?: TilawaAudioInputMode
+  ) => {
     if (!voiceFollowEnabled) {
       onVoiceFollowChange(true);
     }
@@ -2708,9 +2713,27 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         currentReadingSurahId,
         currentReadingVerseNumber,
         false
-      )
+      ),
+      explicitMode
+        ? { explicitMode, forceRestartCapture: true }
+        : undefined
     );
   };
+
+  const handleVoiceToggleClick = async () => {
+    if (isVoiceSessionActive) {
+      await tilawaEngine.stopListening();
+      return;
+    }
+    await startReaderVoiceWithMode();
+  };
+
+  const readerMicPressHandlers = useMicLongPressHandlers(
+    () => {
+      void handleVoiceToggleClick();
+    },
+    () => setShowVoiceSourceModal(true)
+  );
 
   const activeVoiceSurah = liveFollowWord?.surah ?? null;
   const activeAyah =
@@ -5165,68 +5188,162 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               minWidth: isDesktop ? 360 : undefined,
             }}
           >
-            {/* 1. Read-Along Voice Tracking */}
-            <button
-              type="button"
-              onClick={handleVoiceToggleClick}
-              aria-label={
-                isVoiceSessionActive ? "Stop Read-Along" : "Start Read-Along"
-              }
-              className="qt-tap-btn"
+            {/* 1. Read-Along Voice Tracking + Adjacent Audio Source Gear (or Long-Press) */}
+            <div
               style={{
-                flex: 1.3,
+                flex: 1.42,
                 minWidth: 0,
                 height: 42,
+                display: "flex",
+                alignItems: "stretch",
                 borderRadius: 13,
-                backgroundColor: isVoiceSessionActive
-                  ? colors.accentEmerald
-                  : `${colors.accentEmerald}1c`,
+                overflow: "hidden",
                 border: `1.5px solid ${
                   isVoiceSessionActive
                     ? colors.accentEmerald
-                    : `${colors.accentEmerald}78`
+                    : tilawaState.audioInputMode !== "mic"
+                      ? `${colors.accentGold}88`
+                      : `${colors.accentEmerald}78`
                 }`,
-                color: isVoiceSessionActive ? "#FFFFFF" : colors.accentEmerald,
-                padding: "0 10px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-                fontSize: 12.6,
-                fontWeight: 850,
+                backgroundColor: isVoiceSessionActive
+                  ? colors.accentEmerald
+                  : `${colors.accentEmerald}1c`,
               }}
             >
-              {tilawaState.isListening ? (
-                <LiveVoiceEqualizer color="#FFFFFF" />
-              ) : (
-                <VoiceWaveIcon size={17} />
-              )}
-              <span
+              <button
+                type="button"
+                data-testid="reader-mic-toggle-btn"
+                {...readerMicPressHandlers}
+                title={
+                  isAr
+                    ? "اضغط للتسميع • اضغط مطولاً أو بزر الفأرة الأيمن لاختيار (المايك + صوت الويندوز)"
+                    : "Tap to recite • Long-press or right-click for Mic + Windows Audio"
+                }
+                aria-label={
+                  isVoiceSessionActive ? "Stop Read-Along" : "Start Read-Along"
+                }
+                className="qt-tap-btn"
                 style={{
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
+                  flex: 1,
+                  minWidth: 0,
+                  height: "100%",
+                  border: "none",
+                  borderRadius: 0,
+                  backgroundColor: "transparent",
+                  color: isVoiceSessionActive
+                    ? "#FFFFFF"
+                    : colors.accentEmerald,
+                  padding: "0 8px 0 8px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  fontSize: 12.4,
+                  fontWeight: 850,
                 }}
               >
-                {tilawaState.isDownloadingModel
-                  ? `${Math.round(tilawaState.downloadProgress * 100)}%`
-                  : tilawaState.isInitializing
-                    ? isAr
-                      ? "جارٍ البدء…"
-                      : "Starting…"
-                    : tilawaState.isListening
-                      ? activeAyah !== null
-                        ? isAr
-                          ? `إيقاف • آية ${strings.formatNumber(activeAyah)}`
-                          : `Stop • Ayah ${activeAyah}`
-                        : isAr
-                          ? "إيقاف التسميع"
-                          : "Stop Voice"
-                      : isAr
-                        ? "تسميع"
-                        : "Recite"}
-              </span>
-            </button>
+                {tilawaState.isListening ? (
+                  <LiveVoiceEqualizer color="#FFFFFF" />
+                ) : (
+                  <VoiceModeIcon
+                    mode={tilawaState.audioInputMode}
+                    size={17}
+                  />
+                )}
+                <span
+                  style={{
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {tilawaState.isDownloadingModel
+                    ? `${Math.round(tilawaState.downloadProgress * 100)}%`
+                    : tilawaState.isInitializing
+                      ? isAr
+                        ? "جارٍ البدء…"
+                        : "Starting…"
+                      : tilawaState.isListening
+                        ? activeAyah !== null
+                          ? isAr
+                            ? `إيقاف • آية ${strings.formatNumber(activeAyah)}`
+                            : `Stop • Ayah ${activeAyah}`
+                          : isAr
+                            ? "إيقاف التسميع"
+                            : "Stop Voice"
+                        : tilawaState.audioInputMode === "mic+system"
+                          ? isAr
+                            ? "تسميع + ويندوز"
+                            : "Mic + Win"
+                          : tilawaState.audioInputMode === "system"
+                            ? isAr
+                              ? "صوت الويندوز"
+                              : "Win Audio"
+                            : isAr
+                              ? "تسميع"
+                              : "Recite"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="reader-mic-settings-btn"
+                onClick={() => setShowVoiceSourceModal(true)}
+                title={
+                  isAr
+                    ? "إعدادات مصدر الصوت (المايك + صوت الويندوز للديسكورد)"
+                    : "Audio Source Settings (Mic + Windows Audio for Discord)"
+                }
+                aria-label={
+                  isAr
+                    ? "إعدادات مصدر صوت التسميع"
+                    : "Voice Audio Source Settings"
+                }
+                className="qt-tap-btn"
+                style={{
+                  width: 33,
+                  height: "100%",
+                  border: "none",
+                  borderInlineStart: `1px solid ${
+                    isVoiceSessionActive
+                      ? "rgba(255,255,255,0.28)"
+                      : `${colors.accentEmerald}44`
+                  }`,
+                  borderRadius: 0,
+                  backgroundColor:
+                    tilawaState.audioInputMode !== "mic" && !isVoiceSessionActive
+                      ? `${colors.accentGold}24`
+                      : "transparent",
+                  color: isVoiceSessionActive
+                    ? "#FFFFFF"
+                    : tilawaState.audioInputMode !== "mic"
+                      ? colors.accentGold
+                      : colors.accentEmerald,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                  position: "relative",
+                }}
+              >
+                <SlidersGearIcon size={14} />
+                {tilawaState.audioInputMode !== "mic" && (
+                  <span
+                    style={{
+                      position: "absolute",
+                      top: 6,
+                      insetInlineEnd: 5,
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      backgroundColor: isVoiceSessionActive
+                        ? "#FFFFFF"
+                        : colors.accentGold,
+                    }}
+                  />
+                )}
+              </button>
+            </div>
 
             {/* 2. Popular Sheikh Recitations & Offline Downloads Button */}
             {(() => {
@@ -5448,7 +5565,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               color: hasVoiceError ? "#F87171" : colors.textPrimary,
               fontSize: 12,
               fontWeight: 650,
-              whiteSpace: "nowrap",
+              whiteSpace: hasVoiceError ? "normal" : "nowrap",
+              lineHeight: 1.4,
               overflow: "hidden",
               textOverflow: "ellipsis",
             }}
@@ -5465,6 +5583,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             type="button"
             onClick={() => {
               if (tilawaState.isDownloadingModel) tilawaEngine.cancelDownload();
+              else if (hasVoiceError) tilawaEngine.clearEngineError();
               else void tilawaEngine.stopListening();
             }}
             style={{
@@ -5747,6 +5866,16 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           )}
         </>
       )}
+
+      <VoiceAudioSourceModal
+        open={showVoiceSourceModal}
+        onClose={() => setShowVoiceSourceModal(false)}
+        onStartWithMode={(mode) => {
+          void startReaderVoiceWithMode(mode);
+        }}
+        colors={colors}
+        isAr={isAr}
+      />
     </div>
   );
 };

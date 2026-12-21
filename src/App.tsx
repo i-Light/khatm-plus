@@ -9,7 +9,11 @@ import {
 } from "./data/strings";
 import { offlineManager, useOfflineState } from "./data/offlineManager";
 import { getThemeColors, type AppThemeId } from "./data/themes";
-import { isLoopbackHost, tilawaEngine } from "./engine/tilawaWebEngine";
+import {
+  isLoopbackHost,
+  tilawaEngine,
+  type TilawaAudioInputMode,
+} from "./engine/tilawaWebEngine";
 import { useWordAudioState, wordAudioService } from "./engine/wordAudioService";
 import type { ActiveWirdReaderSlot } from "./components/ContinuousReaderScreen";
 import { UnifiedHomeScreen } from "./components/UnifiedHomeScreen";
@@ -1020,42 +1024,48 @@ export const App: React.FC = () => {
     ]
   );
 
-  const handleStartVoiceFromHome = useCallback(() => {
-    if (!voiceFollowEnabled) {
-      setVoiceFollowEnabled(true);
-      quranRepo.saveVoiceFollowEnabled(true);
-    }
-    const targetTrack = activeKhatmTrack;
-    const trackBundle = dualKhatm[targetTrack];
-    const nextPages = trackBundle.countdown.pages;
+  const handleStartVoiceFromHome = useCallback(
+    (explicitMode?: TilawaAudioInputMode) => {
+      if (!voiceFollowEnabled) {
+        setVoiceFollowEnabled(true);
+        quranRepo.saveVoiceFollowEnabled(true);
+      }
+      const targetTrack = activeKhatmTrack;
+      const trackBundle = dualKhatm[targetTrack];
+      const nextPages = trackBundle.countdown.pages;
 
-    let anchorSurah = 1;
-    let anchorAyah = 1;
-    if (nextPages.length > 0) {
-      const pos = quranRepo.getFirstVerseForPage(nextPages[0]);
-      anchorSurah = pos.surahId;
-      anchorAyah = pos.verseNumber;
-    } else if (lastRead) {
-      anchorSurah = lastRead.surahId;
-      anchorAyah = lastRead.verseNumber;
-    } else {
-      const pos = quranRepo.getFirstVerseForPage(trackBundle.state.cursorPage);
-      anchorSurah = pos.surahId;
-      anchorAyah = pos.verseNumber;
-    }
+      let anchorSurah = 1;
+      let anchorAyah = 1;
+      if (nextPages.length > 0) {
+        const pos = quranRepo.getFirstVerseForPage(nextPages[0]);
+        anchorSurah = pos.surahId;
+        anchorAyah = pos.verseNumber;
+      } else if (lastRead) {
+        anchorSurah = lastRead.surahId;
+        anchorAyah = lastRead.verseNumber;
+      } else {
+        const pos = quranRepo.getFirstVerseForPage(trackBundle.state.cursorPage);
+        anchorSurah = pos.surahId;
+        anchorAyah = pos.verseNumber;
+      }
 
-    // Acquire mic inside user tap gesture with constrained passage tracking (not 114-Surah free jump!) while opening the reader
-    const maxSurahAyah = quranRepo.getSurah(anchorSurah)?.versesCount ?? 286;
-    void tilawaEngine
-      .startListeningWithContext({
-        surahId: anchorSurah,
-        anchorAyah,
-        fromAyah: Math.max(1, anchorAyah - 1),
-        toAyah: maxSurahAyah,
-        allowedSurahs: [anchorSurah],
-        allowFreeJump: false,
-      })
-      .catch((err) => {
+      // Acquire mic / system audio inside user tap gesture with constrained passage tracking while opening the reader
+      const maxSurahAyah = quranRepo.getSurah(anchorSurah)?.versesCount ?? 286;
+      void tilawaEngine
+        .startListeningWithContext(
+          {
+            surahId: anchorSurah,
+            anchorAyah,
+            fromAyah: Math.max(1, anchorAyah - 1),
+            toAyah: maxSurahAyah,
+            allowedSurahs: [anchorSurah],
+            allowFreeJump: false,
+          },
+          explicitMode
+            ? { explicitMode, forceRestartCapture: true }
+            : undefined
+        )
+        .catch((err) => {
         showToast(
           err instanceof Error && err.message
             ? err.message

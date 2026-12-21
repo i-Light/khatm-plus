@@ -95,6 +95,59 @@ export interface TilawaListeningContext {
   allowFreeJump?: boolean;
 }
 
+export type TilawaAudioInputMode = "mic" | "mic+system" | "system";
+
+export interface TilawaMicDeviceOption {
+  deviceId: string;
+  label: string;
+}
+
+export function isSystemAudioCaptureSupported(): boolean {
+  if (typeof navigator === "undefined" || !navigator.mediaDevices) {
+    return false;
+  }
+  if (typeof navigator.mediaDevices.getDisplayMedia !== "function") {
+    return false;
+  }
+  if (
+    typeof navigator.userAgent === "string" &&
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+const AUDIO_INPUT_MODE_STORAGE_KEY = "khatm_tilawa_audio_input_mode_v1";
+const MIC_DEVICE_ID_STORAGE_KEY = "khatm_tilawa_mic_device_id_v1";
+
+function loadSavedAudioInputMode(): TilawaAudioInputMode {
+  try {
+    const raw = globalThis.localStorage?.getItem(AUDIO_INPUT_MODE_STORAGE_KEY);
+    if (raw === "mic+system" || raw === "system") {
+      return isSystemAudioCaptureSupported() ? raw : "mic";
+    }
+  } catch {
+    // ignore
+  }
+  return "mic";
+}
+
+function loadSavedMicDeviceId(): string {
+  try {
+    return globalThis.localStorage?.getItem(MIC_DEVICE_ID_STORAGE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function isArabicDocumentUi(): boolean {
+  if (typeof document === "undefined") return true;
+  const dir = document.documentElement?.getAttribute("dir") ?? "";
+  const lang = document.documentElement?.getAttribute("lang") ?? "";
+  return dir === "rtl" || lang.startsWith("ar");
+}
+
 export interface TilawaUiState {
   isModelDownloaded: boolean;
   cachedTier: TilawaModelTierId | null;
@@ -106,6 +159,10 @@ export interface TilawaUiState {
   isInitializing: boolean;
   isListening: boolean;
   isFreeMode: boolean;
+  audioInputMode: TilawaAudioInputMode;
+  activeCaptureMode: TilawaAudioInputMode | null;
+  selectedMicDeviceId: string;
+  systemAudioSupported: boolean;
   trackingState: string;
   micLevel: number;
   activeWord: TilawaWordPosition | null;
@@ -182,8 +239,23 @@ function getSameOriginCacheUrl(tierId: TilawaModelTierId): string {
 const WORKLET_CODE = `
 registerProcessor("tilawa-tap", class extends AudioWorkletProcessor {
   process(inputs) {
-    const ch = inputs[0] && inputs[0][0];
-    if (ch) this.port.postMessage(ch.slice(0));
+    const input = inputs[0];
+    if (!input || input.length === 0 || !input[0]) return true;
+    if (input.length === 1) {
+      this.port.postMessage(input[0].slice(0));
+      return true;
+    }
+    const len = input[0].length;
+    const mono = new Float32Array(len);
+    const scale = 1 / input.length;
+    for (let c = 0; c < input.length; c++) {
+      const ch = input[c];
+      if (!ch) continue;
+      for (let i = 0; i < len; i++) {
+        mono[i] += ch[i] * scale;
+      }
+    }
+    this.port.postMessage(mono);
     return true;
   }
 });
@@ -452,8 +524,11 @@ async function warmupBackend(
   await backend.run(feeds);
 }
 
-interface GestureMicHandle {
-  stream: MediaStream;
+interface GestureAudioHandle {
+  micStream: MediaStream | null;
+  systemStream: MediaStream | null;
+  mode: TilawaAudioInputMode;
+  micDeviceId: string;
   ctx: AudioContext;
 }
 
@@ -469,6 +544,10 @@ export class TilawaWebEngine {
     isInitializing: false,
     isListening: false,
     isFreeMode: false,
+    audioInputMode: loadSavedAudioInputMode(),
+    activeCaptureMode: null,
+    selectedMicDeviceId: loadSavedMicDeviceId(),
+    systemAudioSupported: isSystemAudioCaptureSupported(),
     trackingState: "idle",
     micLevel: 0,
     activeWord: null,
@@ -503,8 +582,11 @@ export class TilawaWebEngine {
   private lastLockedWord: TilawaWordPosition | null = null;
 
   private micStream: MediaStream | null = null;
+  private systemStream: MediaStream | null = null;
+  private capturedMicDeviceId = "";
   private audioCtx: AudioContext | null = null;
   private tapNode: AudioNode | null = null;
+  private mixNodes: AudioNode[] = [];
 
   getState = (): TilawaUiState => this._state;
 
@@ -1035,30 +1117,213 @@ export class TilawaWebEngine {
     this.updateState((s) => ({ ...s, mistakes: [], latestAlert: null }));
   }
 
-  private async acquireGestureMic(): Promise<GestureMicHandle> {
-    if (!navigator.mediaDevices?.getUserMedia) {
+  clearEngineError(): void {
+    this.updateState((s) => ({ ...s, engineError: null }));
+  }
+
+  getEffectiveAudioInputMode(): TilawaAudioInputMode {
+    const mode = this._state.audioInputMode;
+    if ((mode === "mic+system" || mode === "system") && !isSystemAudioCaptureSupported()) {
+      return "mic";
+    }
+    return mode;
+  }
+
+  setAudioInputMode(mode: TilawaAudioInputMode): void {
+    const supported = isSystemAudioCaptureSupported();
+    const normalized: TilawaAudioInputMode =
+      (mode === "mic+system" || mode === "system") && !supported ? "mic" : mode;
+    try {
+      globalThis.localStorage?.setItem(AUDIO_INPUT_MODE_STORAGE_KEY, normalized);
+    } catch {
+      // ignore
+    }
+    this.updateState((s) => ({
+      ...s,
+      audioInputMode: normalized,
+      systemAudioSupported: supported,
+      engineError: null,
+    }));
+  }
+
+  setSelectedMicDeviceId(deviceId: string): void {
+    const clean = deviceId.trim();
+    try {
+      if (clean) {
+        globalThis.localStorage?.setItem(MIC_DEVICE_ID_STORAGE_KEY, clean);
+      } else {
+        globalThis.localStorage?.removeItem(MIC_DEVICE_ID_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    this.updateState((s) => ({
+      ...s,
+      selectedMicDeviceId: clean,
+    }));
+  }
+
+  async listAudioInputDevices(): Promise<TilawaMicDeviceOption[]> {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) {
+      return [];
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const isAr = isArabicDocumentUi();
+      return devices
+        .filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "communications")
+        .map((d, idx) => ({
+          deviceId: d.deviceId,
+          label:
+            d.label && d.label.trim().length > 0
+              ? d.label.trim()
+              : isAr
+                ? `ميكروفون ${idx + 1}`
+                : `Microphone ${idx + 1}`,
+        }));
+    } catch {
+      return [];
+    }
+  }
+
+  private hasActiveAudioStream(): boolean {
+    return Boolean(this.micStream || this.systemStream);
+  }
+
+  private disposeGestureAudioHandle(handle: GestureAudioHandle): void {
+    handle.micStream?.getTracks().forEach((t) => t.stop());
+    handle.systemStream?.getTracks().forEach((t) => t.stop());
+    void handle.ctx.close().catch(() => {});
+  }
+
+  private async acquireGestureAudio(
+    explicitMode?: TilawaAudioInputMode
+  ): Promise<GestureAudioHandle> {
+    const isAr = isArabicDocumentUi();
+    const requestedMode = explicitMode ?? this.getEffectiveAudioInputMode();
+    const wantsSystem = requestedMode === "mic+system" || requestedMode === "system";
+    const wantsMic = requestedMode === "mic" || requestedMode === "mic+system";
+
+    if (wantsSystem && !navigator.mediaDevices?.getDisplayMedia) {
+      throw new Error(
+        isAr
+          ? "التقاط صوت الويندوز/الجهاز متاح فقط على متصفحات الكمبيوتر (Chrome أو Edge)"
+          : "System audio capture is only available on desktop browsers (Chrome / Edge)."
+      );
+    }
+    if (wantsMic && !navigator.mediaDevices?.getUserMedia) {
       if (typeof window !== "undefined" && window.isSecureContext === false) {
         throw new Error(
-          "Phone browsers require an HTTPS link (not plain http://) for microphone access."
+          isAr
+            ? "متصفح الجوال يتطلب رابط HTTPS آمن للسماح بالميكروفون"
+            : "Phone browsers require an HTTPS link (not plain http://) for microphone access."
         );
       }
-      throw new Error("Microphone API unavailable in this browser.");
+      throw new Error(
+        isAr
+          ? "واجهة الميكروفون غير متاحة في هذا المتصفح"
+          : "Microphone API unavailable in this browser."
+      );
     }
+
     const ctx = new AudioContext();
     if (ctx.state === "suspended") {
       void ctx.resume().catch(() => {});
     }
+
+    let systemStream: MediaStream | null = null;
+    let micStream: MediaStream | null = null;
+    const preferredMicId = this._state.selectedMicDeviceId;
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
+      // CRITICAL: Always invoke getDisplayMedia FIRST inside the user tap gesture so transient activation never expires!
+      if (wantsSystem) {
+        const displayConstraints = {
+          video: true,
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+            suppressLocalAudioPlayback: false,
+          },
+          systemAudio: "include",
+          surfaceSwitching: "include",
+          selfBrowserSurface: "exclude",
+        } as DisplayMediaStreamOptions;
+
+        systemStream = await navigator.mediaDevices.getDisplayMedia(
+          displayConstraints
+        );
+
+        if (systemStream.getAudioTracks().length === 0) {
+          systemStream.getTracks().forEach((t) => t.stop());
+          systemStream = null;
+          throw new Error(
+            isAr
+              ? "لم يتم تفعيل صوت الويندوز — اختر (الشاشة كاملة) وفعل خيار (مشاركة صوت النظام / Also share system audio) أسفل النافذة"
+              : "System audio was not shared — select Entire Screen and enable 'Also share system audio' at the bottom of the picker."
+          );
+        }
+
+        // Mute unused video frames to 0 CPU/GPU while keeping Windows WASAPI audio loopback alive
+        systemStream.getVideoTracks().forEach((vt) => {
+          vt.enabled = false;
+        });
+      }
+
+      if (wantsMic) {
+        const baseMicAudio: MediaTrackConstraints = {
           channelCount: 1,
-          echoCancellation: false,
+          // In mic+system group mode, enable hardware AEC on the mic leg so speaker bleed from Discord doesn't double-feed
+          echoCancellation: wantsSystem,
           noiseSuppression: false,
           autoGainControl: false,
-        },
-      });
-      return { stream, ctx };
+        };
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: preferredMicId
+              ? { ...baseMicAudio, deviceId: { ideal: preferredMicId } }
+              : baseMicAudio,
+          });
+        } catch (micErr) {
+          if (preferredMicId) {
+            // Retry default mic if saved headset was unplugged
+            micStream = await navigator.mediaDevices.getUserMedia({
+              audio: baseMicAudio,
+            }).catch((retryErr) => {
+              throw retryErr;
+            });
+          } else if (
+            wantsSystem &&
+            systemStream &&
+            micErr instanceof DOMException &&
+            micErr.name === "NotFoundError"
+          ) {
+            // Desktop PC has no physical microphone connected — continue seamlessly with Windows system audio!
+            micStream = null;
+          } else {
+            throw micErr;
+          }
+        }
+      }
+
+      const resolvedMode: TilawaAudioInputMode =
+        micStream && systemStream
+          ? "mic+system"
+          : systemStream
+            ? "system"
+            : "mic";
+
+      return {
+        micStream,
+        systemStream,
+        mode: resolvedMode,
+        micDeviceId: preferredMicId,
+        ctx,
+      };
     } catch (e) {
+      micStream?.getTracks().forEach((t) => t.stop());
+      systemStream?.getTracks().forEach((t) => t.stop());
       await ctx.close().catch(() => {});
       throw e;
     }
@@ -1287,7 +1552,7 @@ export class TilawaWebEngine {
       this.activeContext = ctx;
       return true;
     }
-    if (!this._state.isListening || !this.micStream || !this.audioCtx) {
+    if (!this._state.isListening || !this.hasActiveAudioStream() || !this.audioCtx) {
       return false;
     }
     const prev = this.activeContext;
@@ -1332,9 +1597,24 @@ export class TilawaWebEngine {
     return true;
   }
 
-  async startListeningWithContext(ctx: TilawaListeningContext): Promise<void> {
-    // If mic is already open & listening, retarget seamlessly without dropping audio!
-    if (this._state.isListening && this.micStream && this.audioCtx) {
+  async startListeningWithContext(
+    ctx: TilawaListeningContext,
+    options?: { forceRestartCapture?: boolean; explicitMode?: TilawaAudioInputMode }
+  ): Promise<void> {
+    if (options?.explicitMode) {
+      this.setAudioInputMode(options.explicitMode);
+    }
+    const desiredMode = options?.explicitMode ?? this.getEffectiveAudioInputMode();
+
+    // If audio capture is already open & matches desired mode/device, retarget seamlessly without dropping audio!
+    if (
+      !options?.forceRestartCapture &&
+      this._state.isListening &&
+      this.hasActiveAudioStream() &&
+      this.audioCtx &&
+      this._state.activeCaptureMode === desiredMode &&
+      this.capturedMicDeviceId === this._state.selectedMicDeviceId
+    ) {
       this.swapActiveSession(ctx);
       return;
     }
@@ -1343,41 +1623,70 @@ export class TilawaWebEngine {
     this.pendingRetargetContext = null;
     this.activeContext = ctx;
 
-    // Fast synchronous check: when model is already downloaded, acquire mic IMMEDIATELY inside user gesture (critical for iOS Safari!).
-    // On a brand-new phone where the model is not downloaded yet, download & warm up the 25 MB model first with visible 0%..100% progress!
+    const usesSystemAudio =
+      desiredMode === "mic+system" || desiredMode === "system";
     const needsFirstTimeDownload =
       !this._state.isModelDownloaded && !this.memoryModel;
+
+    // For system audio (getDisplayMedia), acquire immediately inside the user tap gesture BEFORE any async model download
+    // so Chromium transient user activation never expires!
+    let preAcquiredAudio: GestureAudioHandle | null = null;
+    if (usesSystemAudio) {
+      try {
+        preAcquiredAudio = await this.acquireGestureAudio(desiredMode);
+      } catch (err) {
+        this.updateState((s) => ({
+          ...s,
+          isInitializing: false,
+          isListening: false,
+          engineError: err instanceof Error ? err.message : String(err),
+        }));
+        return;
+      }
+    }
+
     if (needsFirstTimeDownload) {
       const stored =
         (await this.hasStoredTier("full")) ||
         (await this.hasStoredTier("lite"));
       if (!stored) {
         const ok = await this.downloadModel("lite");
-        if (!ok) return;
+        if (!ok) {
+          if (preAcquiredAudio) {
+            this.disposeGestureAudioHandle(preAcquiredAudio);
+          }
+          return;
+        }
         await this.ensureEngineInitialized().catch(() => {});
       }
     }
 
-    let gestureMic: GestureMicHandle;
-    try {
-      gestureMic = await this.acquireGestureMic();
-      if (gestureMic.ctx.state === "suspended") {
-        await gestureMic.ctx.resume().catch(() => {});
+    let gestureAudio: GestureAudioHandle;
+    if (preAcquiredAudio) {
+      gestureAudio = preAcquiredAudio;
+      if (gestureAudio.ctx.state === "suspended") {
+        await gestureAudio.ctx.resume().catch(() => {});
       }
-      if (needsFirstTimeDownload && gestureMic.ctx.state !== "running") {
-        // iOS Safari expired user activation during multi-second first-time download; engine is now 100% warm for immediate next tap
-        gestureMic.stream.getTracks().forEach((t) => t.stop());
-        await gestureMic.ctx.close().catch(() => {});
+    } else {
+      try {
+        gestureAudio = await this.acquireGestureAudio(desiredMode);
+        if (gestureAudio.ctx.state === "suspended") {
+          await gestureAudio.ctx.resume().catch(() => {});
+        }
+        if (needsFirstTimeDownload && gestureAudio.ctx.state !== "running") {
+          // iOS Safari expired user activation during multi-second first-time download; engine is now 100% warm for immediate next tap
+          this.disposeGestureAudioHandle(gestureAudio);
+          return;
+        }
+      } catch (err) {
+        this.updateState((s) => ({
+          ...s,
+          isInitializing: false,
+          isListening: false,
+          engineError: err instanceof Error ? err.message : String(err),
+        }));
         return;
       }
-    } catch (err) {
-      this.updateState((s) => ({
-        ...s,
-        isInitializing: false,
-        isListening: false,
-        engineError: err instanceof Error ? err.message : String(err),
-      }));
-      return;
     }
 
     this.updateState((s) => ({
@@ -1412,10 +1721,9 @@ export class TilawaWebEngine {
         this.handleGuardedEvent(sess, guard, ev)
       );
 
-      await this.attachMicToSession(gestureMic);
+      await this.attachAudioToSession(gestureAudio);
     } catch (err: unknown) {
-      gestureMic.stream.getTracks().forEach((t) => t.stop());
-      await gestureMic.ctx.close().catch(() => {});
+      this.disposeGestureAudioHandle(gestureAudio);
       await this.stopListening();
       this.updateState((s) => ({
         ...s,
@@ -1459,11 +1767,13 @@ export class TilawaWebEngine {
     });
   }
 
-  private async attachMicToSession(
-    gestureMic: GestureMicHandle
+  private async attachAudioToSession(
+    gestureAudio: GestureAudioHandle
   ): Promise<void> {
-    const { stream, ctx } = gestureMic;
-    this.micStream = stream;
+    const { micStream, systemStream, mode, micDeviceId, ctx } = gestureAudio;
+    this.micStream = micStream;
+    this.systemStream = systemStream;
+    this.capturedMicDeviceId = micDeviceId;
     this.audioCtx = ctx;
 
     if (ctx.state === "suspended") {
@@ -1534,9 +1844,72 @@ export class TilawaWebEngine {
       }
     };
 
-    const source = ctx.createMediaStreamSource(stream);
+    const mixBus = ctx.createGain();
+    mixBus.gain.value = 1.0;
+    try {
+      mixBus.channelCount = 1;
+      mixBus.channelCountMode = "explicit";
+      mixBus.channelInterpretation = "speakers";
+    } catch {
+      // Some older WebKit builds restrict explicit channelCount on GainNode; WORKLET_CODE also downmixes cleanly.
+    }
+
+    const createdNodes: AudioNode[] = [mixBus];
+
+    if (micStream && micStream.getAudioTracks().length > 0) {
+      const micSource = ctx.createMediaStreamSource(micStream);
+      micSource.connect(mixBus);
+      createdNodes.push(micSource);
+      for (const track of micStream.getAudioTracks()) {
+        track.addEventListener(
+          "ended",
+          () => {
+            if (this.micStream !== micStream) return;
+            try {
+              micSource.disconnect();
+            } catch {
+              // ignore
+            }
+            this.micStream = null;
+            if (this.systemStream) {
+              this.updateState((s) => ({ ...s, activeCaptureMode: "system" }));
+            } else {
+              void this.stopListening();
+            }
+          },
+          { once: true }
+        );
+      }
+    }
+
+    if (systemStream && systemStream.getAudioTracks().length > 0) {
+      const sysSource = ctx.createMediaStreamSource(systemStream);
+      sysSource.connect(mixBus);
+      createdNodes.push(sysSource);
+      const handleSystemEnded = () => {
+        if (this.systemStream !== systemStream) return;
+        try {
+          sysSource.disconnect();
+        } catch {
+          // ignore
+        }
+        systemStream.getTracks().forEach((t) => t.stop());
+        this.systemStream = null;
+        if (this.micStream) {
+          this.updateState((s) => ({ ...s, activeCaptureMode: "mic" }));
+        } else {
+          void this.stopListening();
+        }
+      };
+      for (const track of systemStream.getTracks()) {
+        track.addEventListener("ended", handleSystemEnded, { once: true });
+      }
+    }
+
     const mute = ctx.createGain();
     mute.gain.value = 0;
+    createdNodes.push(mute);
+    this.mixNodes = createdNodes;
 
     if (ctx.audioWorklet) {
       const blobUrl = URL.createObjectURL(
@@ -1548,7 +1921,7 @@ export class TilawaWebEngine {
       const tap = new AudioWorkletNode(ctx, "tilawa-tap");
       tap.port.onmessage = (ev: MessageEvent<Float32Array>) =>
         handleRawFrame(ev.data);
-      source.connect(tap);
+      mixBus.connect(tap);
       tap.connect(mute).connect(ctx.destination);
       this.tapNode = tap;
     } else {
@@ -1557,7 +1930,7 @@ export class TilawaWebEngine {
         const ch = ev.inputBuffer.getChannelData(0);
         handleRawFrame(new Float32Array(ch));
       };
-      source.connect(proc);
+      mixBus.connect(proc);
       proc.connect(mute).connect(ctx.destination);
       this.tapNode = proc;
     }
@@ -1566,6 +1939,7 @@ export class TilawaWebEngine {
       ...s,
       isInitializing: false,
       isListening: true,
+      activeCaptureMode: mode,
       isFreeMode: Boolean(this.activeContext?.allowFreeJump),
       engineError: null,
     }));
@@ -1576,6 +1950,7 @@ export class TilawaWebEngine {
     this.activeContext = null;
     this.hasLockedInSession = false;
     this.lastLockedWord = null;
+    this.capturedMicDeviceId = "";
 
     if (this.tapNode) {
       if ("port" in this.tapNode && (this.tapNode as AudioWorkletNode).port) {
@@ -1588,9 +1963,23 @@ export class TilawaWebEngine {
       }
       this.tapNode = null;
     }
+    if (this.mixNodes.length > 0) {
+      for (const n of this.mixNodes) {
+        try {
+          n.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+      this.mixNodes = [];
+    }
     if (this.micStream) {
       this.micStream.getTracks().forEach((t) => t.stop());
       this.micStream = null;
+    }
+    if (this.systemStream) {
+      this.systemStream.getTracks().forEach((t) => t.stop());
+      this.systemStream = null;
     }
     if (this.audioCtx) {
       try {
@@ -1623,9 +2012,11 @@ export class TilawaWebEngine {
       ...s,
       isInitializing: false,
       isListening: false,
+      activeCaptureMode: null,
       isFreeMode: false,
       trackingState: "idle",
       micLevel: 0,
+      engineError: null,
     }));
   }
 
@@ -2067,6 +2458,10 @@ function getReaderTilawaSlice(): TilawaUiState {
     cachedReaderTilawaSlice.isInitializing === s.isInitializing &&
     cachedReaderTilawaSlice.isListening === s.isListening &&
     cachedReaderTilawaSlice.isFreeMode === s.isFreeMode &&
+    cachedReaderTilawaSlice.audioInputMode === s.audioInputMode &&
+    cachedReaderTilawaSlice.activeCaptureMode === s.activeCaptureMode &&
+    cachedReaderTilawaSlice.selectedMicDeviceId === s.selectedMicDeviceId &&
+    cachedReaderTilawaSlice.systemAudioSupported === s.systemAudioSupported &&
     cachedReaderTilawaSlice.trackingState === s.trackingState &&
     cachedReaderTilawaSlice.activeWord?.wordKey === s.activeWord?.wordKey &&
     cachedReaderTilawaSlice.lastHoldOrLossMs === s.lastHoldOrLossMs &&

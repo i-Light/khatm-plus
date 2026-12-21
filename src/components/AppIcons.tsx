@@ -265,6 +265,64 @@ export const VoiceWaveIcon: React.FC<{ size?: number }> = ({ size = 20 }) => (
   </svg>
 );
 
+export const SystemAudioIcon: React.FC<{ size?: number }> = ({ size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <rect
+      x="2.5"
+      y="4"
+      width="19"
+      height="12.5"
+      rx="2.6"
+      fill="currentColor"
+      fillOpacity="0.18"
+      stroke="currentColor"
+      strokeWidth="1.85"
+    />
+    <path
+      d="M8.5 20h7M12 16.5V20M8 10.2v.1M10.7 8.4v3.7M13.4 9.1v2.3M16 10.2v.1"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+export const GroupMicSystemIcon: React.FC<{ size?: number }> = ({
+  size = 20,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <path
+      d="M14.5 15.5H4.8A2.3 2.3 0 0 1 2.5 13.2V5.8A2.3 2.3 0 0 1 4.8 3.5h12.4a2.3 2.3 0 0 1 2.3 2.3v2.4"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    />
+    <path
+      d="M6.5 19h5.5M9.5 15.5V19"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    />
+    <rect
+      x="15.5"
+      y="10.2"
+      width="4.4"
+      height="7.2"
+      rx="2.2"
+      fill="currentColor"
+      fillOpacity="0.28"
+      stroke="currentColor"
+      strokeWidth="1.75"
+    />
+    <path
+      d="M13.7 15.5a4 4 0 0 0 8 0M17.7 19.6v2"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 export const BellAlarmIcon: React.FC<{ size?: number }> = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <path
