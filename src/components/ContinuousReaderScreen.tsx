@@ -18,6 +18,10 @@ import type {
   TilawaWordPosition,
 } from "../engine/tilawaWebEngine";
 import {
+  describeTilawaMistake,
+  getMistakeHighlightPriority,
+} from "../engine/tilawaMistakeGuide";
+import {
   useMicLongPressHandlers,
   VoiceAudioSourceModal,
   VoiceModeIcon,
@@ -2260,6 +2264,15 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const mistakeWordMap = useMemo(() => {
     if (!voiceMistakesEnabled) return {};
     const map: Record<string, string> = { ...jumpedSkippedWords };
+    const putWithPriority = (wKey: string, cls: string) => {
+      const existing = map[wKey];
+      if (
+        !existing ||
+        getMistakeHighlightPriority(cls) >= getMistakeHighlightPriority(existing)
+      ) {
+        map[wKey] = cls;
+      }
+    };
     for (const m of tilawaState.mistakes) {
       if (!isWirdStream && m.surah !== surahId) continue;
       if (
@@ -2275,11 +2288,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               ? Math.min(m.endWord, v.words.length)
               : v.words.length;
           for (let wIdx = wStart; wIdx <= wEnd; wIdx++) {
-            map[`${v.surahId}:${v.verseNumber}:${wIdx}`] = "skipped_passage";
+            putWithPriority(`${v.surahId}:${v.verseNumber}:${wIdx}`, "skipped_passage");
           }
         }
       } else {
-        map[m.wordKey] = m.errorClass;
+        putWithPriority(m.wordKey, m.errorClass);
       }
     }
     return map;
@@ -2291,6 +2304,17 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     surahId,
     activeStreamVerses,
   ]);
+
+  const inspectedWordMistakes = useMemo(() => {
+    if (!voiceMistakesEnabled || !inspectedWord) return [];
+    return tilawaState.mistakes.filter(
+      (m) =>
+        m.surah === inspectedWord.surahId &&
+        m.ayah === inspectedWord.verseNumber &&
+        m.word <= inspectedWord.wordIndex &&
+        m.endWord >= inspectedWord.wordIndex
+    );
+  }, [voiceMistakesEnabled, inspectedWord, tilawaState.mistakes]);
 
   const activeDisplaySurah = useMemo(
     () => quranRepo.getSurah(currentReadingSurahId),
@@ -3287,7 +3311,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         </div>
       </div>
 
-      {/* 3. Recitation Alerts: Show Mistakes Toggle + Mute Vibration on Error */}
+      {/* 3. Recitation Alerts: Show Mistakes + Tilawa v5 Tajweed Toggle + Mute Vibration */}
       <div
         style={{
           borderRadius: 15,
@@ -3321,6 +3345,95 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             <span className="qt-switch-thumb" />
           </button>
         </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            paddingTop: 8,
+            borderTop: `1px solid ${colors.cardBorder}`,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 12.6, fontWeight: 750, color: colors.textPrimary }}>
+              {isAr
+                ? "تصحيح التجويد والحركات"
+                : "Tajweed & Pronunciation"}
+            </span>
+            <span
+              style={{
+                padding: "1px 6px",
+                borderRadius: 999,
+                backgroundColor: "rgba(168, 85, 247, 0.2)",
+                color: "#C084FC",
+                fontSize: 10,
+                fontWeight: 850,
+              }}
+            >
+              v5
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            data-testid="toggle-tajweed-v5-switch"
+            disabled={!voiceMistakesEnabled}
+            aria-checked={tilawaState.tajweedMistakesEnabled}
+            onClick={() => {
+              const next = !tilawaState.tajweedMistakesEnabled;
+              tilawaEngine.setTajweedMistakesEnabled(next);
+              quranRepo.saveVoiceTajweedEnabled(next);
+            }}
+            className={`qt-switch ${
+              voiceMistakesEnabled && tilawaState.tajweedMistakesEnabled
+                ? "checked"
+                : ""
+            }`}
+            style={{ opacity: voiceMistakesEnabled ? 1 : 0.45 }}
+          >
+            <span className="qt-switch-thumb" />
+          </button>
+        </div>
+
+        {voiceMistakesEnabled && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "5px 10px",
+              fontSize: 10.6,
+              fontWeight: 750,
+              color: colors.textSubtle,
+              paddingTop: 2,
+            }}
+          >
+            {(
+              [
+                { color: "#EF4444", label: isAr ? "حفظ" : "Word" },
+                { color: "#A855F7", label: isAr ? "تجويد" : "Tajweed" },
+                { color: "#F97316", label: isAr ? "مخارج/حركات" : "Harakah/Makhraj" },
+                { color: "#FACC15", label: isAr ? "تجاوز" : "Skip" },
+              ] as const
+            ).map((leg) => (
+              <span
+                key={leg.label}
+                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: "50%",
+                    backgroundColor: leg.color,
+                  }}
+                />
+                <span>{leg.label}</span>
+              </span>
+            ))}
+          </div>
+        )}
 
         <div
           style={{
@@ -4119,6 +4232,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             activeVoiceWordKey={activeVoiceKey}
             activeVoiceSurah={activeVoiceSurah}
             activeVoiceAyah={activeAyah}
+            mistakeWordMap={mistakeWordMap}
             playingWbwWordKey={activeInspectedWordKey}
             strings={strings}
             colors={colors}
@@ -4924,6 +5038,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                     target={inspectedWord}
                     activeWirdPages={activeWirdSlot?.pages}
                     currentPage={currentPage}
+                    wordMistakes={inspectedWordMistakes}
                     strings={strings}
                     colors={colors}
                     onClose={() => {
@@ -5597,6 +5712,157 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         </div>
       )}
 
+      {/* Live Tilawa v5 Tajweed & Memorization Coaching Pill */}
+      {voiceMistakesEnabled &&
+        tilawaState.latestAlert &&
+        (isWirdStream || tilawaState.latestAlert.surah === currentReadingSurahId) &&
+        (() => {
+          const alert = tilawaState.latestAlert!;
+          const desc = describeTilawaMistake(alert, isAr);
+          const alertVerse = quranRepo
+            .getVersesForSurah(alert.surah)
+            .find((v) => v.verseNumber === alert.ayah);
+          const uthmaniWords = alertVerse?.uthmaniText
+            ? alertVerse.uthmaniText.trim().split(/\s+/)
+            : [];
+          const wordSnippet =
+            uthmaniWords[Math.max(0, alert.word - 1)] ?? "";
+
+          return (
+            <div
+              dir={isAr ? "rtl" : "ltr"}
+              data-testid="tilawa-v5-live-alert-pill"
+              style={{
+                position: "fixed",
+                bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
+                left: 12,
+                right: 12,
+                margin: "0 auto",
+                width: "fit-content",
+                maxWidth: "min(520px, calc(100vw - 24px))",
+                zIndex: 48,
+                borderRadius: 16,
+                backgroundColor: `${colors.cardSurface}f7`,
+                border: `1.5px solid rgba(${desc.accentRgb}, 0.72)`,
+                padding: "8px 12px",
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                boxShadow: "0 10px 28px rgba(0, 0, 0, 0.44)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setInspectedWord({
+                    surahId: alert.surah,
+                    verseNumber: alert.ayah,
+                    wordIndex: alert.word,
+                    uthmaniText: wordSnippet || undefined,
+                  });
+                  if (isDesktop) {
+                    setDesktopRightTab("study");
+                  }
+                  tilawaEngine.dismissLatestAlert();
+                }}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  padding: 0,
+                  margin: 0,
+                  flex: 1,
+                  minWidth: 0,
+                  textAlign: isAr ? "right" : "left",
+                  cursor: "pointer",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 3,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span
+                    style={{
+                      padding: "1.5px 7px",
+                      borderRadius: 999,
+                      backgroundColor: desc.accentHex,
+                      color: desc.category === "skip" ? "#111827" : "#FFFFFF",
+                      fontSize: 10.4,
+                      fontWeight: 850,
+                    }}
+                  >
+                    {desc.categoryBadge}
+                  </span>
+                  <strong
+                    style={{
+                      fontSize: 12.2,
+                      fontWeight: 850,
+                      color: colors.textPrimary,
+                    }}
+                  >
+                    {desc.label}
+                  </strong>
+                  {wordSnippet && (
+                    <span
+                      dir="rtl"
+                      lang="ar"
+                      style={{
+                        fontFamily:
+                          '"UthmanicHafs", "QuranUthmani", "Amiri Quran", serif',
+                        fontSize: 16.5,
+                        lineHeight: 1.25,
+                        color: desc.accentHex,
+                        padding: "0 4px",
+                      }}
+                    >
+                      ﴿{wordSnippet}﴾
+                    </span>
+                  )}
+                  <span
+                    className="tnum"
+                    style={{
+                      fontSize: 10.8,
+                      fontWeight: 700,
+                      color: colors.textSubtle,
+                    }}
+                  >
+                    {alert.surah}:{alert.ayah}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    fontSize: 11.6,
+                    lineHeight: 1.4,
+                    color: colors.textSubtle,
+                  }}
+                >
+                  {desc.hint}
+                </div>
+              </button>
+              <button
+                type="button"
+                aria-label={isAr ? "إغلاق التنبيه" : "Dismiss alert"}
+                onClick={() => tilawaEngine.dismissLatestAlert()}
+                style={{
+                  color: colors.textSubtle,
+                  fontSize: 12,
+                  padding: "4px",
+                  flexShrink: 0,
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          );
+        })()}
+
       {/* Accidental Page-Open Undo Pill */}
       {accidentalOpenUndo && (
         <div
@@ -5772,6 +6038,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             target={inspectedWord}
             activeWirdPages={activeWirdSlot?.pages}
             currentPage={currentPage}
+            wordMistakes={inspectedWordMistakes}
             strings={strings}
             colors={colors}
             onClose={() => setInspectedWord(null)}

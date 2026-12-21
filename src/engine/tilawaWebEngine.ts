@@ -1,13 +1,38 @@
 import { useSyncExternalStore } from "react";
 import type { OrtModule } from "./tilawa-core/runtime/ort";
 import type { InferenceBackend, LoadedModel } from "./tilawa-core/runtime/model";
+import type { WordVerifier, WordVerifierSpec } from "./tilawa-core/runtime/word-verifier";
 import type { TilawaSession } from "./tilawa-core/session";
-import type { createEngine as CreateEngineFn } from "./tilawa-core/index";
+import type {
+  createEngine as CreateEngineFn,
+  MaddDetail,
+} from "./tilawa-core/index";
 import type {
   EngineEvent,
   ReferenceIndex,
 } from "./tilawa-core/engine/index";
 import type { RecitationGuard as RecitationGuardType } from "./recitation-guard";
+import {
+  classifyTilawaMistake,
+  describeTilawaMistake,
+  getMistakeCategoryPalette,
+  getMistakeHighlightPriority,
+  getTilawaMistakeShortLabel,
+  isTajweedOrPronunciationMistake,
+  type TilawaMistakeCategory,
+  type TilawaMistakeDescription,
+} from "./tilawaMistakeGuide";
+
+export {
+  classifyTilawaMistake,
+  describeTilawaMistake,
+  getMistakeCategoryPalette,
+  getMistakeHighlightPriority,
+  getTilawaMistakeShortLabel,
+  isTajweedOrPronunciationMistake,
+  type TilawaMistakeCategory,
+  type TilawaMistakeDescription,
+};
 
 interface TilawaRuntimeModules {
   ort: typeof import("onnxruntime-web/wasm");
@@ -17,6 +42,7 @@ interface TilawaRuntimeModules {
   BUNDLED_PHRASES: typeof import("./tilawa-core/tilawa").BUNDLED_PHRASES;
   Resampler: typeof import("./tilawa-core/runtime/audio").Resampler;
   ortBackend: typeof import("./tilawa-core/runtime/ort").ortBackend;
+  createWordVerifier: typeof import("./tilawa-core/runtime/word-verifier").createWordVerifier;
   RecitationGuard: typeof import("./recitation-guard").RecitationGuard;
 }
 
@@ -31,18 +57,31 @@ function loadTilawaRuntime(): Promise<TilawaRuntimeModules> {
       import("./tilawa-core/tilawa"),
       import("./tilawa-core/runtime/audio"),
       import("./tilawa-core/runtime/ort"),
+      import("./tilawa-core/runtime/word-verifier"),
       import("./recitation-guard"),
     ])
-      .then(([ort, core, registry, tilawa, audio, ortMod, guardMod]) => ({
-        ort,
-        createEngine: core.createEngine,
-        loadReferenceIndex: core.loadReferenceIndex,
-        MODEL_REGISTRY: registry.MODEL_REGISTRY,
-        BUNDLED_PHRASES: tilawa.BUNDLED_PHRASES,
-        Resampler: audio.Resampler,
-        ortBackend: ortMod.ortBackend,
-        RecitationGuard: guardMod.RecitationGuard,
-      }))
+      .then(
+        ([
+          ort,
+          core,
+          registry,
+          tilawa,
+          audio,
+          ortMod,
+          verifierMod,
+          guardMod,
+        ]) => ({
+          ort,
+          createEngine: core.createEngine,
+          loadReferenceIndex: core.loadReferenceIndex,
+          MODEL_REGISTRY: registry.MODEL_REGISTRY,
+          BUNDLED_PHRASES: tilawa.BUNDLED_PHRASES,
+          Resampler: audio.Resampler,
+          ortBackend: ortMod.ortBackend,
+          createWordVerifier: verifierMod.createWordVerifier,
+          RecitationGuard: guardMod.RecitationGuard,
+        })
+      )
       .catch((err) => {
         tilawaRuntimePromise = null;
         throw err;
@@ -64,6 +103,7 @@ export interface TilawaWordPosition {
 export interface TilawaMistake {
   id: string;
   errorClass: string;
+  category: TilawaMistakeCategory;
   surah: number;
   ayah: number;
   word: number;
@@ -73,6 +113,9 @@ export interface TilawaMistake {
   timestampMs: number;
   wordKey: string;
   isSkip: boolean;
+  expected?: string;
+  observed?: string;
+  madd?: MaddDetail;
 }
 
 export type TilawaModelTierId = "lite" | "full";
@@ -120,6 +163,15 @@ export function isSystemAudioCaptureSupported(): boolean {
 
 const AUDIO_INPUT_MODE_STORAGE_KEY = "khatm_tilawa_audio_input_mode_v1";
 const MIC_DEVICE_ID_STORAGE_KEY = "khatm_tilawa_mic_device_id_v1";
+const TAJWEED_MISTAKES_STORAGE_KEY = "voice_tajweed_enabled";
+
+function loadSavedTajweedMistakesEnabled(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(TAJWEED_MISTAKES_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
 
 function loadSavedAudioInputMode(): TilawaAudioInputMode {
   try {
@@ -151,6 +203,8 @@ function isArabicDocumentUi(): boolean {
 export interface TilawaUiState {
   isModelDownloaded: boolean;
   cachedTier: TilawaModelTierId | null;
+  isWordVerifierReady: boolean;
+  tajweedMistakesEnabled: boolean;
   isDownloadingModel: boolean;
   downloadingTier: TilawaModelTierId | null;
   downloadProgress: number;
@@ -172,44 +226,65 @@ export interface TilawaUiState {
   engineError: string | null;
 }
 
-const MODEL_SPECS: Record<
-  TilawaModelTierId,
-  {
-    localUrl: string;
-    urls: string[];
-    legacyCacheKey: string;
-    idbKey: string;
-    bytes: number;
-    sha256: string;
-  }
-> = {
+interface ModelBinarySpec {
+  localUrl: string;
+  urls: string[];
+  legacyCacheKey: string;
+  idbKey: string;
+  bytes: number;
+  minValidBytes: number;
+  sha256: string;
+}
+
+const MODEL_SPECS: Record<TilawaModelTierId, ModelBinarySpec> = {
   lite: {
-    localUrl: `${import.meta.env.BASE_URL}model/tilawa-v2-lite-c16-l128-int8-v1.onnx`,
+    localUrl: `${import.meta.env.BASE_URL}model/tilawa-v3-lite-c16-l256-int8-v1.onnx`,
     urls: [
-      `${import.meta.env.BASE_URL}model/tilawa-v2-lite-c16-l128-int8-v1.onnx`,
-      "https://tilawa.dev/v2/models/tilawa-v2-lite-c16-l128-int8/1/model.onnx",
+      `${import.meta.env.BASE_URL}model/tilawa-v3-lite-c16-l256-int8-v1.onnx`,
+      "https://tilawa.dev/v3/models/tilawa-v3-lite-c16-l256-int8/1/model.onnx",
     ],
-    legacyCacheKey: "https://tilawa.models/tilawa-v2-lite-c16-l128-int8-v1.onnx",
-    idbKey: "tilawa-v2-lite-c16-l128-int8-v1.onnx",
-    bytes: 24_684_101,
-    sha256: "46a9eb19dd20174dd7236364202f98d6f35027c6aba9e1c550d4ad69f34557af",
+    legacyCacheKey: "https://tilawa.models/tilawa-v3-lite-c16-l256-int8-v1.onnx",
+    idbKey: "tilawa-v3-lite-c16-l256-int8-v1.onnx",
+    bytes: 24_869_045,
+    minValidBytes: 10_000_000,
+    sha256: "532f6195f75e4801ce4f99797de891debc5dc6bde27d9cfc4d9a8ab87409533a",
   },
   full: {
-    localUrl: `${import.meta.env.BASE_URL}model/tilawa-v2-full-c16-l128-int8-v1.onnx`,
+    localUrl: `${import.meta.env.BASE_URL}model/tilawa-v3-full-c16-l256-int8-v1.onnx`,
     urls: [
-      `${import.meta.env.BASE_URL}model/tilawa-v2-full-c16-l128-int8-v1.onnx`,
-      "https://ksa402.github.io/Quran-Tajweed-Web/model/tilawa-v2-full-c16-l128-int8-v1.onnx",
-      "https://tilawa.dev/v2/models/tilawa-v2-full-c16-l128-int8/1/model.onnx",
+      `${import.meta.env.BASE_URL}model/tilawa-v3-full-c16-l256-int8-v1.onnx`,
+      "https://tilawa.dev/v3/models/tilawa-v3-full-c16-l256-int8/1/model.onnx",
     ],
-    legacyCacheKey: "https://tilawa.models/tilawa-v2-full-c16-l128-int8-v1.onnx",
-    idbKey: "tilawa-v2-full-c16-l128-int8-v1.onnx",
-    bytes: 67_805_289,
-    sha256: "755f72bd74d7a1867823ad1a5849c04439454a0fbf571713a49168a01c157f8a",
+    legacyCacheKey: "https://tilawa.models/tilawa-v3-full-c16-l256-int8-v1.onnx",
+    idbKey: "tilawa-v3-full-c16-l256-int8-v1.onnx",
+    bytes: 68_114_094,
+    minValidBytes: 10_000_000,
+    sha256: "411d8e8b2767953c456bb0fe1daa937b7de8631f8e88e8fbed647c3b09c4f6b0",
   },
 };
 
-const CACHE_NAME = "tilawa-models-v2";
-const LEGACY_CACHE_NAME = "tilawa-models-v1";
+const VERIFIER_SPEC: ModelBinarySpec = {
+  localUrl: `${import.meta.env.BASE_URL}model/tilawa-v5-word-microscope-int8-v1.onnx`,
+  urls: [
+    `${import.meta.env.BASE_URL}model/tilawa-v5-word-microscope-int8-v1.onnx`,
+    "https://tilawa.dev/v3/models/tilawa-v5-word-microscope-int8/1/model.onnx",
+  ],
+  legacyCacheKey: "https://tilawa.models/tilawa-v5-word-microscope-int8-v1.onnx",
+  idbKey: "tilawa-v5-word-microscope-int8-v1.onnx",
+  bytes: 2_293_351,
+  minValidBytes: 1_000_000,
+  sha256: "419d9d508b8898e015043e64611961d63cbcee956f963f965b62f63827058013",
+};
+
+const OBSOLETE_V2_IDB_KEYS = [
+  "tilawa-v2-lite-c16-l128-int8-v1.onnx",
+  "tilawa-v2-full-c16-l128-int8-v1.onnx",
+  "https://tilawa.models/tilawa-v2-lite-c16-l128-int8-v1.onnx",
+  "https://tilawa.models/tilawa-v2-full-c16-l128-int8-v1.onnx",
+];
+
+const CACHE_NAME = "tilawa-models-v3";
+const OBSOLETE_CACHE_NAMES = ["tilawa-models-v2", "tilawa-models-v1"] as const;
 const IDB_NAME = "tilawa-models-idb";
 const IDB_STORE = "models";
 const TARGET_SAMPLE_RATE = 16000;
@@ -228,12 +303,16 @@ export function isLoopbackHost(hostname?: string): boolean {
   return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
 }
 
-function getSameOriginCacheUrl(tierId: TilawaModelTierId): string {
+function getSameOriginCacheUrlForIdbKey(idbKey: string): string {
   const origin =
     typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
       : "https://tilawa.local";
-  return `${origin}${import.meta.env.BASE_URL}__tilawa_cached_models/${MODEL_SPECS[tierId].idbKey}`;
+  return `${origin}${import.meta.env.BASE_URL}__tilawa_cached_models/${idbKey}`;
+}
+
+function getSameOriginCacheUrl(tierId: TilawaModelTierId): string {
+  return getSameOriginCacheUrlForIdbKey(MODEL_SPECS[tierId].idbKey);
 }
 
 const WORKLET_CODE = `
@@ -386,7 +465,10 @@ function openModelIdb(): Promise<IDBDatabase | null> {
   });
 }
 
-async function idbGetBytes(keys: string[]): Promise<Uint8Array | null> {
+async function idbGetBytes(
+  keys: string[],
+  minBytes = 1_000_000
+): Promise<Uint8Array | null> {
   const db = await openModelIdb();
   if (!db) return null;
   try {
@@ -397,9 +479,9 @@ async function idbGetBytes(keys: string[]): Promise<Uint8Array | null> {
           const req = tx.objectStore(IDB_STORE).get(key);
           req.onsuccess = () => {
             const res = req.result;
-            if (res instanceof Uint8Array && res.byteLength >= 10_000_000) {
+            if (res instanceof Uint8Array && res.byteLength >= minBytes) {
               resolve(res);
-            } else if (res instanceof ArrayBuffer && res.byteLength >= 10_000_000) {
+            } else if (res instanceof ArrayBuffer && res.byteLength >= minBytes) {
               resolve(new Uint8Array(res));
             } else {
               resolve(null);
@@ -524,6 +606,34 @@ async function warmupBackend(
   await backend.run(feeds);
 }
 
+async function warmupWordVerifierBackend(backend: InferenceBackend) {
+  await backend.run({
+    fbank: {
+      type: "float32",
+      data: new Float32Array(20 * 80),
+      dims: [1, 20, 80],
+    },
+    lengths: {
+      type: "int64",
+      data: BigInt64Array.from([20n]),
+      dims: [1],
+    },
+  });
+}
+
+let purgedObsoleteV2Once = false;
+async function purgeObsoleteV2StorageOnce(): Promise<void> {
+  if (purgedObsoleteV2Once) return;
+  purgedObsoleteV2Once = true;
+  const tasks: Promise<unknown>[] = [idbDeleteKeys(OBSOLETE_V2_IDB_KEYS)];
+  if (typeof caches !== "undefined") {
+    for (const oldCache of OBSOLETE_CACHE_NAMES) {
+      tasks.push(caches.delete(oldCache).catch(() => false));
+    }
+  }
+  await Promise.allSettled(tasks);
+}
+
 interface GestureAudioHandle {
   micStream: MediaStream | null;
   systemStream: MediaStream | null;
@@ -532,10 +642,14 @@ interface GestureAudioHandle {
   ctx: AudioContext;
 }
 
+type DiskModelKey = TilawaModelTierId | "verifier";
+
 export class TilawaWebEngine {
   private _state: TilawaUiState = {
     isModelDownloaded: false,
     cachedTier: null,
+    isWordVerifierReady: false,
+    tajweedMistakesEnabled: loadSavedTajweedMistakesEnabled(),
     isDownloadingModel: false,
     downloadingTier: null,
     downloadProgress: 0,
@@ -561,8 +675,9 @@ export class TilawaWebEngine {
   private downloadAbort: AbortController | null = null;
   private memoryModel: { bytes: Uint8Array; tierId: TilawaModelTierId } | null =
     null;
-  private serverDiskModels: Record<TilawaModelTierId, boolean> | null = null;
-  private serverProbePromise: Promise<Record<TilawaModelTierId, boolean>> | null =
+  private memoryVerifierBytes: Uint8Array | null = null;
+  private serverDiskModels: Record<DiskModelKey, boolean> | null = null;
+  private serverProbePromise: Promise<Record<DiskModelKey, boolean>> | null =
     null;
 
   private engine: ReturnType<typeof CreateEngineFn> | null = null;
@@ -570,6 +685,8 @@ export class TilawaWebEngine {
   private referenceIndex: ReferenceIndex | null = null;
   private referenceLoadPromise: Promise<ReferenceIndex> | null = null;
   private backend: InferenceBackend | null = null;
+  private verifierBackend: InferenceBackend | null = null;
+  private wordVerifier: WordVerifier | null = null;
   private runtime: TilawaRuntimeModules | null = null;
   private initPromise: Promise<void> | null = null;
   private backgroundWarmupStarted = false;
@@ -608,17 +725,18 @@ export class TilawaWebEngine {
    */
   private async probeServerDiskModels(
     force = false
-  ): Promise<Record<TilawaModelTierId, boolean>> {
+  ): Promise<Record<DiskModelKey, boolean>> {
     if (typeof window === "undefined" || typeof fetch === "undefined") {
-      return { lite: false, full: false };
+      return { lite: false, full: false, verifier: false };
     }
     if (this.serverDiskModels && !force) return this.serverDiskModels;
     if (this.serverProbePromise && !force) return this.serverProbePromise;
 
     this.serverProbePromise = (async () => {
-      const result: Record<TilawaModelTierId, boolean> = {
+      const result: Record<DiskModelKey, boolean> = {
         lite: false,
         full: false,
+        verifier: false,
       };
       try {
         const diskResp = await fetch(
@@ -630,10 +748,11 @@ export class TilawaWebEngine {
           (diskResp.headers.get("content-type") ?? "").includes("application/json")
         ) {
           const json = (await diskResp.json()) as Partial<
-            Record<TilawaModelTierId, boolean>
+            Record<DiskModelKey, boolean>
           >;
           result.lite = Boolean(json.lite);
           result.full = Boolean(json.full);
+          result.verifier = Boolean(json.verifier);
           this.serverDiskModels = result;
           return result;
         }
@@ -642,16 +761,16 @@ export class TilawaWebEngine {
       }
 
       await Promise.all(
-        (["full", "lite"] as const).map(async (tierId) => {
+        (["full", "lite", "verifier"] as const).map(async (key) => {
           try {
-            const spec = MODEL_SPECS[tierId];
+            const spec = key === "verifier" ? VERIFIER_SPEC : MODEL_SPECS[key];
             const headResp = await fetch(spec.localUrl, { method: "HEAD" });
             if (!headResp.ok) return;
             const ctype = (headResp.headers.get("content-type") ?? "").toLowerCase();
             if (ctype.includes("text/html")) return;
             const len = Number(headResp.headers.get("content-length") || "0");
-            if (len === spec.bytes || len >= 10_000_000) {
-              result[tierId] = true;
+            if (len === spec.bytes || len >= spec.minValidBytes) {
+              result[key] = true;
             }
           } catch {
             // ignore
@@ -667,17 +786,20 @@ export class TilawaWebEngine {
     return this.serverProbePromise;
   }
 
-  private async hasStoredTier(tierId: TilawaModelTierId): Promise<boolean> {
-    if (this.memoryModel?.tierId === tierId) return true;
-    const spec = MODEL_SPECS[tierId];
-    const sameOriginKey = getSameOriginCacheUrl(tierId);
+  private async hasStoredBinary(
+    spec: ModelBinarySpec,
+    diskKey: DiskModelKey
+  ): Promise<boolean> {
+    if (diskKey === "verifier" && this.memoryVerifierBytes) return true;
+    if (diskKey !== "verifier" && this.memoryModel?.tierId === diskKey) {
+      return true;
+    }
+    const sameOriginKey = getSameOriginCacheUrlForIdbKey(spec.idbKey);
 
     if (typeof caches !== "undefined") {
       try {
         const cache = await caches.open(CACHE_NAME);
         if (await cache.match(sameOriginKey)) return true;
-        const legacyCache = await caches.open(LEGACY_CACHE_NAME);
-        if (await legacyCache.match(spec.legacyCacheKey)) return true;
       } catch {
         // ignore
       }
@@ -690,16 +812,26 @@ export class TilawaWebEngine {
     // A phone connecting over Wi-Fi/LAN or HTTPS MUST download and persist the model into its own IndexedDB/Cache.
     if (isLoopbackHost()) {
       const disk = await this.probeServerDiskModels();
-      return Boolean(disk[tierId]);
+      return Boolean(disk[diskKey]);
     }
     return false;
   }
 
+  private async hasStoredTier(tierId: TilawaModelTierId): Promise<boolean> {
+    return this.hasStoredBinary(MODEL_SPECS[tierId], tierId);
+  }
+
+  private async hasStoredVerifier(): Promise<boolean> {
+    return this.hasStoredBinary(VERIFIER_SPEC, "verifier");
+  }
+
   async refreshModelStatus(): Promise<boolean> {
     try {
-      const [hasFull, hasLite] = await Promise.all([
+      void purgeObsoleteV2StorageOnce();
+      const [hasFull, hasLite, hasVerifier] = await Promise.all([
         this.hasStoredTier("full"),
         this.hasStoredTier("lite"),
+        this.hasStoredVerifier(),
       ]);
       const cachedTier: TilawaModelTierId | null = hasFull
         ? "full"
@@ -711,6 +843,7 @@ export class TilawaWebEngine {
         ...s,
         isModelDownloaded: ready,
         cachedTier,
+        isWordVerifierReady: Boolean(this.wordVerifier) || hasVerifier,
         isWarmReady: Boolean(this.engine && this.referenceIndex),
       }));
       return ready;
@@ -763,13 +896,13 @@ export class TilawaWebEngine {
   }
 
   private async mirrorModelToServerDisk(
-    tierId: TilawaModelTierId,
+    diskKey: DiskModelKey,
     bytes: Uint8Array
   ): Promise<void> {
     if (typeof window === "undefined" || typeof fetch === "undefined") return;
     try {
       const resp = await fetch(
-        `${import.meta.env.BASE_URL}__tilawa_disk_models/${tierId}`,
+        `${import.meta.env.BASE_URL}__tilawa_disk_models/${diskKey}`,
         {
           method: "PUT",
           headers: { "content-type": "application/octet-stream" },
@@ -777,21 +910,25 @@ export class TilawaWebEngine {
         }
       );
       if (resp.ok && this.serverDiskModels) {
-        this.serverDiskModels[tierId] = true;
+        this.serverDiskModels[diskKey] = true;
       }
     } catch {
       // Static production server won't accept PUT; safe no-op
     }
   }
 
-  private async persistModelBytes(
-    tierId: TilawaModelTierId,
+  private async persistBinaryBytes(
+    spec: ModelBinarySpec,
+    diskKey: DiskModelKey,
     bytes: Uint8Array,
     mirrorToDisk = false
   ): Promise<void> {
-    this.memoryModel = { bytes, tierId };
-    const spec = MODEL_SPECS[tierId];
-    const sameOriginKey = getSameOriginCacheUrl(tierId);
+    if (diskKey === "verifier") {
+      this.memoryVerifierBytes = bytes;
+    } else {
+      this.memoryModel = { bytes, tierId: diskKey };
+    }
+    const sameOriginKey = getSameOriginCacheUrlForIdbKey(spec.idbKey);
 
     // Store in BOTH same-origin Cache API and IndexedDB so refreshes, SW updates, or HTTP LAN contexts never lose it
     const tasks: Promise<unknown>[] = [idbPutBytes(spec.idbKey, bytes)];
@@ -819,10 +956,72 @@ export class TilawaWebEngine {
     }
 
     if (mirrorToDisk) {
-      tasks.push(this.mirrorModelToServerDisk(tierId, bytes));
+      tasks.push(this.mirrorModelToServerDisk(diskKey, bytes));
     }
 
     await Promise.allSettled(tasks);
+  }
+
+  private async persistModelBytes(
+    tierId: TilawaModelTierId,
+    bytes: Uint8Array,
+    mirrorToDisk = false
+  ): Promise<void> {
+    return this.persistBinaryBytes(MODEL_SPECS[tierId], tierId, bytes, mirrorToDisk);
+  }
+
+  private async readCachedBinaryBytes(
+    spec: ModelBinarySpec,
+    diskKey: DiskModelKey
+  ): Promise<Uint8Array | null> {
+    if (diskKey === "verifier" && this.memoryVerifierBytes) {
+      return this.memoryVerifierBytes;
+    }
+    if (diskKey !== "verifier" && this.memoryModel?.tierId === diskKey) {
+      return this.memoryModel.bytes;
+    }
+
+    const sameOriginKey = getSameOriginCacheUrlForIdbKey(spec.idbKey);
+    if (typeof caches !== "undefined") {
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        const match = await cache.match(sameOriginKey);
+        if (match) {
+          const buf = await match.arrayBuffer();
+          if (buf.byteLength >= spec.minValidBytes) {
+            return new Uint8Array(buf);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const idbBytes = await idbGetBytes(
+      [spec.idbKey, spec.legacyCacheKey],
+      spec.minValidBytes
+    );
+    if (idbBytes) {
+      return idbBytes;
+    }
+
+    if (!isLoopbackHost()) return null;
+    const disk = await this.probeServerDiskModels();
+    if (!disk[diskKey]) return null;
+    try {
+      const resp = await fetch(spec.localUrl, { cache: "force-cache" });
+      if (!resp.ok) return null;
+      const ctype = (resp.headers.get("content-type") ?? "").toLowerCase();
+      if (ctype.includes("text/html")) return null;
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      if (bytes.byteLength === spec.bytes || bytes.byteLength >= spec.minValidBytes) {
+        await this.persistBinaryBytes(spec, diskKey, bytes, false);
+        return bytes;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
   }
 
   private async readCachedModelBytes(): Promise<{
@@ -832,60 +1031,113 @@ export class TilawaWebEngine {
     if (this.memoryModel) return this.memoryModel;
 
     for (const tierId of ["full", "lite"] as const) {
-      const spec = MODEL_SPECS[tierId];
-      const sameOriginKey = getSameOriginCacheUrl(tierId);
-
-      if (typeof caches !== "undefined") {
-        for (const [cName, cKey] of [
-          [CACHE_NAME, sameOriginKey],
-          [LEGACY_CACHE_NAME, spec.legacyCacheKey],
-        ] as const) {
-          try {
-            const cache = await caches.open(cName);
-            const match = await cache.match(cKey);
-            if (match) {
-              const buf = await match.arrayBuffer();
-              if (buf.byteLength >= 10_000_000) {
-                const bytes = new Uint8Array(buf);
-                this.memoryModel = { bytes, tierId };
-                return this.memoryModel;
-              }
-            }
-          } catch {
-            // ignore
-          }
-        }
-      }
-
-      const idbBytes = await idbGetBytes([spec.idbKey, spec.legacyCacheKey]);
-      if (idbBytes) {
-        this.memoryModel = { bytes: idbBytes, tierId };
+      const bytes = await this.readCachedBinaryBytes(MODEL_SPECS[tierId], tierId);
+      if (bytes) {
+        this.memoryModel = { bytes, tierId };
         return this.memoryModel;
       }
     }
+    return null;
+  }
 
-    // Fast path ONLY on localhost: load directly from loopback machine disk
-    if (!isLoopbackHost()) return null;
-    const disk = await this.probeServerDiskModels();
-    for (const tierId of ["full", "lite"] as const) {
-      if (!disk[tierId]) continue;
-      try {
-        const spec = MODEL_SPECS[tierId];
-        const resp = await fetch(spec.localUrl, { cache: "force-cache" });
-        if (!resp.ok) continue;
-        const ctype = (resp.headers.get("content-type") ?? "").toLowerCase();
-        if (ctype.includes("text/html")) continue;
-        const bytes = new Uint8Array(await resp.arrayBuffer());
-        if (bytes.byteLength === spec.bytes || bytes.byteLength >= 10_000_000) {
-          await this.persistModelBytes(tierId, bytes, false);
-          return { bytes, tierId };
+  private async fetchVerifiedBinary(
+    spec: ModelBinarySpec,
+    signal?: AbortSignal,
+    onBytesProgress?: (received: number, total: number) => void
+  ): Promise<{ bytes: Uint8Array; loadedFromLocalOrigin: boolean }> {
+    let fullBytes: Uint8Array | null = null;
+    let loadedFromLocalOrigin = false;
+    let lastErr: unknown = null;
+
+    for (const url of spec.urls) {
+      const isLocalUrl = url === spec.localUrl;
+      for (let attempt = 1; attempt <= 2 && !fullBytes; attempt++) {
+        try {
+          const resp = await fetch(url, signal ? { signal } : undefined);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const ctype = (resp.headers.get("content-type") ?? "").toLowerCase();
+          if (ctype.includes("text/html")) throw new Error("Not a model file");
+          const totalBytes =
+            Number(resp.headers.get("content-length")) || spec.bytes;
+          const reader = resp.body?.getReader();
+
+          let bytes: Uint8Array;
+          if (reader) {
+            const chunks: Uint8Array[] = [];
+            let received = 0;
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value) {
+                chunks.push(value);
+                received += value.byteLength;
+                onBytesProgress?.(received, totalBytes);
+              }
+            }
+            bytes = new Uint8Array(received);
+            let offset = 0;
+            for (const c of chunks) {
+              bytes.set(c, offset);
+              offset += c.byteLength;
+            }
+          } else {
+            bytes = new Uint8Array(await resp.arrayBuffer());
+            onBytesProgress?.(bytes.byteLength, totalBytes);
+          }
+
+          if (bytes.byteLength < spec.minValidBytes) {
+            throw new Error("Incomplete model file");
+          }
+
+          // Skip expensive pure-JS SHA-256 loop when served from local origin with exact expected size
+          if (!(isLocalUrl && bytes.byteLength === spec.bytes)) {
+            const hex = await sha256Hex(bytes);
+            if (hex.toLowerCase() !== spec.sha256.toLowerCase()) {
+              lastErr = new Error("SHA-256 checksum mismatch");
+              break;
+            }
+          }
+          fullBytes = bytes;
+          loadedFromLocalOrigin = isLocalUrl;
+        } catch (e) {
+          if (e instanceof DOMException && e.name === "AbortError") throw e;
+          lastErr = e;
+          if (
+            e instanceof Error &&
+            (e.message === "Not a model file" ||
+              e.message.startsWith("HTTP 404"))
+          ) {
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 500 * attempt));
         }
-      } catch {
-        // ignore
       }
+      if (fullBytes) break;
     }
 
-    return null;
+    if (!fullBytes) throw lastErr ?? new Error("DOWNLOAD_FAILED");
+    return { bytes: fullBytes, loadedFromLocalOrigin };
+  }
+
+  private async ensureWordVerifierBytes(): Promise<Uint8Array | null> {
+    const cached = await this.readCachedBinaryBytes(VERIFIER_SPEC, "verifier");
+    if (cached) {
+      this.memoryVerifierBytes = cached;
+      return cached;
+    }
+    try {
+      const { bytes, loadedFromLocalOrigin } =
+        await this.fetchVerifiedBinary(VERIFIER_SPEC);
+      await this.persistBinaryBytes(
+        VERIFIER_SPEC,
+        "verifier",
+        bytes,
+        !loadedFromLocalOrigin
+      );
+      return bytes;
+    } catch {
+      return null;
+    }
   }
 
   async downloadFullModel(onComplete?: (ok: boolean) => void): Promise<boolean> {
@@ -899,17 +1151,22 @@ export class TilawaWebEngine {
     if (this._state.isDownloadingModel) return false;
     const spec = MODEL_SPECS[tierId];
 
-    // Check if this exact tier is already in memory, Cache API, IndexedDB, or local machine disk
-    const alreadyStored = await this.hasStoredTier(tierId);
-    if (alreadyStored) {
+    // Check if BOTH this tracker tier and the V5 Tajweed word verifier are already stored
+    const [alreadyStoredTier, alreadyStoredVerifier] = await Promise.all([
+      this.hasStoredTier(tierId),
+      this.hasStoredVerifier(),
+    ]);
+    if (alreadyStoredTier && alreadyStoredVerifier) {
       this.updateState((s) => ({
         ...s,
         isModelDownloaded: true,
+        isWordVerifierReady: true,
         cachedTier:
           tierId === "full" || s.cachedTier !== "full" ? tierId : "full",
         downloadProgress: 1,
         downloadError: null,
       }));
+      void this.ensureEngineInitialized().catch(() => {});
       onComplete?.(true);
       return true;
     }
@@ -927,105 +1184,86 @@ export class TilawaWebEngine {
     }));
 
     try {
-      let fullBytes: Uint8Array | null = null;
-      let loadedFromLocalOrigin = false;
-      let lastErr: unknown = null;
+      const totalPlannedBytes =
+        (alreadyStoredTier ? 0 : spec.bytes) +
+        (alreadyStoredVerifier ? 0 : VERIFIER_SPEC.bytes);
+      let completedStageBytes = 0;
+      let lastReportedPct = -1;
 
-      for (const url of spec.urls) {
-        const isLocalUrl = url === spec.localUrl;
-        for (let attempt = 1; attempt <= 2 && !fullBytes; attempt++) {
-          try {
-            const resp = await fetch(url, { signal: abort.signal });
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            const ctype = (resp.headers.get("content-type") ?? "").toLowerCase();
-            if (ctype.includes("text/html")) throw new Error("Not a model file");
-            const totalBytes =
-              Number(resp.headers.get("content-length")) || spec.bytes;
-            const reader = resp.body?.getReader();
+      const reportCombinedProgress = (stageReceived: number, stageTotal: number) => {
+        const denom = Math.max(1, totalPlannedBytes || stageTotal);
+        const fraction = Math.max(
+          0,
+          Math.min(1, (completedStageBytes + stageReceived) / denom)
+        );
+        const pct = Math.round(fraction * 100);
+        if (pct !== lastReportedPct) {
+          lastReportedPct = pct;
+          this.updateState((s) => ({
+            ...s,
+            downloadProgress: fraction,
+          }));
+        }
+      };
 
-            let bytes: Uint8Array;
-            if (reader) {
-              const chunks: Uint8Array[] = [];
-              let received = 0;
-              let lastReportedPct = -1;
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                if (value) {
-                  chunks.push(value);
-                  received += value.byteLength;
-                  const fraction = Math.max(
-                    0,
-                    Math.min(1, received / totalBytes)
-                  );
-                  const pct = Math.round(fraction * 100);
-                  if (pct !== lastReportedPct) {
-                    lastReportedPct = pct;
-                    this.updateState((s) => ({
-                      ...s,
-                      downloadProgress: fraction,
-                    }));
-                  }
-                }
-              }
-              bytes = new Uint8Array(received);
-              let offset = 0;
-              for (const c of chunks) {
-                bytes.set(c, offset);
-                offset += c.byteLength;
-              }
-            } else {
-              bytes = new Uint8Array(await resp.arrayBuffer());
-              this.updateState((s) => ({ ...s, downloadProgress: 1 }));
-            }
+      if (!alreadyStoredTier) {
+        const { bytes: trackerBytes, loadedFromLocalOrigin } =
+          await this.fetchVerifiedBinary(
+            spec,
+            abort.signal,
+            reportCombinedProgress
+          );
+        completedStageBytes += trackerBytes.byteLength;
 
-            if (bytes.byteLength < 10_000_000) {
-              throw new Error("Incomplete model file");
-            }
+        if (this.backend && this.loadedEngineTier !== tierId) {
+          await this.backend.release().catch(() => {});
+          this.backend = null;
+          this.engine = null;
+          this.loadedEngineTier = null;
+          this.initPromise = null;
+        }
+        await this.persistModelBytes(
+          tierId,
+          trackerBytes,
+          !loadedFromLocalOrigin
+        );
+      }
 
-            // Skip expensive pure-JS 25 MB SHA-256 loop when served from local disk with exact expected size
-            if (!(isLocalUrl && bytes.byteLength === spec.bytes)) {
-              const hex = await sha256Hex(bytes);
-              if (hex.toLowerCase() !== spec.sha256.toLowerCase()) {
-                lastErr = new Error("SHA-256 checksum mismatch");
-                break;
-              }
-            }
-            fullBytes = bytes;
-            loadedFromLocalOrigin = isLocalUrl;
-          } catch (e) {
-            if (e instanceof DOMException && e.name === "AbortError") throw e;
-            lastErr = e;
-            if (
-              e instanceof Error &&
-              (e.message === "Not a model file" ||
-                e.message.startsWith("HTTP 404"))
-            ) {
-              break;
-            }
-            await new Promise((r) => setTimeout(r, 500 * attempt));
+      let verifierReady = alreadyStoredVerifier;
+      if (!alreadyStoredVerifier) {
+        try {
+          const { bytes: vBytes, loadedFromLocalOrigin: vLocal } =
+            await this.fetchVerifiedBinary(
+              VERIFIER_SPEC,
+              abort.signal,
+              reportCombinedProgress
+            );
+          await this.persistBinaryBytes(
+            VERIFIER_SPEC,
+            "verifier",
+            vBytes,
+            !vLocal
+          );
+          verifierReady = true;
+          // Force engine rebuild if it was previously initialized without wordVerifier
+          if (this.engine && !this.wordVerifier) {
+            this.engine = null;
+            this.initPromise = null;
+          }
+        } catch (vErr) {
+          if (vErr instanceof DOMException && vErr.name === "AbortError") {
+            throw vErr;
           }
         }
-        if (fullBytes) break;
       }
-
-      if (!fullBytes) throw lastErr ?? new Error("DOWNLOAD_FAILED");
-
-      if (this.backend && this.loadedEngineTier !== tierId) {
-        await this.backend.release().catch(() => {});
-        this.backend = null;
-        this.engine = null;
-        this.loadedEngineTier = null;
-        this.initPromise = null;
-      }
-
-      await this.persistModelBytes(tierId, fullBytes, !loadedFromLocalOrigin);
 
       this.downloadAbort = null;
       this.updateState((s) => ({
         ...s,
         isModelDownloaded: true,
-        cachedTier: tierId,
+        cachedTier:
+          tierId === "full" || s.cachedTier !== "full" ? tierId : "full",
+        isWordVerifierReady: verifierReady,
         isDownloadingModel: false,
         downloadingTier: null,
         downloadProgress: 1,
@@ -1083,7 +1321,13 @@ export class TilawaWebEngine {
       await this.backend.release().catch(() => {});
       this.backend = null;
     }
+    if (this.verifierBackend) {
+      await this.verifierBackend.release().catch(() => {});
+      this.verifierBackend = null;
+    }
+    this.wordVerifier = null;
     this.memoryModel = null;
+    this.memoryVerifierBytes = null;
     this.engine = null;
     this.loadedEngineTier = null;
     this.initPromise = null;
@@ -1092,9 +1336,12 @@ export class TilawaWebEngine {
         const cache = await caches.open(CACHE_NAME);
         await cache.delete(getSameOriginCacheUrl("full"));
         await cache.delete(getSameOriginCacheUrl("lite"));
-        const legacy = await caches.open(LEGACY_CACHE_NAME);
-        await legacy.delete(MODEL_SPECS.full.legacyCacheKey);
-        await legacy.delete(MODEL_SPECS.lite.legacyCacheKey);
+        await cache.delete(
+          getSameOriginCacheUrlForIdbKey(VERIFIER_SPEC.idbKey)
+        );
+        for (const oldCache of OBSOLETE_CACHE_NAMES) {
+          await caches.delete(oldCache).catch(() => false);
+        }
       }
     } catch {
       // ignore
@@ -1102,11 +1349,47 @@ export class TilawaWebEngine {
     await idbDeleteKeys([
       MODEL_SPECS.full.idbKey,
       MODEL_SPECS.lite.idbKey,
+      VERIFIER_SPEC.idbKey,
       MODEL_SPECS.full.legacyCacheKey,
       MODEL_SPECS.lite.legacyCacheKey,
+      VERIFIER_SPEC.legacyCacheKey,
+      ...OBSOLETE_V2_IDB_KEYS,
     ]);
 
     await this.refreshModelStatus();
+  }
+
+  setTajweedMistakesEnabled(enabled: boolean): void {
+    const next = Boolean(enabled);
+    try {
+      globalThis.localStorage?.setItem(
+        TAJWEED_MISTAKES_STORAGE_KEY,
+        String(next)
+      );
+    } catch {
+      // ignore
+    }
+    const prev = this._state.tajweedMistakesEnabled;
+    this.updateState((s) => ({
+      ...s,
+      tajweedMistakesEnabled: next,
+      mistakes: next
+        ? s.mistakes
+        : s.mistakes.filter(
+            (m) => !isTajweedOrPronunciationMistake(m.errorClass)
+          ),
+      latestAlert:
+        !next &&
+        s.latestAlert &&
+        isTajweedOrPronunciationMistake(s.latestAlert.errorClass)
+          ? null
+          : s.latestAlert,
+    }));
+
+    // Hot-swap active live recitation session policy without closing the microphone
+    if (prev !== next && this._state.isListening && this.activeContext) {
+      this.swapActiveSession(this.activeContext);
+    }
   }
 
   dismissLatestAlert(): void {
@@ -1362,8 +1645,13 @@ export class TilawaWebEngine {
     this.initPromise = (async () => {
       const rtPromise = loadTilawaRuntime();
       const cachedPromise = this.readCachedModelBytes();
+      const verifierBytesPromise = this.ensureWordVerifierBytes();
 
-      const [rt, cached] = await Promise.all([rtPromise, cachedPromise]);
+      const [rt, cached, verifierBytes] = await Promise.all([
+        rtPromise,
+        cachedPromise,
+        verifierBytesPromise,
+      ]);
       this.runtime = rt;
 
       if (!cached) {
@@ -1387,7 +1675,9 @@ export class TilawaWebEngine {
         ? Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) >> 1))
         : 1;
 
-      const [backend, reference] = await Promise.all([
+      const vSpec: WordVerifierSpec | undefined = rt.MODEL_REGISTRY.verifier;
+
+      const [backend, loadedVerifier, reference] = await Promise.all([
         (async () => {
           const b = await rt.ortBackend(
             rt.ort as unknown as OrtModule,
@@ -1398,16 +1688,46 @@ export class TilawaWebEngine {
           await warmupBackend(b, tier.manifest);
           return b;
         })(),
+        (async (): Promise<{
+          vBackend: InferenceBackend;
+          verifier: WordVerifier;
+        } | null> => {
+          if (
+            !verifierBytes ||
+            !vSpec ||
+            vSpec.inventory !== tier.manifest.inventory
+          ) {
+            return null;
+          }
+          try {
+            const vb = await rt.ortBackend(
+              rt.ort as unknown as OrtModule,
+              verifierBytes,
+              "onnxruntime-web/wasm",
+              { executionProviders: ["wasm"] }
+            );
+            await warmupWordVerifierBackend(vb);
+            return {
+              vBackend: vb,
+              verifier: rt.createWordVerifier(vSpec, vb),
+            };
+          } catch {
+            return null;
+          }
+        })(),
         refPromise,
       ]);
 
       this.backend = backend;
+      this.verifierBackend = loadedVerifier?.vBackend ?? null;
+      this.wordVerifier = loadedVerifier?.verifier ?? null;
       this.loadedEngineTier = cached.tierId;
 
       const model: LoadedModel = {
         manifest: tier.manifest,
         backend,
         supported: tier.supported,
+        ...(this.wordVerifier ? { wordVerifier: this.wordVerifier } : {}),
       };
 
       this.engine = rt.createEngine({
@@ -1426,6 +1746,7 @@ export class TilawaWebEngine {
         ...s,
         isModelDownloaded: true,
         cachedTier: cached.tierId,
+        isWordVerifierReady: Boolean(this.wordVerifier),
         isWarmReady: true,
       }));
     })().catch((err) => {
@@ -1438,7 +1759,8 @@ export class TilawaWebEngine {
 
   private buildSessionForContext(
     rt: TilawaRuntimeModules,
-    ctx: TilawaListeningContext
+    ctx: TilawaListeningContext,
+    options?: { disablePronunciation?: boolean }
   ): { sess: TilawaSession; guard: RecitationGuardType } {
     if (!this.engine || !this.referenceIndex) {
       throw new Error("Engine not ready");
@@ -1487,10 +1809,15 @@ export class TilawaWebEngine {
     const useFreeTracker =
       allowFreeJump || (allowedSet !== null && allowedSet.size > 1);
 
+    const enablePronunciation = options?.disablePronunciation
+      ? false
+      : this._state.tajweedMistakesEnabled;
+
     const policy = {
       confirm: { after: "next-word" as const },
-      minConfidence: 0.35,
+      minConfidence: 0.42,
       countSelfCorrections: false,
+      pronunciation: enablePronunciation,
       acquireMs: useFreeTracker ? FREE_ACQUIRE_MS : MEMORIZATION_ACQUIRE_MS,
       prior,
       priorRange: { ranges, weight: 0.92 },
@@ -2128,9 +2455,17 @@ export class TilawaWebEngine {
         const endWord = Math.max(1, toObj?.word ?? word);
 
         if (surah >= 1 && surah <= 114 && ayah > 0) {
+          if (
+            !this._state.tajweedMistakesEnabled &&
+            isTajweedOrPronunciationMistake(errorClass)
+          ) {
+            return;
+          }
+          const category = classifyTilawaMistake(errorClass);
           const mistake: TilawaMistake = {
             id,
             errorClass,
+            category,
             surah,
             ayah,
             word,
@@ -2141,6 +2476,9 @@ export class TilawaWebEngine {
             wordKey: `${surah}:${ayah}:${word}`,
             isSkip:
               errorClass === "omitted_word" || errorClass === "skipped_passage",
+            ...(ev.expected !== undefined ? { expected: ev.expected } : {}),
+            ...(ev.observed !== undefined ? { observed: ev.observed } : {}),
+            ...(ev.madd !== undefined ? { madd: ev.madd } : {}),
           };
 
           this.updateState((current) => {
@@ -2209,7 +2547,9 @@ export class TilawaWebEngine {
         }
       }
       currentCtx = nextCtx;
-      const { sess, guard } = this.buildSessionForContext(this.runtime, nextCtx);
+      const { sess, guard } = this.buildSessionForContext(this.runtime, nextCtx, {
+        disablePronunciation: true,
+      });
       activeSess = sess;
       unsub = sess.subscribe((rawEv) => {
         if (disposed || activeSess !== sess) return;
@@ -2453,6 +2793,8 @@ function getReaderTilawaSlice(): TilawaUiState {
     cachedReaderTilawaSlice &&
     cachedReaderTilawaSlice.isModelDownloaded === s.isModelDownloaded &&
     cachedReaderTilawaSlice.cachedTier === s.cachedTier &&
+    cachedReaderTilawaSlice.isWordVerifierReady === s.isWordVerifierReady &&
+    cachedReaderTilawaSlice.tajweedMistakesEnabled === s.tajweedMistakesEnabled &&
     cachedReaderTilawaSlice.isDownloadingModel === s.isDownloadingModel &&
     cachedReaderTilawaSlice.downloadProgress === s.downloadProgress &&
     cachedReaderTilawaSlice.isInitializing === s.isInitializing &&

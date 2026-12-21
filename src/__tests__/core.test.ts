@@ -199,24 +199,38 @@ describe("Offline King Fahd Tajweed & Prayer Wird Reader Core", () => {
     expect(schedule.slots[1].assignedPages).toEqual([5, 6, 7, 8]);
   });
 
-  it("verifies HTTP-safe pure-JS SHA-256 fallback and bundled local 25 MB Tilawa Lite ONNX model", () => {
+  it("verifies HTTP-safe pure-JS SHA-256 fallback and bundled local Tilawa v3 Lite + v5 Tajweed ONNX models", () => {
     const abcBytes = new TextEncoder().encode("abc");
     expect(sha256PureJs(abcBytes)).toBe(
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
 
-    const modelPath = path.join(
+    const trackerPath = path.join(
       process.cwd(),
-      "public/model/tilawa-v2-lite-c16-l128-int8-v1.onnx"
+      "public/model/tilawa-v3-lite-c16-l256-int8-v1.onnx"
     );
-    const stat = fs.statSync(modelPath);
-    expect(stat.size).toBe(24_684_101);
-    const digest = crypto
+    const trackerStat = fs.statSync(trackerPath);
+    expect(trackerStat.size).toBe(24_869_045);
+    const trackerDigest = crypto
       .createHash("sha256")
-      .update(fs.readFileSync(modelPath))
+      .update(fs.readFileSync(trackerPath))
       .digest("hex");
-    expect(digest).toBe(
-      "46a9eb19dd20174dd7236364202f98d6f35027c6aba9e1c550d4ad69f34557af"
+    expect(trackerDigest).toBe(
+      "532f6195f75e4801ce4f99797de891debc5dc6bde27d9cfc4d9a8ab87409533a"
+    );
+
+    const verifierPath = path.join(
+      process.cwd(),
+      "public/model/tilawa-v5-word-microscope-int8-v1.onnx"
+    );
+    const verifierStat = fs.statSync(verifierPath);
+    expect(verifierStat.size).toBe(2_293_351);
+    const verifierDigest = crypto
+      .createHash("sha256")
+      .update(fs.readFileSync(verifierPath))
+      .digest("hex");
+    expect(verifierDigest).toBe(
+      "419d9d508b8898e015043e64611961d63cbcee956f963f965b62f63827058013"
     );
   });
 

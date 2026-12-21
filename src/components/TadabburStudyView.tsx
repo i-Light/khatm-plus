@@ -23,6 +23,11 @@ import {
   TajweedWordGlyph,
 } from "./TajweedCanvasRenderer";
 import { useWordAudioState, wordAudioService } from "../engine/wordAudioService";
+import {
+  classifyTilawaMistake,
+  getMistakeCategoryPalette,
+  getTilawaMistakeShortLabel,
+} from "../engine/tilawaMistakeGuide";
 
 export interface TadabburWordTapPayload {
   surahId: number;
@@ -46,6 +51,7 @@ export interface TadabburStudyViewProps {
   activeVoiceWordKey: string | null;
   activeVoiceSurah?: number | null;
   activeVoiceAyah: number | null;
+  mistakeWordMap?: Record<string, string>;
   playingWbwWordKey?: string | null;
   strings: AppStrings;
   colors: ThemeColors;
@@ -159,6 +165,7 @@ interface TadabburVerseCardProps {
   isBookmarked: boolean;
   isVoiceActiveAyah: boolean;
   activeVoiceWordIndex: number | null;
+  mistakeWordMap?: Record<string, string>;
   playingWordIndex: number | null;
   isThisAyahPlaying: boolean;
   pageFontReady: boolean;
@@ -200,6 +207,7 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
     isBookmarked,
     isVoiceActiveAyah,
     activeVoiceWordIndex,
+    mistakeWordMap,
     playingWordIndex,
     isThisAyahPlaying,
     pageFontReady,
@@ -525,6 +533,25 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
               playingWordIndex !== null &&
               playingWordIndex >= w.index &&
               playingWordIndex <= w.endIndex;
+            let wordMistakeClass: string | undefined;
+            if (mistakeWordMap) {
+              for (let idx = w.index; idx <= w.endIndex; idx++) {
+                const hit = mistakeWordMap[`${vSid}:${v.verseNumber}:${idx}`];
+                if (hit) {
+                  wordMistakeClass = hit;
+                  break;
+                }
+              }
+            }
+            const mistakeCat = wordMistakeClass
+              ? classifyTilawaMistake(wordMistakeClass)
+              : null;
+            const mistakePalette = mistakeCat
+              ? getMistakeCategoryPalette(mistakeCat)
+              : null;
+            const mistakeShort = wordMistakeClass
+              ? getTilawaMistakeShortLabel(wordMistakeClass, isAr)
+              : null;
             const gloss = isAr ? w.arGloss || w.enGloss : w.enGloss;
 
             return (
@@ -532,6 +559,7 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                 key={w.index}
                 type="button"
                 data-voice-word-active={isTilawaWord ? "1" : undefined}
+                data-voice-word-mistake={wordMistakeClass ?? undefined}
                 onClick={() =>
                   onWordTap({
                     surahId: vSid,
@@ -546,22 +574,30 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                   alignItems: "center",
                   padding: showInlineGlosses ? "5px 8px" : "2px 5px",
                   borderRadius: 10,
-                  border: isWbwPlaying
-                    ? `1.5px solid ${colors.accentGold}`
-                    : isTilawaWord
-                      ? `1.5px solid ${colors.accentEmerald}`
-                      : showInlineGlosses
-                        ? `1px solid ${colors.cardBorder}`
-                        : "1.5px solid transparent",
-                  background: isWbwPlaying
-                    ? `${colors.accentGold}26`
-                    : isTilawaWord
-                      ? `${colors.accentEmerald}24`
-                      : showInlineGlosses
-                        ? colors.isDark
-                          ? "rgba(255, 255, 255, 0.025)"
-                          : "rgba(0, 0, 0, 0.018)"
-                        : "transparent",
+                  border: mistakePalette
+                    ? `1.6px ${
+                        mistakeCat === "tajweed" || mistakeCat === "pronunciation"
+                          ? "dashed"
+                          : "solid"
+                      } ${mistakePalette.accentHex}`
+                    : isWbwPlaying
+                      ? `1.5px solid ${colors.accentGold}`
+                      : isTilawaWord
+                        ? `1.5px solid ${colors.accentEmerald}`
+                        : showInlineGlosses
+                          ? `1px solid ${colors.cardBorder}`
+                          : "1.5px solid transparent",
+                  background: mistakePalette
+                    ? `rgba(${mistakePalette.accentRgb}, 0.16)`
+                    : isWbwPlaying
+                      ? `${colors.accentGold}26`
+                      : isTilawaWord
+                        ? `${colors.accentEmerald}24`
+                        : showInlineGlosses
+                          ? colors.isDark
+                            ? "rgba(255, 255, 255, 0.025)"
+                            : "rgba(0, 0, 0, 0.018)"
+                          : "transparent",
                   cursor: "pointer",
                   transition: "background 130ms ease",
                 }}
@@ -577,6 +613,21 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                   fontLoaded={pageFontReady}
                   fallbackColor={colors.textPrimary}
                 />
+                {mistakeShort && mistakePalette && (
+                  <span
+                    dir={isAr ? "rtl" : "ltr"}
+                    style={{
+                      fontSize: 9.8,
+                      fontWeight: 800,
+                      lineHeight: 1.25,
+                      color: mistakePalette.accentHex,
+                      marginTop: 2,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {mistakeShort}
+                  </span>
+                )}
                 {showInlineGlosses && gloss && (
                   <span
                     dir={isAr ? "rtl" : "ltr"}
@@ -872,6 +923,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
   activeVoiceWordKey,
   activeVoiceSurah = null,
   activeVoiceAyah,
+  mistakeWordMap,
   playingWbwWordKey = null,
   strings,
   colors,
@@ -1659,6 +1711,7 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                 isBookmarked={isBookmarked}
                 isVoiceActiveAyah={isVoiceActiveAyah}
                 activeVoiceWordIndex={activeVoiceWordIndex}
+                mistakeWordMap={mistakeWordMap}
                 playingWordIndex={playingWordIndex}
                 isThisAyahPlaying={isThisAyahPlaying}
                 pageFontReady={pageFontReady}

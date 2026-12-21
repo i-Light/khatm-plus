@@ -7,18 +7,23 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 const DISK_MODELS: Record<
-  "lite" | "full",
+  "lite" | "full" | "verifier",
   { filename: string; bytes: number; sha256: string }
 > = {
   lite: {
-    filename: "tilawa-v2-lite-c16-l128-int8-v1.onnx",
-    bytes: 24_684_101,
-    sha256: "46a9eb19dd20174dd7236364202f98d6f35027c6aba9e1c550d4ad69f34557af",
+    filename: "tilawa-v3-lite-c16-l256-int8-v1.onnx",
+    bytes: 24_869_045,
+    sha256: "532f6195f75e4801ce4f99797de891debc5dc6bde27d9cfc4d9a8ab87409533a",
   },
   full: {
-    filename: "tilawa-v2-full-c16-l128-int8-v1.onnx",
-    bytes: 67_805_289,
-    sha256: "755f72bd74d7a1867823ad1a5849c04439454a0fbf571713a49168a01c157f8a",
+    filename: "tilawa-v3-full-c16-l256-int8-v1.onnx",
+    bytes: 68_114_094,
+    sha256: "411d8e8b2767953c456bb0fe1daa937b7de8631f8e88e8fbed647c3b09c4f6b0",
+  },
+  verifier: {
+    filename: "tilawa-v5-word-microscope-int8-v1.onnx",
+    bytes: 2_293_351,
+    sha256: "419d9d508b8898e015043e64611961d63cbcee956f963f965b62f63827058013",
   },
 };
 
@@ -193,8 +198,12 @@ function createTilawaDiskModelMiddleware(rootDir: string) {
     }
 
     if (pathname === "/__tilawa_disk_models" && req.method === "GET") {
-      const status: Record<string, boolean> = { lite: false, full: false };
-      for (const tier of ["lite", "full"] as const) {
+      const status: Record<string, boolean> = {
+        lite: false,
+        full: false,
+        verifier: false,
+      };
+      for (const tier of ["lite", "full", "verifier"] as const) {
         try {
           const spec = DISK_MODELS[tier];
           const stat = fs.statSync(path.join(modelDir, spec.filename));
@@ -212,7 +221,7 @@ function createTilawaDiskModelMiddleware(rootDir: string) {
 
     if (pathname.startsWith("/__tilawa_disk_models/") && req.method === "PUT") {
       const tier = pathname.slice("/__tilawa_disk_models/".length);
-      if (tier !== "lite" && tier !== "full") {
+      if (tier !== "lite" && tier !== "full" && tier !== "verifier") {
         res.statusCode = 400;
         res.end("Invalid tier");
         return;

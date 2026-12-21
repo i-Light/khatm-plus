@@ -553,6 +553,82 @@ export const VoiceAudioSourceModal: React.FC<VoiceAudioSourceModalProps> = ({
           </div>
         )}
 
+        {/* Tilawa v5 On-Device Tajweed & Pronunciation Mode Toggle */}
+        <div
+          style={{
+            borderRadius: 13,
+            backgroundColor: colors.pillBackground,
+            border: `1px solid ${
+              tilawaState.tajweedMistakesEnabled
+                ? "#A855F788"
+                : colors.pillBorder
+            }`,
+            padding: "10px 12px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div
+              style={{
+                fontSize: 12.4,
+                fontWeight: 850,
+                color: colors.textPrimary,
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <span>
+                {isAr
+                  ? "تصحيح التجويد والحركات (Tilawa v5)"
+                  : "Tajweed & Pronunciation Check (v5)"}
+              </span>
+              <span
+                style={{
+                  padding: "1px 6px",
+                  borderRadius: 999,
+                  backgroundColor: "rgba(168, 85, 247, 0.2)",
+                  color: "#C084FC",
+                  fontSize: 10,
+                  fontWeight: 850,
+                }}
+              >
+                v5
+              </span>
+            </div>
+            <div
+              style={{
+                fontSize: 11.2,
+                color: colors.textSubtle,
+                marginTop: 2,
+              }}
+            >
+              {isAr
+                ? "يكتشف الحركات والشدّة والمد والغنّة والتفخيم والقلقلة بدون إنترنت"
+                : "Checks vowels, shadda, madd, ghunna, tafkheem & qalqalah offline"}
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            data-testid="voice-modal-tajweed-v5-switch"
+            aria-checked={tilawaState.tajweedMistakesEnabled}
+            onClick={() =>
+              tilawaEngine.setTajweedMistakesEnabled(
+                !tilawaState.tajweedMistakesEnabled
+              )
+            }
+            className={`qt-switch ${
+              tilawaState.tajweedMistakesEnabled ? "checked" : ""
+            }`}
+          >
+            <span className="qt-switch-thumb" />
+          </button>
+        </div>
+
         {/* Action Buttons */}
         <div
           style={{

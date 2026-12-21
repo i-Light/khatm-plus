@@ -1,6 +1,7 @@
 import type { AppThemeId } from "./themes";
 import { APP_THEMES } from "./themes";
 import type { SurahInfo } from "./quranRepository";
+import { getTilawaMistakeShortLabel } from "../engine/tilawaMistakeGuide";
 
 export type AppLanguageCode = "system" | "ar" | "en";
 
@@ -364,37 +365,29 @@ export const ArabicStrings: AppStrings = {
   bookmarkRemovedToast: "تمت إزالة العلامة المرجعية",
   themeTitle: (theme) => APP_THEMES.find((t) => t.id === theme)?.titleArabic ?? theme,
   themeDesc: (theme) => APP_THEMES.find((t) => t.id === theme)?.descriptionArabic ?? "",
-  voiceSectionTitle: "متابعة التلاوة بالصوت (ذكاء اصطناعي محلي)",
+  voiceSectionTitle: "متابعة التلاوة وتصحيح التجويد (Tilawa v5 • محلي)",
   voiceFollowTitle: "التمرير بالصوت بدلاً من النزول التلقائي",
   voiceFollowDesc: "ينزل المصحف تلقائياً مع قراءتك كلمة بكلمة بناءً على صوتك فقط",
-  voiceMistakesTitle: "تنبيهات أخطاء القراءة والتجاوز",
-  voiceMistakesDesc: "إظهار تنبيه عند الخطأ في كلمة أو تجاوز كلمة أو آية",
-  voiceModelTitle: "نموذج تتبع القراءة بدون اتصال (Tilawa v2 • 65 MB)",
-  voiceModelOfflineDesc: "يُحمَّل لمرة واحدة فقط، وبعدها يعمل محلياً بالكامل لتتبع قراءتك وتمرير المصحف بدون إنترنت.",
-  voiceModelReady: "محمّل وجاهز — يعمل محلياً بالكامل بدون اتصال بالإنترنت ✓",
-  voiceModelRequiredHint: "قم بتحميل النموذج المحلي أولاً لتفعيل التتبع بالصوت تلقائياً",
+  voiceMistakesTitle: "تنبيهات أخطاء الحفظ والتجويد ومخارج الحروف",
+  voiceMistakesDesc: "يكتشف أخطاء الكلمات والحركات والشدّة والمد والغنّة والتفخيم والقلقلة محلياً",
+  voiceModelTitle: "نموذج تتبع التلاوة والتجويد بدون اتصال (Tilawa v5 • 27 MB)",
+  voiceModelOfflineDesc: "يُحمَّل لمرة واحدة فقط، وبعدها يعمل محلياً بالكامل لتتبع قراءتك وتصحيح النطق والتجويد بدون إنترنت.",
+  voiceModelReady: "محمّل وجاهز (Tilawa v5 + التجويد) — يعمل محلياً بالكامل بدون إنترنت ✓",
+  voiceModelRequiredHint: "قم بتحميل النموذج المحلي أولاً لتفعيل التتبع بالصوت وتصحيح التجويد",
   voiceNoInternetError: "لا يوجد اتصال بالإنترنت. يرجى الاتصال بالإنترنت لتحميل النموذج لمرة واحدة فقط.",
   voiceDownloadFailedError: "تعذّر تحميل النموذج. يرجى المحاولة مرة أخرى.",
-  voiceModelDownloadBtn: "تحميل النموذج المحلي (65 MB)",
+  voiceModelDownloadBtn: "تحميل نموذج Tilawa v5 المحلي (27 MB)",
   voiceModelDownloading: (pct) => `جاري التحميل... ${toArabicDigits(pct)}%`,
   voiceModelCancelBtn: "إلغاء",
   voiceModelDeleteBtn: "حذف",
   voiceStartBtn: "🎙 متابعة بالصوت",
   voiceStopBtn: "⏹ إيقاف المتابعة",
-  voiceInitializing: "جاري تشغيل النموذج المحلي...",
-  voiceListening: "يستمع لتلاوتك...",
+  voiceInitializing: "جاري تشغيل نموذج Tilawa v5 المحلي...",
+  voiceListening: "يستمع لتلاوتك وتجويدك...",
   voiceTrackingAyah: (ayah) => `متابعة الآية ${toArabicDigits(ayah)}`,
   voiceMicPermissionRequired: "يلزم السماح باستخدام الميكروفون لمتابعة التلاوة بالصوت",
-  voiceDownloadFirstToast: "جاري تحميل النموذج المحلي (65 MB) لأول مرة...",
-  voiceMistakeLabel: (cls) => {
-    switch (cls) {
-      case "wrong_word": return "كلمة خاطئة";
-      case "omitted_word": return "كلمة متجاوزة";
-      case "added_word": return "كلمة زائدة";
-      case "skipped_passage": return "تجاوز آيات";
-      default: return "تنبيه قراءة";
-    }
-  },
+  voiceDownloadFirstToast: "جاري تفعيل نموذج Tilawa v5 المحلي لأول مرة...",
+  voiceMistakeLabel: (cls) => getTilawaMistakeShortLabel(cls, true),
   voiceMistakesCount: (n) => `تنبيهات: ${toArabicDigits(n)}`,
   voiceClearMistakes: "مسح",
   voiceHighlightOpacityTitle: "شفافية التظليل (المتتبع والأخطاء)",
@@ -603,37 +596,29 @@ export const EnglishStrings: AppStrings = {
   bookmarkRemovedToast: "Bookmark removed",
   themeTitle: (theme) => APP_THEMES.find((t) => t.id === theme)?.titleEnglish ?? theme,
   themeDesc: (theme) => APP_THEMES.find((t) => t.id === theme)?.descriptionEnglish ?? "",
-  voiceSectionTitle: "AI Voice Recitation Tracking (Offline)",
+  voiceSectionTitle: "AI Recitation & Tajweed Coach (Tilawa v5 • Offline)",
   voiceFollowTitle: "Voice-Driven Scrolling",
   voiceFollowDesc: "Scrolls automatically with your voice word-by-word instead of fixed speed",
-  voiceMistakesTitle: "Highlight Reading Mistakes",
-  voiceMistakesDesc: "Alert on wrong, skipped, or extra words while reciting",
-  voiceModelTitle: "Offline Recitation Tracking Model (Tilawa v2 • 65 MB)",
-  voiceModelOfflineDesc: "Downloaded once, then runs 100% offline on your device to follow your voice without internet.",
-  voiceModelReady: "Downloaded & ready — works 100% offline ✓",
-  voiceModelRequiredHint: "Download the offline model first to enable voice tracking",
+  voiceMistakesTitle: "Highlight Memorization & Tajweed Mistakes",
+  voiceMistakesDesc: "Detects word slips, vowels (harakat), shadda, madd, ghunna, tafkheem & qalqalah on-device",
+  voiceModelTitle: "Offline Recitation & Tajweed Model (Tilawa v5 • 27 MB)",
+  voiceModelOfflineDesc: "Downloaded once, then runs 100% offline on your device to follow recitation and check tajweed.",
+  voiceModelReady: "Downloaded & ready (Tilawa v5 + Tajweed) — works 100% offline ✓",
+  voiceModelRequiredHint: "Download the offline model first to enable voice tracking and tajweed feedback",
   voiceNoInternetError: "No internet connection. Please connect once to download the offline model.",
   voiceDownloadFailedError: "Download failed. Please check your connection and try again.",
-  voiceModelDownloadBtn: "Download Offline Model (65 MB)",
+  voiceModelDownloadBtn: "Download Offline Tilawa v5 Model (27 MB)",
   voiceModelDownloading: (pct) => `Downloading... ${pct}%`,
   voiceModelCancelBtn: "Cancel",
   voiceModelDeleteBtn: "Delete",
   voiceStartBtn: "🎙 Voice Follow",
   voiceStopBtn: "⏹ Stop Voice",
-  voiceInitializing: "Loading local AI model...",
-  voiceListening: "Listening to recitation...",
+  voiceInitializing: "Loading local Tilawa v5 AI...",
+  voiceListening: "Listening to recitation & tajweed...",
   voiceTrackingAyah: (ayah) => `Following Ayah ${ayah}`,
   voiceMicPermissionRequired: "Microphone permission is required for voice tracking",
-  voiceDownloadFirstToast: "Downloading local AI model (65 MB) for first use...",
-  voiceMistakeLabel: (cls) => {
-    switch (cls) {
-      case "wrong_word": return "Wrong word";
-      case "omitted_word": return "Skipped word";
-      case "added_word": return "Extra word";
-      case "skipped_passage": return "Skipped passage";
-      default: return "Recitation alert";
-    }
-  },
+  voiceDownloadFirstToast: "Activating local Tilawa v5 AI model for first use...",
+  voiceMistakeLabel: (cls) => getTilawaMistakeShortLabel(cls, false),
   voiceMistakesCount: (n) => `Alerts: ${n}`,
   voiceClearMistakes: "Clear",
   voiceHighlightOpacityTitle: "Highlight Opacity (Tracker & Alerts)",

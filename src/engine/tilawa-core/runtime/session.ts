@@ -1,13 +1,16 @@
 import { EVENT_SCHEMA_VERSION, HeadsBuffer, TRACKER_ACQUIRE_MS, createChecker, createTracker, trackerInput } from "../engine/index.js";
 import type {
   CapabilityEvent,
+  CheckerRefinements,
   CheckerEvent,
   CheckerPolicy,
   DecodedPhoneme,
   EngineEvent,
   PhonemeEvidence,
   PhraseAsset,
+  PronunciationConfig,
   ReferenceIndex,
+  TrackerRefinements,
   WordRef,
 } from "../engine/index.js";
 import { Resampler } from "./audio.js";
@@ -30,6 +33,16 @@ export interface SessionPolicy {
    * how the caller chunks audio or evidence. Default: one CTC frame (40 ms), so a cell is passed on as soon as it is decoded.
    */
   evidenceMs?: number;
+  /**
+   * Refinements of the 1.0.0-rc.1 engine's rules ({@link Refinements}): all on by default unless set `false`.
+   */
+  refinements?: Refinements;
+  /**
+   * Opt-in Pronunciation Mode (v3 models + `ref-v3`): in addition to memorization mistakes, checks aligned words for
+   * makharij, harakat, shadda, madd and tajweed (`tafkheem`, `ghunna`, `qalqalah`). Pass `true` for calibrated
+   * defaults or a {@link PronunciationConfig} to filter classes or tune thresholds. Default `false`.
+   */
+  pronunciation?: boolean | PronunciationConfig;
   /** Optional faster acquisition grid interval (ms) for interactive live streaming (defaults to TRACKER_ACQUIRE_MS). */
   acquireMs?: number;
   /** Optional anchor ayah prior to disambiguate common openings immediately on the reader's visible verse. */
@@ -43,6 +56,20 @@ export interface SessionPolicy {
     weight: number;
   };
 }
+
+export type { PronunciationConfig };
+
+/**
+ * Refinements of the 1.0.0-rc.1 engine's rules: how it follows a reciter and what it marks. All on by default (set
+ * `false` to turn off):
+ * - Tracker declared-start (memorization): `declaredStart`, `declaredLeadIn`, `declaredMove`, `noLostBeforeLock`,
+ *   `passageWindow`.
+ * - Tracker lock: `consonantConfirm`, `rivalHold`, `restartNoEntry`.
+ * - Checker: `omissionDue`.
+ *
+ * The checker's fields are {@link CheckerRefinements}'s, the tracker's {@link TrackerRefinements}'s.
+ */
+export interface Refinements extends CheckerRefinements, TrackerRefinements {}
 
 export interface MemorizationPassage {
   surah: number;
@@ -124,24 +151,39 @@ export function createEngine(options: EngineOptions): Engine {
             weight: 0.85,
           }
         : undefined);
-    const tracker = createTracker(index, {
+    const trackerOptions = {
       mode,
       phrases,
       acquireMs: policy.acquireMs ?? TRACKER_ACQUIRE_MS,
+      refinements: policy.refinements,
+      ...(passage && { passage }),
       ...(effectivePrior && { prior: effectivePrior }),
       ...(effectivePriorRange && { priorRange: effectivePriorRange }),
-    });
+    };
+    const tracker = createTracker(index, trackerOptions);
     const recordLegacyGaps = options.recordEvidence && !index.boundary;
+    const useWordVerifier = !!(policy.pronunciation && model.wordVerifier && model.wordVerifier.spec.inventory === index.inventoryId);
+    const pronCfg: PronunciationConfig = typeof policy.pronunciation === "object" ? policy.pronunciation : {};
     const checkerOptions = {
       phrases,
-      policy: { countResolved: policy.countSelfCorrections ?? false, confirm: policy.confirm, minConfidence: policy.minConfidence },
+      policy: {
+        countResolved: policy.countSelfCorrections ?? false, confirm: policy.confirm, minConfidence: policy.minConfidence, refinements: policy.refinements,
+      },
       ...(passage && { passage }),
+      ...(policy.pronunciation
+        ? {
+            mode: "pronunciation" as const,
+            ...(typeof policy.pronunciation === "object" && { pronunciation: policy.pronunciation }),
+            ...(useWordVerifier && { externalPronunciationVerifier: true }),
+          }
+        : {}),
     };
     const checker = createChecker(index, checkerOptions);
-    const listener = createListener(model, { posteriors: true, ...options.listener });
-    const wordIndex = new Map(index.words.map((w, i) => [`${w.surah}:${w.ayah}:${w.word}`, i]));
+    const listener = createListener(model, { posteriors: true, ...(useWordVerifier && { keepFbank: true }), ...options.listener });
+    const wordIndex = recordLegacyGaps ? new Map(index.words.map((w, i) => [`${w.surah}:${w.ayah}:${w.word}`, i])) : null;
     const locks: { wi: number; timeMs: number }[] = [];
     const noteLocks = (events: EngineEvent[]) => {
+      if (!wordIndex) return;
       for (const ev of events) {
         if (ev.type !== "position" || ev.state !== "locked" || !ev.expected) continue;
         const wi = wordIndex.get(`${ev.expected.surah}:${ev.expected.ayah}:${ev.expected.word}`);
@@ -179,8 +221,27 @@ export function createEngine(options: EngineOptions): Engine {
     };
     const finish = () => {
       const out = tracker.end();
-      noteLocks(out);
+      if (recordLegacyGaps) noteLocks(out);
       return emit([...out, ...checker.end(out)]);
+    };
+    const verifyQueuedWords = async (): Promise<EngineEvent[]> => {
+      if (!useWordVerifier || !model.wordVerifier) return [];
+      const words = checker.drainPronunciationWords();
+      if (!words.length) return [];
+      const emittedVerified: EngineEvent[] = [];
+      for (const site of words) {
+        const judgments = await model.wordVerifier.verifyWord(
+          site,
+          listener.fbankSlice,
+          listener.frames,
+          index,
+          pronCfg,
+        );
+        if (judgments.length) {
+          emittedVerified.push(...emit(checker.applyPronunciationJudgments(judgments)));
+        }
+      }
+      return emittedVerified;
     };
     /** Audio calls run one at a time even when the caller doesn't await them (an AudioWorklet callback won't). */
     const serial = <T>(f: () => Promise<T>) => {
@@ -202,7 +263,9 @@ export function createEngine(options: EngineOptions): Engine {
           keepAudio(samples, sampleRate);
           const e = await listener.push(samples, sampleRate);
           if (e) cells.add(e);
-          return feed(cells.ready(listener.decoded));
+          const out = feed(cells.ready(listener.decoded));
+          const verified = await verifyQueuedWords();
+          return verified.length ? [...out, ...verified] : out;
         }),
       end: () =>
         serial(async () => {
@@ -213,6 +276,8 @@ export function createEngine(options: EngineOptions): Engine {
           const e = await listener.end();
           if (e) cells.add(e);
           const events = [...feed(cells.rest()), ...finish()];
+          const verified = await verifyQueuedWords();
+          if (verified.length) events.push(...verified);
           if (pcmParts.length) {
             const n = pcmParts.reduce((s, p) => s + p.length, 0);
             const audio = new Float32Array(n);
@@ -228,7 +293,7 @@ export function createEngine(options: EngineOptions): Engine {
             if (model.insertionTeacher) {
               // Auxiliary replay cannot replace primary events or change the live tracker.
               // Only newly certified seam additions are published at end().
-              const reviewTracker = createTracker(index, { mode, phrases, acquireMs: TRACKER_ACQUIRE_MS });
+              const reviewTracker = createTracker(index, trackerOptions);
               const review = createChecker(index, checkerOptions);
               for (const e of insertionCells(enriched)) review.push(e, reviewTracker.push(trackerInput(e)));
               review.end(reviewTracker.end());
@@ -249,7 +314,8 @@ export function createEngine(options: EngineOptions): Engine {
         }),
       pushEvidence: (e) => {
         cells.add(e);
-        return feed(cells.ready(e.posteriors && e.posteriors.startFrame + e.posteriors.nFrames));
+        const decoded = e.posteriors && e.posteriors.startFrame + e.posteriors.nFrames;
+        return feed(cells.ready(decoded));
       },
       endEvidence: () => [...feed(cells.rest()), ...finish()],
       mistakes: () => [...checker.mistakes(), ...auxiliaryMistakes],

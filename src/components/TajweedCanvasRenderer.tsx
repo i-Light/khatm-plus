@@ -7,6 +7,10 @@ import {
   getTajweedColor,
   type AppThemeId,
 } from "../data/themes";
+import {
+  classifyTilawaMistake,
+  getMistakeCategoryPalette,
+} from "../engine/tilawaMistakeGuide";
 
 export interface CenteredLineToken {
   verse: VerseData;
@@ -483,14 +487,20 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
           const strokeAlpha = Math.max(0.24, Math.min(1.0, opacity + 0.25));
 
           if (mistakeClass) {
-            const isSkip = mistakeClass === "omitted_word" || mistakeClass === "skipped_passage";
-            const rgb = isSkip ? "250, 204, 21" : "239, 68, 68";
+            const cat = classifyTilawaMistake(mistakeClass);
+            const { accentRgb: rgb } = getMistakeCategoryPalette(cat);
+            const isTajweedOrPron = cat === "tajweed" || cat === "pronunciation";
             drawRoundedRect(ctx, tLeft - 5, boxTop + 1, t.widthPx + 10, boxHeight - 2, 9);
-            ctx.fillStyle = `rgba(${rgb}, ${fillAlpha})`;
+            ctx.fillStyle = `rgba(${rgb}, ${isTajweedOrPron ? fillAlpha * 0.78 : fillAlpha})`;
             ctx.fill();
+            ctx.save();
+            if (isTajweedOrPron) {
+              ctx.setLineDash([4, 2.5]);
+            }
             ctx.strokeStyle = `rgba(${rgb}, ${strokeAlpha})`;
-            ctx.lineWidth = 1.6;
+            ctx.lineWidth = isTajweedOrPron ? 1.85 : 1.6;
             ctx.stroke();
+            ctx.restore();
           } else if (activeVoiceWordKey === t.wordKey) {
             drawRoundedRect(ctx, tLeft - 6, boxTop, t.widthPx + 12, boxHeight, 10);
             ctx.fillStyle = `rgba(16, 185, 129, ${fillAlpha})`;

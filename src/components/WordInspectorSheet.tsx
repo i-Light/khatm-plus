@@ -13,6 +13,10 @@ import {
   useWordAudioState,
   wordAudioService,
 } from "../engine/wordAudioService";
+import {
+  describeTilawaMistake,
+  type TilawaMistakeLike,
+} from "../engine/tilawaMistakeGuide";
 
 export interface SelectedWordTarget {
   surahId: number;
@@ -26,6 +30,7 @@ export interface WordInspectorSheetProps {
   target: SelectedWordTarget | null;
   activeWirdPages?: number[];
   currentPage?: number;
+  wordMistakes?: Array<TilawaMistakeLike & { id: string }>;
   strings: AppStrings;
   colors: ThemeColors;
   docked?: boolean;
@@ -40,6 +45,7 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
   target,
   activeWirdPages,
   currentPage,
+  wordMistakes = [],
   strings,
   colors,
   docked = false,
@@ -391,6 +397,77 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
             padding: "14px 16px 18px",
           }}
         >
+          {/* Tilawa v5 On-Device Tajweed & Pronunciation Findings for This Word */}
+          {wordMistakes.length > 0 && (
+            <div
+              data-testid="word-inspector-tajweed-notes"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+                marginBottom: 12,
+              }}
+            >
+              {wordMistakes.map((m) => {
+                const desc = describeTilawaMistake(m, isAr);
+                return (
+                  <div
+                    key={m.id}
+                    style={{
+                      borderRadius: 14,
+                      padding: "10px 12px",
+                      background: `rgba(${desc.accentRgb}, 0.13)`,
+                      border: `1.5px solid rgba(${desc.accentRgb}, 0.55)`,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 4,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 7,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span
+                        style={{
+                          padding: "2px 8px",
+                          borderRadius: 999,
+                          backgroundColor: desc.accentHex,
+                          color: desc.category === "skip" ? "#111827" : "#FFFFFF",
+                          fontSize: 10.6,
+                          fontWeight: 850,
+                        }}
+                      >
+                        {desc.categoryBadge} • v5
+                      </span>
+                      <strong
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 850,
+                          color: colors.textPrimary,
+                        }}
+                      >
+                        {desc.label}
+                      </strong>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 12.2,
+                        lineHeight: 1.5,
+                        color: colors.textPrimary,
+                      }}
+                    >
+                      {desc.hint}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {/* 1. Prominent Word Showcase & Quran.com Voice Controls */}
           <div
             style={{

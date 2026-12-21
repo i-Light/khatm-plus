@@ -23,7 +23,7 @@
     "@capacitor/core": "^7.0.0",
     "@capacitor/local-notifications": "^7.0.0",
     "@capacitor/preferences": "^7.0.0",
-    "@tilawa/core": "^2.4.0",
+    "@tilawa/core": "^2.5.1",
     "adhan": "^4.4.3",
     "lucide-react": "^0.468.0",
     "mp4-muxer": "^5.2.2",

@@ -31,10 +31,23 @@ const RESUME_WORDS = 2;
 /** An issue is plausible only this close to the reciter's position when it was raised. */
 const ISSUE_BEHIND = 2;
 const ISSUE_AHEAD = 2;
+/** Pronunciation & Tajweed judgments (V5 word verifier + delayed madd duration calibration) can arrive several words after the word was spoken. */
+const PRONUNCIATION_ISSUE_BEHIND = 8;
 /** In-order words past a skip that make it a mistake even before the engine confirms it. */
 const SHOW_AFTER_WORDS = 3;
 /** Words past a shown mark, after going back to it, that make a self-correction. */
 const CORRECTED_AFTER_WORDS = 2;
+
+const MEMORIZATION_ERROR_CLASSES = new Set<string>([
+  "wrong_word",
+  "omitted_word",
+  "added_word",
+  "skipped_passage",
+]);
+
+export function isPronunciationOrTajweedErrorClass(errorClass: string): boolean {
+  return Boolean(errorClass) && !MEMORIZATION_ERROR_CLASSES.has(errorClass);
+}
 
 interface Tracked {
   id: string;
@@ -195,9 +208,10 @@ export class RecitationGuard {
         }
         const past = this.seq - t.raisedSeq;
         // A wrong or added word needs the engine's confirmation (it heard the next word right). A skip is shown
-        // once reading clearly went on past it.
+        // once reading clearly went on past it (or once v2.5 omissionDue flags it).
         const skip = t.last.errorClass === "omitted_word" || t.last.errorClass === "skipped_passage";
-        const ready = t.engineState === "confirmed" ? past >= 1 : skip && !t.needsConfirm && past >= SHOW_AFTER_WORDS;
+        const skipThreshold = t.last.due ? 2 : SHOW_AFTER_WORDS;
+        const ready = t.engineState === "confirmed" ? past >= 1 : skip && !t.needsConfirm && past >= skipThreshold;
         if (!this.unstable && at > t.to && ready) {
           t.shown = true;
           out.push({ ...t.last, state: "confirmed" });
@@ -245,6 +259,39 @@ export class RecitationGuard {
     }
     let [from, to] = r;
     const here = this.shown;
+    const isPronOrTajweed = isPronunciationOrTajweedErrorClass(ev.errorClass);
+
+    if (isPronOrTajweed) {
+      // V5 Pronunciation & Tajweed judgments emit `confirmed` directly once a word (and its context/madd window) finishes.
+      // Show confirmed findings immediately (even on an ayah's final paused word) while tracking them for self-correction if re-read.
+      if (ev.state !== "confirmed") return [];
+      const pronPlausible =
+        !this.unstable &&
+        here !== null &&
+        to >= here - PRONUNCIATION_ISSUE_BEHIND &&
+        from <= here + ISSUE_AHEAD;
+      if (!pronPlausible) {
+        this.dropped.add(ev.id);
+        return [];
+      }
+      for (const o of this.tracked.values()) {
+        if (o.shown && o.from <= to && from <= o.to) o.wentBack = false;
+      }
+      const confirmedEv: CheckerEvent = { ...ev, state: "confirmed" };
+      this.tracked.set(ev.id, {
+        id: ev.id,
+        from,
+        to,
+        last: confirmedEv,
+        engineState: "confirmed",
+        shown: true,
+        raisedSeq: this.seq,
+        wentBack: false,
+        needsConfirm: false,
+      });
+      return [confirmedEv];
+    }
+
     // The engine names a skip by its first word. The skipped words run from there to just before where the reading
     // landed, and the skip begins where reading left off before that jump.
     const skip = ev.errorClass === "omitted_word" || ev.errorClass === "skipped_passage";
@@ -264,9 +311,21 @@ export class RecitationGuard {
     }
     // A new issue on a word that already shows a mark (another attempt) keeps that mark from being cleared.
     for (const o of this.tracked.values()) if (o.shown && o.from <= to && from <= o.to) o.wentBack = false;
+
+    // If a memorization issue arrives already confirmed and the reciter has already moved past the word, emit right away.
+    const showImmediately = ev.state === "confirmed" && here !== null && here > to;
+    const trackedEv: CheckerEvent = showImmediately ? { ...ev, state: "confirmed" } : ev;
     this.tracked.set(ev.id, {
-      id: ev.id, from, to, last: ev, engineState: ev.state, shown: false, raisedSeq: this.seq, wentBack: false, needsConfirm: false,
+      id: ev.id,
+      from,
+      to,
+      last: trackedEv,
+      engineState: ev.state,
+      shown: showImmediately,
+      raisedSeq: this.seq,
+      wentBack: false,
+      needsConfirm: false,
     });
-    return [];
+    return showImmediately ? [trackedEv] : [];
   }
 }

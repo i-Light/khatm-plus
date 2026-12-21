@@ -564,11 +564,19 @@ class QuranRepository {
   }
 
   isVoiceMistakesEnabled(): boolean {
-    return this.getItem("voice_mistakes_enabled") === "true";
+    return this.getItem("voice_mistakes_enabled") !== "false";
   }
 
   saveVoiceMistakesEnabled(enabled: boolean): void {
     this.setItem("voice_mistakes_enabled", String(enabled));
+  }
+
+  isVoiceTajweedEnabled(): boolean {
+    return this.getItem("voice_tajweed_enabled") !== "false";
+  }
+
+  saveVoiceTajweedEnabled(enabled: boolean): void {
+    this.setItem("voice_tajweed_enabled", String(enabled));
   }
 
   getVoiceHighlightOpacity(): number {

@@ -1653,8 +1653,8 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     </div>
                     <div style={{ fontSize: 12, color: colors.textSubtle }}>
                       {isAr
-                        ? "تتبع التلاوة كلمة بكلمة على جهازك بدون إرسال أي صوت"
-                        : "100% on-device ONNX recitation tracking with RecitationGuard"}
+                        ? "محرك Tilawa v5: تتبع كلمة بكلمة وتصحيح الحفظ والتجويد والمخارج محلياً بدون إنترنت"
+                        : "100% on-device Tilawa v5 ONNX tracking + Pronunciation & Tajweed verifier"}
                     </div>
                   </div>
                 </div>
@@ -1762,14 +1762,14 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                         {
                           id: "lite",
                           label: isAr
-                            ? "خفيف 25 ميجا (للجوال)"
-                            : "Lite • 25 MB (Phones)",
+                            ? "خفيف v5 • 27 ميجا (للجوال)"
+                            : "Lite v5 • 27 MB (Phones)",
                         },
                         {
                           id: "full",
                           label: isAr
-                            ? "كامل 65 ميجا (دقة قصوى)"
-                            : "Full • 65 MB (Max)",
+                            ? "كامل v5 • 70 ميجا (دقة قصوى)"
+                            : "Full v5 • 70 MB (Max)",
                         },
                       ] as const
                     ).map((opt) => {
@@ -1870,12 +1870,20 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                       >
                         ✓{" "}
                         {isAr
-                          ? `النموذج جاهز بدون إنترنت (${(
+                          ? `نموذج Tilawa v5 جاهز بدون إنترنت (${(
                               tilawaState.cachedTier ?? "lite"
-                            ).toUpperCase()})`
-                          : `Offline ONNX Ready (${(
+                            ).toUpperCase()}${
+                              tilawaState.isWordVerifierReady
+                                ? " + مدقّق التجويد"
+                                : ""
+                            })`
+                          : `Tilawa v5 Offline Ready (${(
                               tilawaState.cachedTier ?? "lite"
-                            ).toUpperCase()})`}
+                            ).toUpperCase()}${
+                              tilawaState.isWordVerifierReady
+                                ? " + Tajweed Verifier"
+                                : ""
+                            })`}
                       </span>
                       {tilawaState.cachedTier === "full" && (
                         <button
@@ -1911,11 +1919,11 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     >
                       {selectedModelTier === "lite"
                         ? isAr
-                          ? "تفعيل النموذج الخفيف المدمج (25 ميجا)"
-                          : "Activate 25 MB Lite Model (Bundled Offline)"
+                          ? "تفعيل نموذج Tilawa v5 المدمج (27 ميجا + التجويد)"
+                          : "Activate 27 MB Tilawa v5 Lite + Tajweed (Bundled)"
                         : isAr
-                          ? "تحميل النموذج الكامل (65 ميجا • دقة قصوى)"
-                          : "Download 65 MB Full Model (Max Accuracy)"}
+                          ? "تحميل نموذج Tilawa v5 الكامل (70 ميجا • دقة قصوى)"
+                          : "Download 70 MB Tilawa v5 Full + Tajweed (Max Accuracy)"}
                     </button>
                   )}
 
@@ -2006,6 +2014,63 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     }
                     onChange={onVoiceMistakesChange}
                     ariaLabel={strings.voiceMistakesTitle}
+                  />
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 13.5,
+                        fontWeight: 750,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <span>
+                        {isAr
+                          ? "تصحيح أحكام التجويد ومخارج الحروف"
+                          : "Tajweed & Pronunciation Detection"}
+                      </span>
+                      <span
+                        style={{
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          backgroundColor: "rgba(168, 85, 247, 0.2)",
+                          color: "#C084FC",
+                          fontSize: 10.5,
+                          fontWeight: 850,
+                        }}
+                      >
+                        v5
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: colors.textSubtle }}>
+                      {isAr
+                        ? "يفحص الحركات والشدّة والمد الواجب والغنّة والتفخيم والقلقلة لكل كلمة"
+                        : "Verifies harakat, shadda, obligatory madd, ghunna, tafkheem & qalqalah"}
+                    </div>
+                  </div>
+                  <SwitchControl
+                    checked={tilawaState.tajweedMistakesEnabled}
+                    disabled={!voiceMistakesEnabled}
+                    onChange={(next) => {
+                      tilawaEngine.setTajweedMistakesEnabled(next);
+                      quranRepo.saveVoiceTajweedEnabled(next);
+                    }}
+                    ariaLabel={
+                      isAr
+                        ? "تصحيح أحكام التجويد ومخارج الحروف"
+                        : "Tajweed & Pronunciation Detection"
+                    }
                   />
                 </div>
 
