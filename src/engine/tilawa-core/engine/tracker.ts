@@ -624,6 +624,8 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
   /** A pause between a phoneme that ends at frame `end` and one that starts at `start`: the checker's labelled gap. */
   const isPause = (end: number, start: number) => frameMs !== null && frameMs > 0 && start - end - 1 >= minGapFrames(frameMs);
   let runWord = -1;
+  /** Highest global word index locked so far in this take, so backward repeat runs onto already-recited text unlock without waiting on pre-jump `weak` lag. */
+  let maxLockedWord = -1;
   /** refinements.consonantConfirm: the run's word was entered on weak evidence (`weakEntry` in `localEvent`). */
   let weakEntry = false;
   /**
@@ -1363,6 +1365,7 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
     // (a relocation to a twin passage starts after a whole word, heard).
     const entry = (consonantConfirm || rivalHold) && m.length > 0 ? lockEntry(m, heardAt) : { matches: 0, consonants: 0, weak: false };
     runWord = m.length > 0 ? lastWord(m) : index.wordAt(Math.max(0, m.offset - 1));
+    if (runWord > maxLockedWord) maxLockedWord = runWord;
     weakEntry = consonantConfirm && entry.weak;
     wordHeard = { word: runWord, heard: (consonantConfirm || rivalHold) && m.length > 0 ? heardIn(m, runWord) : "" };
     local = createLocalSearch(
@@ -1727,11 +1730,29 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
     const prev = last!.observed[0];
     if (last!.state === "locked" && JSON.stringify([prev.word, prev.span.start]) === JSON.stringify([word, candidate.span.start])) return null;
     const newRun = JSON.stringify(prev.span.start) !== JSON.stringify(candidate.span.start);
-    // A weak local search jumps around chasing evidence that may belong elsewhere; only its current run may advance. So
-    // too while near rivals hold the take's opening contest open (refinements.declaredMove): the speech is one of theirs.
-    if ((weak || openingContest?.held) && newRun) return null;
-    // A skip or restart shows once its landing fits: at a jump's onset, local skips chase audio that belongs elsewhere.
-    if (newRun && stepCosts.length >= CONFIRM && stepCosts.slice(-CONFIRM).reduce((a, b) => a + b, 0) / CONFIRM > CONFIRM_COST) return null;
+    const prevWi = last!.state === "locked" ? wordOf(prev.word) : -1;
+    const isBackwardRepeat =
+      newRun &&
+      prevWi >= 0 &&
+      (shown < prevWi || (shown <= maxLockedWord && pos.origin < index.words[prevWi].start));
+    const cleanBackwardLanding =
+      isBackwardRepeat &&
+      length >= CONFIRM &&
+      pos.edits === 0 &&
+      pos.stepCost <= CONFIRM_COST &&
+      (!consonantConfirm || pos.consonantMatches >= 1 || pos.previousMatches >= ADVANCE_MATCHES || opensAyah(shown));
+    // A weak local search jumps around chasing evidence that may belong elsewhere; only its current run may advance,
+    // EXCEPT when a backward repeat onto already-recited text has cleanly matched >= CONFIRM exact phonemes after JUMP_COST.
+    if ((weak || openingContest?.held) && newRun && !(cleanBackwardLanding && !openingContest?.held)) return null;
+    // A skip or restart shows once its landing fits: for a backward repeat onto already-recited text, the post-jump run's
+    // own clean fit (>= CONFIRM phonemes) suffices immediately without waiting for pre-jump stepCosts to flush.
+    const cleanBackwardRun = isBackwardRepeat && length >= CONFIRM && per <= 0.25 && pos.stepCost <= CONFIRM_COST;
+    if (newRun && !cleanBackwardRun && stepCosts.length >= CONFIRM && stepCosts.slice(-CONFIRM).reduce((a, b) => a + b, 0) / CONFIRM > CONFIRM_COST) return null;
+    if (cleanBackwardLanding && weak) {
+      weak = false;
+      pending = null;
+      afterPhrase = false;
+    }
     if (at !== runWord) {
       runWord = at;
       // refinements.consonantConfirm: one of the run's last `CONFIRM` phonemes, this word's first among them, was not
@@ -1759,6 +1780,8 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
       observed: [observed],
       state: "locked",
     };
+    const emittedWi = wordOf(observed.word);
+    if (emittedWi > maxLockedWord) maxLockedWord = emittedWi;
     emittedSinceLock = true;
     return emit(event, (from) => quietTrace(from, "locked", shortlist));
   };

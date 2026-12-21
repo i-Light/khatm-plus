@@ -10,7 +10,6 @@ import {
 import { offlineManager, useOfflineState } from "./data/offlineManager";
 import { getThemeColors, type AppThemeId } from "./data/themes";
 import {
-  isLoopbackHost,
   tilawaEngine,
   type TilawaAudioInputMode,
 } from "./engine/tilawaWebEngine";
@@ -394,16 +393,15 @@ export const App: React.FC = () => {
           ]);
           if (cancelled) return;
           setNotifPermission(perm);
-          if (modelReady) {
+          if (modelReady || tilawaEngine.getState().cachedTier !== null) {
             const explicitPref = localStorage.getItem(
               "quran_tajweed_web_voice_follow"
             );
-            if (explicitPref === null && !isLoopbackHost()) {
+            if (explicitPref === null) {
               setVoiceFollowEnabled(true);
               quranRepo.saveVoiceFollowEnabled(true);
             }
-            // Only warm up heavy ONNX WASM automatically when user actually cached/enabled voice follow
-            if (!isLoopbackHost() || explicitPref === "true") {
+            if (explicitPref !== "false") {
               tilawaEngine.preloadInBackground();
             }
           } else if (quranRepo.isVoiceFollowEnabled()) {

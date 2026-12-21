@@ -1000,14 +1000,13 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           from: { surah: sid, ayah: b.minAy },
           to: { surah: sid, ayah: b.maxAy },
         }));
-        const singleRange =
-          allowedSet.size === 1 ? rangesBySurah.get(targetSid) : undefined;
+        const activeSurahRange = rangesBySurah.get(targetSid);
 
         return {
           surahId: targetSid,
           anchorAyah: targetAy,
-          fromAyah: singleRange ? Math.max(1, singleRange.minAy - 1) : undefined,
-          toAyah: singleRange ? singleRange.maxAy : undefined,
+          fromAyah: activeSurahRange ? Math.max(1, activeSurahRange.minAy - 1) : undefined,
+          toAyah: activeSurahRange ? activeSurahRange.maxAy : undefined,
           allowedSurahs: preserveFreeJump ? null : Array.from(allowedSet),
           priorRanges,
           allowFreeJump: Boolean(preserveFreeJump),
@@ -1740,10 +1739,16 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         Math.min(container.scrollHeight - container.clientHeight, desiredTop)
       );
       const now = performance.now();
+      const deltaFromCurrent = clamped - container.scrollTop;
+      const prevDelta = lastVoiceTargetScrollYRef.current - container.scrollTop;
+      const reversedDirection =
+        lastVoiceTargetScrollYRef.current >= 0 &&
+        deltaFromCurrent * prevDelta < -100;
       if (
-        Math.abs(clamped - container.scrollTop) < 18 ||
-        (Math.abs(clamped - lastVoiceTargetScrollYRef.current) < 28 &&
-          now - lastVoiceScrollIssuedAtRef.current < 380)
+        Math.abs(deltaFromCurrent) < 16 ||
+        (!reversedDirection &&
+          Math.abs(clamped - lastVoiceTargetScrollYRef.current) < 26 &&
+          now - lastVoiceScrollIssuedAtRef.current < 260)
       ) {
         return;
       }
@@ -1873,8 +1878,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         if (anchorEl) {
           const cRect = container.getBoundingClientRect();
           const aRect = anchorEl.getBoundingClientRect();
-          // Calm teleprompter hysteresis: scroll down when entering bottom 36%, only scroll up if clipped above top edge!
-          const topClip = cRect.top + 10;
+          // Responsive teleprompter framing: scroll down when entering bottom 34%, and scroll up immediately when going back near the top edge!
+          const topClip = cRect.top + Math.min(72, container.clientHeight * 0.14);
           const bottomSafe =
             cRect.bottom - Math.max(145, container.clientHeight * 0.34);
           if (aRect.top < topClip || aRect.bottom > bottomSafe) {
@@ -1896,8 +1901,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         if (rowEl) {
           const cRect = container.getBoundingClientRect();
           const rRect = rowEl.getBoundingClientRect();
-          const topClip = cRect.top + 8;
-          // Advance smoothly forward when active line approaches lower third so next 2 lines stay clearly visible, without bouncing upward!
+          const topClip = cRect.top + Math.max(48, lineHeightPx * 0.85);
+          // Advance smoothly forward when active line approaches lower third, and scroll upward cleanly when jumping back to an earlier line!
           const bottomSafe =
             cRect.bottom - Math.max(lineHeightPx * 1.55, container.clientHeight * 0.3);
           if (rRect.top < topClip || rRect.bottom > bottomSafe) {
@@ -1957,7 +1962,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       if (anchorEl) {
         const cRect = container.getBoundingClientRect();
         const aRect = anchorEl.getBoundingClientRect();
-        const topClip = cRect.top + 10;
+        const topClip = cRect.top + Math.min(72, container.clientHeight * 0.14);
         const bottomSafe =
           cRect.bottom - Math.max(145, container.clientHeight * 0.34);
         if (aRect.top < topClip || aRect.bottom > bottomSafe) {
@@ -2016,8 +2021,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         const lineBottom = lineTop + lineHeightPx;
         const viewTop = el.scrollTop;
         const viewBottom = viewTop + el.clientHeight;
-        const topClip = viewTop + 8;
-        // Calm forward teleprompter framing: keep active line + next lines visible without up-and-down jitter!
+        const topClip = viewTop + Math.max(48, lineHeightPx * 0.85);
+        // Responsive teleprompter framing: keep active line + next lines visible and smoothly reveal earlier lines on backward jumps!
         const bottomSafe =
           viewBottom - Math.max(lineHeightPx * 1.6, el.clientHeight * 0.3);
 

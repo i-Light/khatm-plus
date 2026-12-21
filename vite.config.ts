@@ -197,6 +197,32 @@ function createTilawaDiskModelMiddleware(rootDir: string) {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     }
 
+    // Serve the gitignored 68.11 MB Studio ("full") ONNX model directly from public/model/
+    // in both `vite dev` and `vite preview`, even though `dist/model/` strips it for Cloudflare's 25 MiB limit.
+    if (
+      (req.method === "GET" || req.method === "HEAD") &&
+      pathname === `/model/${DISK_MODELS.full.filename}`
+    ) {
+      const fullDiskPath = path.join(modelDir, DISK_MODELS.full.filename);
+      try {
+        const stat = fs.statSync(fullDiskPath);
+        if (stat.isFile() && stat.size === DISK_MODELS.full.bytes) {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.setHeader("Content-Length", String(stat.size));
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          if (req.method === "HEAD") {
+            res.end();
+            return;
+          }
+          fs.createReadStream(fullDiskPath).pipe(res);
+          return;
+        }
+      } catch {
+        // Fall through to default middleware / 404
+      }
+    }
+
     if (pathname === "/__tilawa_disk_models" && req.method === "GET") {
       const status: Record<string, boolean> = {
         lite: false,
@@ -296,10 +322,12 @@ function createTilawaDiskModelMiddleware(rootDir: string) {
 
 function tilawaDiskModelPlugin(): Plugin {
   let rootDir = process.cwd();
+  let outDir = "dist";
   return {
     name: "tilawa-disk-model-cache",
     configResolved(cfg) {
       rootDir = cfg.root;
+      outDir = cfg.build.outDir || "dist";
     },
     configureServer(server) {
       server.middlewares.use(createTilawaDiskModelMiddleware(rootDir));
@@ -307,6 +335,28 @@ function tilawaDiskModelPlugin(): Plugin {
     configurePreviewServer(server) {
       server.middlewares.use(createFastProductionPreviewMiddleware(rootDir));
       server.middlewares.use(createTilawaDiskModelMiddleware(rootDir));
+    },
+    closeBundle() {
+      // Ensure gitignored >25 MiB Studio ("full") ONNX models in public/model/ are never left in dist/model/
+      // so Cloudflare Workers / Pages static asset deployments strictly stay under 25 MiB per file.
+      const distModelDir = path.resolve(rootDir, outDir, "model");
+      try {
+        if (!fs.existsSync(distModelDir)) return;
+        const maxCloudflareBytes = 25 * 1024 * 1024;
+        for (const name of fs.readdirSync(distModelDir)) {
+          const fp = path.join(distModelDir, name);
+          const stat = fs.statSync(fp);
+          if (
+            stat.isFile() &&
+            (/^tilawa-v\d+-full-.*\.onnx$/i.test(name) ||
+              stat.size >= maxCloudflareBytes)
+          ) {
+            fs.unlinkSync(fp);
+          }
+        }
+      } catch {
+        // ignore
+      }
     },
   };
 }

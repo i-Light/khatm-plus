@@ -181,7 +181,7 @@ export const DEFAULT_STATE: AppState = {
   tilawa: {
     modelReady: false,
     cachedTier: null,
-    tier: "lite",
+    tier: "full",
     pronunciation: true,
     minConfidence: 0.6,
     confirmMode: "next-word",
@@ -472,7 +472,7 @@ export function sanitizeState(raw: unknown): AppState {
         r.tilawa?.tier === "full" ||
         r.tilawa?.tier === "auto"
           ? r.tilawa.tier
-          : "lite",
+          : "full",
       pronunciation:
         typeof r.tilawa?.pronunciation === "boolean"
           ? r.tilawa.pronunciation

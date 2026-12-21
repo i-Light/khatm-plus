@@ -3,10 +3,18 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
+  createChecker,
+  createTracker,
+  trackerInput,
+  type PhonemeEvidence,
+  type ReferenceIndex,
+} from "../engine/tilawa-core/engine/index";
+import {
   loadReferenceIndex,
   MODEL_REGISTRY,
   SDK_VERSION,
   type CheckerEvent,
+  type EngineEvent,
   type PositionEvent,
 } from "../engine/tilawa-core/index";
 import { RecitationGuard } from "../engine/recitation-guard";
@@ -17,7 +25,43 @@ import {
   getMistakeHighlightPriority,
   isTajweedOrPronunciationMistake,
 } from "../engine/tilawaMistakeGuide";
-import { TilawaWebEngine } from "../engine/tilawaWebEngine";
+import {
+  DEFAULT_TILAWA_MODEL_TIER,
+  TilawaWebEngine,
+} from "../engine/tilawaWebEngine";
+import { DEFAULT_STATE, sanitizeState } from "../lib/storage";
+
+let cachedRefIndex: ReferenceIndex | null = null;
+function getRefIndex(): ReferenceIndex {
+  if (cachedRefIndex) return cachedRefIndex;
+  const refBin = fs.readFileSync(
+    path.join(process.cwd(), "public/assets/tilawa/ref-v3.bin")
+  );
+  const refJson = JSON.parse(zlib.gunzipSync(refBin).toString("utf-8"));
+  cachedRefIndex = loadReferenceIndex(refJson);
+  return cachedRefIndex;
+}
+
+function makeWordChunk(
+  index: ReferenceIndex,
+  phones: string,
+  startFrame: number
+): { evidence: PhonemeEvidence; nextFrame: number } {
+  let frame = startFrame;
+  const phonemes = [...phones].map((p) => {
+    const ph = { p, start: frame, end: frame, conf: 0.96 };
+    frame += 2;
+    return ph;
+  });
+  return {
+    evidence: {
+      inventory: index.inventoryId,
+      frameMs: 40,
+      phonemes,
+    },
+    nextFrame: frame + 1,
+  };
+}
 
 describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
   it("bundles SDK 2.5.1, 10-head v3 tracker manifest, v5 word microscope verifier, and ref-v3 tajweed aux annotations", () => {
@@ -208,8 +252,13 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
     );
   });
 
-  it("enables Tajweed & Pronunciation checking by default on TilawaWebEngine and supports live toggle filtering", () => {
+  it("enables Tajweed & Pronunciation checking and defaults to Studio ('full') tier on TilawaWebEngine and storage", () => {
+    expect(DEFAULT_TILAWA_MODEL_TIER).toBe("full");
+    expect(DEFAULT_STATE.tilawa.tier).toBe("full");
+    expect(sanitizeState({}).tilawa.tier).toBe("full");
+
     const engine = new TilawaWebEngine();
+    expect(engine.getState().preferredTier).toBe("full");
     expect(engine.getState().tajweedMistakesEnabled).toBe(true);
 
     engine.setTajweedMistakesEnabled(false);
@@ -217,5 +266,315 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
 
     engine.setTajweedMistakesEnabled(true);
     expect(engine.getState().tajweedMistakesEnabled).toBe(true);
+  });
+
+  it("snaps backward immediately on mid-ayah repeats (even after a stumble/pause) and detects both memorization & V5 Tajweed mistakes on the repeat pass", () => {
+    const index = getRefIndex();
+    const fatihaWords = index.words.filter((w) => w.surah === 1 && w.end > w.start);
+    const wordOf = (ayah: number, word: number) =>
+      fatihaWords.find((w) => w.ayah === ayah && w.word === word)!;
+    const phonesOf = (ayah: number, word: number) => {
+      const w = wordOf(ayah, word);
+      return index.phonemes.slice(w.start, w.end);
+    };
+
+    const passage = {
+      from: { surah: 1, ayah: 2, word: 1 },
+      to: { surah: 1, ayah: 7, word: 9 },
+    };
+
+    const tracker = createTracker(index, {
+      mode: "memorization",
+      passage,
+      acquireMs: 480,
+      prior: { surah: 1, ayah: 2, weight: 1 },
+    });
+    const checker = createChecker(index, {
+      passage,
+      mode: "pronunciation",
+      externalPronunciationVerifier: true,
+      policy: {
+        confirm: { after: "next-word" },
+        minConfidence: 0.42,
+      },
+    });
+    const guard = new RecitationGuard(index.words, { surah: new Set([1]) });
+
+    let frame = 0;
+    const allGuardedEvents: EngineEvent[] = [];
+    const feedWord = (phones: string, pauseFramesAfter = 0): EngineEvent[] => {
+      const built = makeWordChunk(index, phones, frame);
+      frame = built.nextFrame + pauseFramesAfter;
+      const posOut = tracker.push(trackerInput(built.evidence));
+      const chkOut = checker.push(built.evidence, posOut);
+      const guarded = [...posOut, ...chkOut].flatMap((ev) => guard.push(ev));
+      allGuardedEvents.push(...guarded);
+      return guarded;
+    };
+
+    // PASS 1: Read 1:2:1..1:2:4 and 1:3:1..1:3:2 cleanly!
+    feedWord(phonesOf(2, 1)); // الحمد
+    feedWord(phonesOf(2, 2)); // لله
+    feedWord(phonesOf(2, 3)); // رب
+    feedWord(phonesOf(2, 4), 4); // العالمين
+    feedWord(phonesOf(3, 1)); // الرحمن
+    feedWord(phonesOf(3, 2), 10); // الرحيم + pause
+
+    const pass1Queued = checker.drainPronunciationWords();
+    expect(pass1Queued.length).toBeGreaterThanOrEqual(4);
+    expect(pass1Queued.every((q) => q.occurrence === 1)).toBe(true);
+
+    // Simulate a brief stumble/noise then immediately jump BACKWARD mid-ayah to 1:2:2 (لله) -> 1:2:3 (WRONG WORD: مالك instead of رب!) -> 1:2:4 (العالمين)
+    const backwardLandingEvents = feedWord(phonesOf(2, 2)); // لله (mid-ayah backward jump!)
+    const lockedBackPositions = backwardLandingEvents.filter(
+      (e): e is PositionEvent => e.type === "position" && e.state === "locked"
+    );
+    // Guard + Tracker must immediately emit the mid-ayah backward lock on 1:2:2 without waiting 3 words!
+    expect(lockedBackPositions.length).toBeGreaterThanOrEqual(1);
+    expect(lockedBackPositions.at(-1)?.observed[0]?.word).toEqual({
+      surah: 1,
+      ayah: 2,
+      word: 2,
+    });
+
+    // Now make a memorization mistake on 1:2:3 (saying مالك from 1:4:1 instead of رب!) and read 1:2:4 (العالمين) + 1:3:1 (الرحمن)
+    feedWord(phonesOf(4, 1)); // WRONG WORD at 1:2:3!
+    feedWord(phonesOf(2, 4)); // العالمين (confirms 1:2:3 wrong_word!)
+    feedWord(phonesOf(3, 1)); // الرحمن
+
+    const confirmedWrongOnRepeat = allGuardedEvents.filter(
+      (e): e is CheckerEvent =>
+        e.type === "checker" &&
+        e.state === "confirmed" &&
+        e.errorClass === "wrong_word" &&
+        e.location.surah === 1 &&
+        e.location.ayah === 2 &&
+        e.location.word === 3
+    );
+    expect(confirmedWrongOnRepeat.length).toBeGreaterThanOrEqual(1);
+
+    // Also verify V5 Tajweed / Pronunciation words on Pass 2 were re-queued under occurrence 2 (NOT blocked by occurrence 1)!
+    const pass2Queued = checker.drainPronunciationWords();
+    expect(pass2Queued.some((q) => q.occurrence === 2)).toBe(true);
+    const reReadAlamin = pass2Queued.find(
+      (q) =>
+        index.words[q.wi]?.surah === 1 &&
+        index.words[q.wi]?.ayah === 2 &&
+        index.words[q.wi]?.word === 4
+    );
+    expect(reReadAlamin).toBeDefined();
+    expect(reReadAlamin?.occurrence).toBe(2);
+
+    // Apply a simulated V5 LocalWordMicroscope Tajweed judgment on Pass 2's re-read word and ensure Guard emits it immediately!
+    const pronOut = checker.applyPronunciationJudgments([
+      {
+        wi: reReadAlamin!.wi,
+        occurrence: reReadAlamin!.occurrence,
+        siteKey: `w${reReadAlamin!.wi}`,
+        judgment: {
+          errorClass: "short_vowel",
+          state: "confirmed",
+          confidence: 0.91,
+          score: 7.4,
+          expected: phonesOf(2, 4),
+          observed: `${phonesOf(2, 4).slice(0, -1)}u`,
+        },
+      },
+    ]);
+    const guardedPron = pronOut.flatMap((ev) => guard.push(ev));
+    expect(guardedPron).toHaveLength(1);
+    expect((guardedPron[0] as CheckerEvent).errorClass).toBe("short_vowel");
+    expect((guardedPron[0] as CheckerEvent).state).toBe("confirmed");
+  });
+
+  it("supersedes and re-alerts in RecitationGuard when a reciter goes back to fix a mistake and makes a mistake on the same word again", () => {
+    const words = [
+      { surah: 1, ayah: 2, word: 1, start: 0, end: 6 },
+      { surah: 1, ayah: 2, word: 2, start: 6, end: 9 },
+      { surah: 1, ayah: 2, word: 3, start: 9, end: 11 },
+      { surah: 1, ayah: 2, word: 4, start: 11, end: 18 },
+      { surah: 1, ayah: 3, word: 1, start: 18, end: 24 },
+    ];
+    const guard = new RecitationGuard(words, { surah: new Set([1]) });
+    const lock = (
+      ayah: number,
+      word: number,
+      runStartWord: number,
+      timeMs: number
+    ): PositionEvent => ({
+      type: "position",
+      v: 1,
+      timeMs,
+      referenceVersion: "ref-v3",
+      expected: { surah: 1, ayah, word },
+      observed: [
+        {
+          word: { surah: 1, ayah, word },
+          span: {
+            start: { surah: 1, ayah: 2, word: runStartWord },
+            end: { surah: 1, ayah, word },
+          },
+          confidence: 0.95,
+          cost: 0,
+          per: 0,
+        },
+      ],
+      state: "locked",
+    });
+
+    guard.push(lock(2, 1, 1, 200));
+    guard.push(lock(2, 2, 1, 500));
+    guard.push(lock(2, 3, 1, 800));
+    // Mistake #1 on 1:2:2
+    const err1 = guard.push({
+      type: "checker",
+      v: 1,
+      id: "1:2:2#1",
+      timeMs: 820,
+      state: "confirmed",
+      errorClass: "ghunna",
+      location: { surah: 1, ayah: 2, word: 2 },
+      confidence: 0.9,
+    });
+    expect(err1).toHaveLength(1);
+
+    // Go back mid-ayah to 1:2:2 and make ANOTHER mistake (#2) on 1:2:2!
+    const backEv = guard.push(lock(2, 2, 2, 1200));
+    expect(backEv).toHaveLength(1); // Immediate mid-ayah backward snap!
+    guard.push(lock(2, 3, 2, 1500));
+    const err2 = guard.push({
+      type: "checker",
+      v: 1,
+      id: "1:2:2#2",
+      timeMs: 1520,
+      state: "confirmed",
+      errorClass: "missing_shadda",
+      location: { surah: 1, ayah: 2, word: 2 },
+      confidence: 0.93,
+    });
+    // Old #1 is resolved/superseded and new #2 is confirmed!
+    expect(
+      err2.some(
+        (e) =>
+          e.type === "checker" && e.id === "1:2:2#1" && e.state === "resolved"
+      )
+    ).toBe(true);
+    expect(
+      err2.some(
+        (e) =>
+          e.type === "checker" &&
+          e.id === "1:2:2#2" &&
+          e.state === "confirmed" &&
+          e.errorClass === "missing_shadda"
+      )
+    ).toBe(true);
+
+    // Advancing to 1:2:4 and 1:3:1 must NOT falsely clear #2!
+    const step4 = guard.push(lock(2, 4, 2, 1900));
+    const step5 = guard.push(lock(3, 1, 2, 2300));
+    expect(
+      [...step4, ...step5].some(
+        (e) =>
+          e.type === "checker" && e.id === "1:2:2#2" && e.state === "resolved"
+      )
+    ).toBe(false);
+  });
+
+  it("detects omitted words on repeat passes and queues ayah-final words live during a waqf pause without needing the next ayah", () => {
+    const index = getRefIndex();
+    const fatihaWords = index.words.filter((w) => w.surah === 1 && w.end > w.start);
+    const phonesOf = (ayah: number, word: number) => {
+      const w = fatihaWords.find((x) => x.ayah === ayah && x.word === word)!;
+      return index.phonemes.slice(w.start, w.end);
+    };
+
+    const passage = {
+      from: { surah: 1, ayah: 2, word: 1 },
+      to: { surah: 1, ayah: 7, word: 9 },
+    };
+    const tracker = createTracker(index, {
+      mode: "memorization",
+      passage,
+      acquireMs: 480,
+      prior: { surah: 1, ayah: 2, weight: 1 },
+    });
+    const checker = createChecker(index, {
+      passage,
+      mode: "pronunciation",
+      externalPronunciationVerifier: true,
+      policy: {
+        confirm: { after: "next-word" },
+        minConfidence: 0.42,
+      },
+    });
+    const guard = new RecitationGuard(index.words, { surah: new Set([1]) });
+
+    let frame = 0;
+    const guardedAll: EngineEvent[] = [];
+    const feed = (phones: string, pauseFrames = 0) => {
+      const built = makeWordChunk(index, phones, frame);
+      frame = built.nextFrame + pauseFrames;
+      const posOut = tracker.push(trackerInput(built.evidence));
+      const chkOut = checker.push(built.evidence, posOut);
+      guardedAll.push(...[...posOut, ...chkOut].flatMap((ev) => guard.push(ev)));
+    };
+
+    // Pass 1: Read 1:2:1..1:2:4 cleanly, then simulate 320 ms of trailing waqf silence frames in posteriors/heads
+    feed(phonesOf(2, 1));
+    feed(phonesOf(2, 2));
+    feed(phonesOf(2, 3));
+    feed(phonesOf(2, 4));
+    // Push empty-phoneme trailing silence window (8 frames = 320 ms at 40 ms/frame) so `frames.endFrame` advances past 1:2:4
+    const silenceFrames = 8;
+    const k = 2;
+    const ids = new Array(silenceFrames * k).fill(0);
+    const probs = new Array(silenceFrames * k).fill(-10);
+    for (let f = 0; f < silenceFrames; f++) probs[f * k] = 0; // log(1.0) on blank
+    checker.push(
+      {
+        inventory: index.inventoryId,
+        frameMs: 40,
+        phonemes: [],
+        posteriors: {
+          k,
+          startFrame: frame,
+          nFrames: silenceFrames,
+          ids,
+          probs,
+        },
+      },
+      []
+    );
+    frame += silenceFrames;
+
+    const waqfQueued = checker.drainPronunciationWords();
+    const alaminWaqf = waqfQueued.find(
+      (q) =>
+        index.words[q.wi]?.surah === 1 &&
+        index.words[q.wi]?.ayah === 2 &&
+        index.words[q.wi]?.word === 4
+    );
+    // Ayah-final word 1:2:4 must be queued live during waqf pause with pausedAfter=true!
+    expect(alaminWaqf).toBeDefined();
+    expect(alaminWaqf?.boundary.pausedAfter).toBe(true);
+
+    // Pass 2: Go back to 1:2:1 and SKIP 1:2:3 (رب), reading 1:2:1 -> 1:2:2 -> 1:2:4 -> 1:3:1 -> 1:3:2 -> 1:4:1
+    feed(phonesOf(2, 1));
+    feed(phonesOf(2, 2));
+    feed(phonesOf(2, 4)); // skipped 1:2:3!
+    feed(phonesOf(3, 1));
+    feed(phonesOf(3, 2));
+    feed(phonesOf(4, 1));
+
+    const skipAlerts = guardedAll.filter(
+      (e): e is CheckerEvent =>
+        e.type === "checker" &&
+        e.state === "confirmed" &&
+        (e.errorClass === "omitted_word" || e.errorClass === "skipped_passage") &&
+        e.location.surah === 1 &&
+        e.location.ayah === 2 &&
+        e.location.word === 3
+    );
+    expect(skipAlerts.length).toBeGreaterThanOrEqual(1);
   });
 });

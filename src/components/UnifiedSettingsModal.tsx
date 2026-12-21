@@ -211,7 +211,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
     offlineManager.getState()
   );
   const [selectedModelTier, setSelectedModelTier] =
-    useState<TilawaModelTierId>("lite");
+    useState<TilawaModelTierId>(() => tilawaState.preferredTier ?? "full");
   const [autoNextSurah, setAutoNextSurah] = useState(() =>
     quranRepo.isAutoNextSurahEnabled()
   );
@@ -242,10 +242,10 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
   }, []);
 
   useEffect(() => {
-    if (tilawaState.cachedTier) {
-      setSelectedModelTier(tilawaState.cachedTier);
+    if (tilawaState.preferredTier) {
+      setSelectedModelTier(tilawaState.preferredTier);
     }
-  }, [tilawaState.cachedTier]);
+  }, [tilawaState.preferredTier]);
 
   const cardStyle: React.CSSProperties = {
     width: "100%",
@@ -1760,16 +1760,16 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     {(
                       [
                         {
-                          id: "lite",
-                          label: isAr
-                            ? "خفيف v5 • 27 ميجا (للجوال)"
-                            : "Lite v5 • 27 MB (Phones)",
-                        },
-                        {
                           id: "full",
                           label: isAr
-                            ? "كامل v5 • 70 ميجا (دقة قصوى)"
-                            : "Full v5 • 70 MB (Max)",
+                            ? "استوديو v5 • 70 ميجا (الافتراضي • دقة قصوى)"
+                            : "Studio v5 • 70 MB (Default • Max Accuracy)",
+                        },
+                        {
+                          id: "lite",
+                          label: isAr
+                            ? "خفيف v5 • 27 ميجا (اقتصادي)"
+                            : "Lite v5 • 27 MB (Compact)",
                         },
                       ] as const
                     ).map((opt) => {
@@ -1779,7 +1779,10 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                           key={opt.id}
                           type="button"
                           disabled={tilawaState.isDownloadingModel}
-                          onClick={() => setSelectedModelTier(opt.id)}
+                          onClick={() => {
+                            setSelectedModelTier(opt.id);
+                            void tilawaEngine.setPreferredModelTier(opt.id);
+                          }}
                           style={{
                             flex: 1,
                             padding: "8px 6px",
@@ -1851,8 +1854,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                         />
                       </div>
                     </div>
-                  ) : tilawaState.isModelDownloaded &&
-                    (tilawaState.cachedTier ?? "lite") === selectedModelTier ? (
+                  ) : tilawaState.cachedTier === selectedModelTier ? (
                     <div
                       style={{
                         display: "flex",
@@ -1870,34 +1872,36 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                       >
                         ✓{" "}
                         {isAr
-                          ? `نموذج Tilawa v5 جاهز بدون إنترنت (${(
-                              tilawaState.cachedTier ?? "lite"
-                            ).toUpperCase()}${
+                          ? `نموذج Tilawa v5 جاهز بدون إنترنت (${
+                              tilawaState.cachedTier === "full"
+                                ? "استوديو STUDIO"
+                                : "LITE"
+                            }${
                               tilawaState.isWordVerifierReady
                                 ? " + مدقّق التجويد"
                                 : ""
                             })`
-                          : `Tilawa v5 Offline Ready (${(
-                              tilawaState.cachedTier ?? "lite"
-                            ).toUpperCase()}${
+                          : `Tilawa v5 Offline Ready (${
+                              tilawaState.cachedTier === "full"
+                                ? "STUDIO"
+                                : "LITE"
+                            }${
                               tilawaState.isWordVerifierReady
                                 ? " + Tajweed Verifier"
                                 : ""
                             })`}
                       </span>
-                      {tilawaState.cachedTier === "full" && (
-                        <button
-                          type="button"
-                          onClick={() => tilawaEngine.deleteModel()}
-                          style={{
-                            fontSize: 11.5,
-                            color: colors.textSubtle,
-                            textDecoration: "underline",
-                          }}
-                        >
-                          {isAr ? "العودة للخفيف" : "Reset to Lite"}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => tilawaEngine.deleteModel()}
+                        style={{
+                          fontSize: 11.5,
+                          color: colors.textSubtle,
+                          textDecoration: "underline",
+                        }}
+                      >
+                        {isAr ? "إفراغ ذاكرة النموذج" : "Clear Model Cache"}
+                      </button>
                     </div>
                   ) : (
                     <button
@@ -1919,11 +1923,11 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     >
                       {selectedModelTier === "lite"
                         ? isAr
-                          ? "تفعيل نموذج Tilawa v5 المدمج (27 ميجا + التجويد)"
-                          : "Activate 27 MB Tilawa v5 Lite + Tajweed (Bundled)"
+                          ? "تفعيل نموذج Tilawa v5 الخفيف (27 ميجا + التجويد)"
+                          : "Activate 27 MB Tilawa v5 Lite + Tajweed"
                         : isAr
-                          ? "تحميل نموذج Tilawa v5 الكامل (70 ميجا • دقة قصوى)"
-                          : "Download 70 MB Tilawa v5 Full + Tajweed (Max Accuracy)"}
+                          ? "تحميل وتفعيل استوديو Tilawa v5 (70 ميجا • دقة قصوى)"
+                          : "Download & Activate 70 MB Tilawa v5 Studio (Max Accuracy)"}
                     </button>
                   )}
 
@@ -1955,7 +1959,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                   </div>
                   <SwitchControl
                     checked={voiceFollowEnabled}
-                    disabled={!tilawaState.isModelDownloaded}
+                    disabled={!tilawaState.isModelDownloaded && tilawaState.cachedTier === null}
                     onChange={onVoiceFollowChange}
                     ariaLabel={strings.voiceFollowTitle}
                   />

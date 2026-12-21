@@ -161,9 +161,22 @@ export function isSystemAudioCaptureSupported(): boolean {
   return true;
 }
 
+export const DEFAULT_TILAWA_MODEL_TIER: TilawaModelTierId = "full";
+
 const AUDIO_INPUT_MODE_STORAGE_KEY = "khatm_tilawa_audio_input_mode_v1";
 const MIC_DEVICE_ID_STORAGE_KEY = "khatm_tilawa_mic_device_id_v1";
 const TAJWEED_MISTAKES_STORAGE_KEY = "voice_tajweed_enabled";
+const PREFERRED_MODEL_TIER_STORAGE_KEY = "khatm_tilawa_preferred_tier_v1";
+
+function loadSavedPreferredModelTier(): TilawaModelTierId {
+  try {
+    const raw = globalThis.localStorage?.getItem(PREFERRED_MODEL_TIER_STORAGE_KEY);
+    if (raw === "lite" || raw === "full") return raw;
+  } catch {
+    // ignore
+  }
+  return DEFAULT_TILAWA_MODEL_TIER;
+}
 
 function loadSavedTajweedMistakesEnabled(): boolean {
   try {
@@ -202,6 +215,7 @@ function isArabicDocumentUi(): boolean {
 
 export interface TilawaUiState {
   isModelDownloaded: boolean;
+  preferredTier: TilawaModelTierId;
   cachedTier: TilawaModelTierId | null;
   isWordVerifierReady: boolean;
   tajweedMistakesEnabled: boolean;
@@ -288,11 +302,11 @@ const OBSOLETE_CACHE_NAMES = ["tilawa-models-v2", "tilawa-models-v1"] as const;
 const IDB_NAME = "tilawa-models-idb";
 const IDB_STORE = "models";
 const TARGET_SAMPLE_RATE = 16000;
-const CHUNK_SAMPLES = 4096; // 256 ms at 16 kHz — aligns cleanly with Zipformer 320 ms shift without main-thread churn
-const MAX_DRAIN_SAMPLES = 9600; // Coalesce up to 600 ms in one WASM call if mobile CPU briefly lags
-const MAX_BACKLOG_SAMPLES = 40000; // Cap backlog at 2.5 s so latency never snowballs on slower phones
-const MEMORIZATION_ACQUIRE_MS = 750;
-const FREE_ACQUIRE_MS = 1000;
+const CHUNK_SAMPLES = 1280; // 80 ms at 16 kHz (2 CTC frames) — cuts ~180 ms of audio buffering lag for instant forward & backward word locking
+const MAX_DRAIN_SAMPLES = 6400; // Coalesce up to 400 ms in one WASM call if mobile CPU briefly lags
+const MAX_BACKLOG_SAMPLES = 32000; // Cap backlog at 2.0 s so latency never snowballs on slower phones
+const MEMORIZATION_ACQUIRE_MS = 480;
+const FREE_ACQUIRE_MS = 850;
 
 export function isLoopbackHost(hostname?: string): boolean {
   const h =
@@ -647,6 +661,7 @@ type DiskModelKey = TilawaModelTierId | "verifier";
 export class TilawaWebEngine {
   private _state: TilawaUiState = {
     isModelDownloaded: false,
+    preferredTier: loadSavedPreferredModelTier(),
     cachedTier: null,
     isWordVerifierReady: false,
     tajweedMistakesEnabled: loadSavedTajweedMistakesEnabled(),
@@ -697,6 +712,8 @@ export class TilawaWebEngine {
   private pendingRetargetContext: TilawaListeningContext | null = null;
   private hasLockedInSession = false;
   private lastLockedWord: TilawaWordPosition | null = null;
+  private sessionDeclaredSurahId: number | null = null;
+  private sessionAllowedSurahs: ReadonlySet<number> | null = null;
 
   private micStream: MediaStream | null = null;
   private systemStream: MediaStream | null = null;
@@ -825,6 +842,38 @@ export class TilawaWebEngine {
     return this.hasStoredBinary(VERIFIER_SPEC, "verifier");
   }
 
+  private savePreferredTier(tierId: TilawaModelTierId): void {
+    try {
+      globalThis.localStorage?.setItem(PREFERRED_MODEL_TIER_STORAGE_KEY, tierId);
+    } catch {
+      // ignore
+    }
+    if (this._state.preferredTier !== tierId) {
+      this.updateState((s) => ({ ...s, preferredTier: tierId }));
+    }
+  }
+
+  async setPreferredModelTier(tierId: TilawaModelTierId): Promise<void> {
+    this.savePreferredTier(tierId);
+    if (this.memoryModel && this.memoryModel.tierId !== tierId) {
+      this.memoryModel = null;
+    }
+    if (this.loadedEngineTier && this.loadedEngineTier !== tierId) {
+      const hasChosen = await this.hasStoredTier(tierId);
+      if (hasChosen) {
+        if (this.backend) {
+          await this.backend.release().catch(() => {});
+          this.backend = null;
+        }
+        this.engine = null;
+        this.loadedEngineTier = null;
+        this.initPromise = null;
+        void this.ensureEngineInitialized().catch(() => {});
+      }
+    }
+    await this.refreshModelStatus();
+  }
+
   async refreshModelStatus(): Promise<boolean> {
     try {
       void purgeObsoleteV2StorageOnce();
@@ -833,20 +882,32 @@ export class TilawaWebEngine {
         this.hasStoredTier("lite"),
         this.hasStoredVerifier(),
       ]);
-      const cachedTier: TilawaModelTierId | null = hasFull
-        ? "full"
-        : hasLite
-          ? "lite"
-          : null;
-      const ready = cachedTier !== null;
+      const preferred = this._state.preferredTier;
+      const cachedTier: TilawaModelTierId | null =
+        preferred === "lite"
+          ? hasLite
+            ? "lite"
+            : hasFull
+              ? "full"
+              : null
+          : hasFull
+            ? "full"
+            : hasLite
+              ? "lite"
+              : null;
+      const preferredReady = preferred === "full" ? hasFull : hasLite;
       this.updateState((s) => ({
         ...s,
-        isModelDownloaded: ready,
+        isModelDownloaded: preferredReady,
         cachedTier,
         isWordVerifierReady: Boolean(this.wordVerifier) || hasVerifier,
-        isWarmReady: Boolean(this.engine && this.referenceIndex),
+        isWarmReady: Boolean(
+          this.engine &&
+            this.referenceIndex &&
+            this.loadedEngineTier === preferred
+        ),
       }));
-      return ready;
+      return preferredReady;
     } catch {
       return false;
     }
@@ -872,7 +933,7 @@ export class TilawaWebEngine {
         const refP = this.ensureReferenceLoaded(rt);
         const ready = await this.refreshModelStatus();
         await refP;
-        if (ready) {
+        if (ready || this._state.cachedTier !== null) {
           await this.ensureEngineInitialized();
         }
       } catch {
@@ -1028,16 +1089,21 @@ export class TilawaWebEngine {
     bytes: Uint8Array;
     tierId: TilawaModelTierId;
   } | null> {
-    if (this.memoryModel) return this.memoryModel;
+    const preferred = this._state.preferredTier;
+    if (this.memoryModel && this.memoryModel.tierId === preferred) {
+      return this.memoryModel;
+    }
 
-    for (const tierId of ["full", "lite"] as const) {
+    const order: readonly TilawaModelTierId[] =
+      preferred === "lite" ? ["lite", "full"] : ["full", "lite"];
+    for (const tierId of order) {
       const bytes = await this.readCachedBinaryBytes(MODEL_SPECS[tierId], tierId);
       if (bytes) {
         this.memoryModel = { bytes, tierId };
         return this.memoryModel;
       }
     }
-    return null;
+    return this.memoryModel;
   }
 
   private async fetchVerifiedBinary(
@@ -1145,10 +1211,11 @@ export class TilawaWebEngine {
   }
 
   async downloadModel(
-    tierId: TilawaModelTierId = "lite",
+    tierId: TilawaModelTierId = this._state.preferredTier,
     onComplete?: (ok: boolean) => void
   ): Promise<boolean> {
     if (this._state.isDownloadingModel) return false;
+    this.savePreferredTier(tierId);
     const spec = MODEL_SPECS[tierId];
 
     // Check if BOTH this tracker tier and the V5 Tajweed word verifier are already stored
@@ -1157,12 +1224,22 @@ export class TilawaWebEngine {
       this.hasStoredVerifier(),
     ]);
     if (alreadyStoredTier && alreadyStoredVerifier) {
+      if (this.memoryModel && this.memoryModel.tierId !== tierId) {
+        this.memoryModel = null;
+      }
+      if (this.backend && this.loadedEngineTier !== tierId) {
+        await this.backend.release().catch(() => {});
+        this.backend = null;
+        this.engine = null;
+        this.loadedEngineTier = null;
+        this.initPromise = null;
+      }
       this.updateState((s) => ({
         ...s,
+        preferredTier: tierId,
         isModelDownloaded: true,
         isWordVerifierReady: true,
-        cachedTier:
-          tierId === "full" || s.cachedTier !== "full" ? tierId : "full",
+        cachedTier: tierId,
         downloadProgress: 1,
         downloadError: null,
       }));
@@ -1260,9 +1337,9 @@ export class TilawaWebEngine {
       this.downloadAbort = null;
       this.updateState((s) => ({
         ...s,
+        preferredTier: tierId,
         isModelDownloaded: true,
-        cachedTier:
-          tierId === "full" || s.cachedTier !== "full" ? tierId : "full",
+        cachedTier: tierId,
         isWordVerifierReady: verifierReady,
         isDownloadingModel: false,
         downloadingTier: null,
@@ -1639,8 +1716,31 @@ export class TilawaWebEngine {
   }
 
   private async ensureEngineInitialized(): Promise<void> {
-    if (this.engine && this.referenceIndex) return;
+    if (
+      this.engine &&
+      this.referenceIndex &&
+      this.loadedEngineTier === this._state.preferredTier
+    ) {
+      return;
+    }
     if (this.initPromise) return this.initPromise;
+    if (
+      this.engine &&
+      this.loadedEngineTier &&
+      this.loadedEngineTier !== this._state.preferredTier
+    ) {
+      const hasPreferred = await this.hasStoredTier(this._state.preferredTier);
+      if (!hasPreferred && this.referenceIndex) {
+        return;
+      }
+      if (this.backend) {
+        await this.backend.release().catch(() => {});
+        this.backend = null;
+      }
+      this.engine = null;
+      this.loadedEngineTier = null;
+      this.memoryModel = null;
+    }
 
     this.initPromise = (async () => {
       const rtPromise = loadTilawaRuntime();
@@ -1744,10 +1844,10 @@ export class TilawaWebEngine {
 
       this.updateState((s) => ({
         ...s,
-        isModelDownloaded: true,
+        isModelDownloaded: cached.tierId === s.preferredTier,
         cachedTier: cached.tierId,
         isWordVerifierReady: Boolean(this.wordVerifier),
-        isWarmReady: true,
+        isWarmReady: cached.tierId === s.preferredTier,
       }));
     })().catch((err) => {
       this.initPromise = null;
@@ -1806,8 +1906,9 @@ export class TilawaWebEngine {
               : [surahId]
           );
 
-    const useFreeTracker =
-      allowFreeJump || (allowedSet !== null && allowedSet.size > 1);
+    // Keep `startMemorization` active even on multi-Surah Wirds so `declaredStart` and `omissionDue` stay crisp;
+    // `RecitationGuard` + `sessionAllowedSurahs` automatically hand off when crossing into the next Wird Surah!
+    const useFreeTracker = allowFreeJump;
 
     const enablePronunciation = options?.disablePronunciation
       ? false
@@ -1827,6 +1928,9 @@ export class TilawaWebEngine {
       ? this.engine.startFreeRecitation(policy)
       : this.engine.startMemorization({ surah: surahId, fromAyah, toAyah }, policy);
 
+    this.sessionDeclaredSurahId = useFreeTracker ? null : surahId;
+    this.sessionAllowedSurahs = allowedSet;
+
     const guard = new rt.RecitationGuard(this.referenceIndex.words, {
       surah: allowedSet,
     });
@@ -1834,7 +1938,10 @@ export class TilawaWebEngine {
     return { sess, guard };
   }
 
-  private swapActiveSession(ctx: TilawaListeningContext): void {
+  private swapActiveSession(
+    ctx: TilawaListeningContext,
+    options?: { preserveWord?: TilawaWordPosition | null }
+  ): void {
     if (!this.runtime || !this.engine || !this.referenceIndex) return;
     if (this.unsubSession) {
       this.unsubSession();
@@ -1851,8 +1958,9 @@ export class TilawaWebEngine {
     }
 
     this.activeContext = ctx;
-    this.hasLockedInSession = false;
-    this.lastLockedWord = null;
+    const preserved = options?.preserveWord ?? null;
+    this.hasLockedInSession = Boolean(preserved);
+    this.lastLockedWord = preserved;
 
     const { sess, guard } = this.buildSessionForContext(this.runtime, ctx);
     this.session = sess;
@@ -1863,8 +1971,8 @@ export class TilawaWebEngine {
     this.updateState((s) => ({
       ...s,
       isFreeMode: Boolean(ctx.allowFreeJump),
-      trackingState: "acquiring",
-      activeWord: null,
+      trackingState: preserved ? "locked" : "acquiring",
+      activeWord: preserved,
       engineError: null,
     }));
   }
@@ -1952,13 +2060,15 @@ export class TilawaWebEngine {
 
     const usesSystemAudio =
       desiredMode === "mic+system" || desiredMode === "system";
-    const needsFirstTimeDownload =
-      !this._state.isModelDownloaded && !this.memoryModel;
+    const desiredTier = this._state.preferredTier;
+    const needsPreferredDownload =
+      !this._state.isModelDownloaded &&
+      this.memoryModel?.tierId !== desiredTier;
 
-    // For system audio (getDisplayMedia), acquire immediately inside the user tap gesture BEFORE any async model download
-    // so Chromium transient user activation never expires!
+    // Acquire microphone / system audio immediately inside the user tap gesture BEFORE any async model download
+    // so browser user activation never expires and recitation starts on the very first tap!
     let preAcquiredAudio: GestureAudioHandle | null = null;
-    if (usesSystemAudio) {
+    if (usesSystemAudio || needsPreferredDownload) {
       try {
         preAcquiredAudio = await this.acquireGestureAudio(desiredMode);
       } catch (err) {
@@ -1972,12 +2082,18 @@ export class TilawaWebEngine {
       }
     }
 
-    if (needsFirstTimeDownload) {
-      const stored =
-        (await this.hasStoredTier("full")) ||
-        (await this.hasStoredTier("lite"));
-      if (!stored) {
-        const ok = await this.downloadModel("lite");
+    if (needsPreferredDownload) {
+      const hasDesired = await this.hasStoredTier(desiredTier);
+      if (!hasDesired) {
+        let ok = await this.downloadModel(desiredTier);
+        // Offline fallback: if Studio ("full") download cannot reach CDN offline, gracefully use bundled/cached "lite"!
+        if (!ok && desiredTier === "full") {
+          const hasLiteFallback = await this.hasStoredTier("lite");
+          ok = hasLiteFallback || (await this.downloadModel("lite"));
+          if (ok) {
+            this.savePreferredTier("full");
+          }
+        }
         if (!ok) {
           if (preAcquiredAudio) {
             this.disposeGestureAudioHandle(preAcquiredAudio);
@@ -2000,7 +2116,7 @@ export class TilawaWebEngine {
         if (gestureAudio.ctx.state === "suspended") {
           await gestureAudio.ctx.resume().catch(() => {});
         }
-        if (needsFirstTimeDownload && gestureAudio.ctx.state !== "running") {
+        if (needsPreferredDownload && gestureAudio.ctx.state !== "running") {
           // iOS Safari expired user activation during multi-second first-time download; engine is now 100% warm for immediate next tap
           this.disposeGestureAudioHandle(gestureAudio);
           return;
@@ -2403,6 +2519,16 @@ export class TilawaWebEngine {
       if (validPos) {
         this.lastLockedWord = validPos;
       }
+      const crossedIntoNextWirdSurah =
+        Boolean(
+          validPos &&
+            this.activeContext &&
+            !this.activeContext.allowFreeJump &&
+            this.sessionDeclaredSurahId !== null &&
+            validPos.surah !== this.sessionDeclaredSurahId &&
+            this.sessionAllowedSurahs !== null &&
+            this.sessionAllowedSurahs.has(validPos.surah)
+        );
       this.updateState((current) => {
         const nextWord = validPos ?? current.activeWord;
         const wordUnchanged = nextWord?.wordKey === current.activeWord?.wordKey;
@@ -2420,6 +2546,21 @@ export class TilawaWebEngine {
           activeWord: nextWord,
         };
       });
+      if (crossedIntoNextWirdSurah && validPos && this.activeContext) {
+        const rangeForNewSurah = this.activeContext.priorRanges?.find(
+          (r) => r.from.surah === validPos.surah
+        );
+        this.swapActiveSession(
+          {
+            ...this.activeContext,
+            surahId: validPos.surah,
+            anchorAyah: validPos.ayah,
+            fromAyah: rangeForNewSurah ? Math.max(1, rangeForNewSurah.from.ayah - 1) : 1,
+            toAyah: rangeForNewSurah?.to.ayah,
+          },
+          { preserveWord: validPos }
+        );
+      }
     } else if (ev.type === "checker") {
       const id = ev.id ?? "";
       const stateStr = ev.state ?? "";
@@ -2513,8 +2654,12 @@ export class TilawaWebEngine {
     onWord: (pos: TilawaWordPosition) => void
   ): Promise<ExternalAudioTrackerHandle> {
     const ready = await this.refreshModelStatus();
-    if (!ready) {
-      const ok = await this.downloadModel("lite");
+    if (!ready && this._state.cachedTier === null) {
+      const desired = this._state.preferredTier;
+      let ok = await this.downloadModel(desired);
+      if (!ok && desired === "full") {
+        ok = (await this.hasStoredTier("lite")) || (await this.downloadModel("lite"));
+      }
       if (!ok) throw new Error("Could not load voice model");
     }
     await this.ensureEngineInitialized();
@@ -2792,6 +2937,7 @@ function getReaderTilawaSlice(): TilawaUiState {
   if (
     cachedReaderTilawaSlice &&
     cachedReaderTilawaSlice.isModelDownloaded === s.isModelDownloaded &&
+    cachedReaderTilawaSlice.preferredTier === s.preferredTier &&
     cachedReaderTilawaSlice.cachedTier === s.cachedTier &&
     cachedReaderTilawaSlice.isWordVerifierReady === s.isWordVerifierReady &&
     cachedReaderTilawaSlice.tajweedMistakesEnabled === s.tajweedMistakesEnabled &&

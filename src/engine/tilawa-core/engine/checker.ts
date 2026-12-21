@@ -452,6 +452,11 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
   const watching = new Set<string>();
   /** Latest locked word. A span that the cursor has left falls back to the copy it is on. */
   let cursor = -1;
+  let lastLockedEnd = -1;
+  let lastLockedRunStart = -1;
+  let passReadUpTo = -1;
+  let maxVisitedWord = -1;
+  let reanchorExactStart = false;
   /**
    * Ayahs the alignment has actually read, and ayahs the tracker has locked, so a never-read ayah between
    * two committed locks can be judged by the closed read-versus-skip forward sum. Cleared when the lock drops.
@@ -2773,6 +2778,7 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
     // cannot be located or reported; without this its index is out of range and the session dies.
     for (const wi of [...issues.keys()]) if (wi >= words.length) issues.delete(wi);
     furthest = Math.max(furthest, reached);
+    maxVisitedWord = Math.max(maxVisitedWord, furthest, cursor);
     for (const [wi, o] of [...open]) {
       const now = issues.get(wi);
       if (!now) {
@@ -2916,14 +2922,46 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
       trackerLocked = true;
       const start = wordIndex(p.observed[0].span.start);
       const end = wordIndex(p.observed[0].word);
+      const prevEnd = p.hold === "start" ? -1 : lastLockedEnd;
+      const prevRunStart = p.hold === "start" ? -1 : lastLockedRunStart;
+      const prevPassReadUpTo = p.hold === "start" ? -1 : passReadUpTo;
+      if (p.hold !== "start" && start >= 0 && end >= 0) {
+        lastLockedEnd = end;
+        lastLockedRunStart = start;
+        if (end > maxVisitedWord) maxVisitedWord = end;
+        // Advance `passReadUpTo` on in-order progress (<= 2 words) or a multi-word forward run, NOT a 1-word forward wrong-word excursion.
+        if (passReadUpTo < 0 || (end > passReadUpTo && (end - passReadUpTo <= 2 || end - start >= 1))) {
+          passReadUpTo = end;
+        }
+      }
       if (latched && !passage) {
         passage = { from: start, to: end };
         declared = true;
         next = start;
         continue;
       }
+      const checkIntraWindowBackward = (): boolean => {
+        if (anchor === null || p.hold === "start" || prevEnd < 0 || prevPassReadUpTo < 0 || start < 0 || end < 0) return false;
+        const repeatedSameCompletedWord =
+          end === prevEnd &&
+          end <= prevPassReadUpTo &&
+          start !== prevRunStart &&
+          start === end &&
+          (decided.has(end) || queuedPronWords.has(`${occurrence}:wv:${end}`));
+        const genuineBackwardRepeat = end < prevEnd && end < prevPassReadUpTo && start <= prevPassReadUpTo;
+        if (!(genuineBackwardRepeat || repeatedSameCompletedWord)) return false;
+        reanchorBackwardRepeat(start, end, out);
+        passReadUpTo = end;
+        next = start;
+        return true;
+      };
       if (declared) {
-        if (end - start + 1 < JUMP_WORDS || !offPassage(start) || !offPassage(end) || fitsPassage(start, end)) continue;
+        const isDeliberateOffPassageJump =
+          end - start + 1 >= JUMP_WORDS && offPassage(start) && offPassage(end) && !fitsPassage(start, end);
+        if (!isDeliberateOffPassageJump) {
+          checkIntraWindowBackward();
+          continue;
+        }
         if (latched) passage = { from: start, to: end };
         else declared = false;
         if (anchor !== null) dropAnchor(out);
@@ -2942,6 +2980,8 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
         // A jump the window can't follow: start over where the tracker went.
         dropAnchor(out);
         next = start;
+      } else {
+        checkIntraWindowBackward();
       }
     }
     return next;
@@ -2952,12 +2992,78 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
    * a review loop in a long session). Those words are judged afresh, and their old skip spans no longer dedupe.
    */
   const newOccurrencePass = (from: number) => {
-    let again = false;
+    let again = maxVisitedWord >= from;
     for (const wi of [...decided]) if (wi >= from) (decided.delete(wi), (again = true));
+    if (!again) {
+      const prefix = `${occurrence}:wv:`;
+      for (const qk of queuedPronWords) {
+        if (qk.startsWith(prefix) && Number(qk.slice(prefix.length)) >= from) {
+          again = true;
+          break;
+        }
+      }
+    }
     if (!again) return;
     occurrence++;
     for (let i = confirmedSkips.length - 1; i >= 0; i--) if (confirmedSkips[i].last >= from) confirmedSkips.splice(i, 1);
     for (const a of [...ledgerDone]) if (a >= ayahOf[from]) ledgerDone.delete(a);
+    for (const a of [...readAyah.keys()]) if (a >= ayahOf[from]) readAyah.delete(a);
+    for (const a of [...lockedAyah.keys()]) if (a >= ayahOf[from]) lockedAyah.delete(a);
+    for (const [wi] of [...ledgerIssues]) if (wi >= from) ledgerIssues.delete(wi);
+    for (const [wi] of [...ledgerSpans]) if (wi >= from) ledgerSpans.delete(wi);
+    if (settled >= ayahOf[from]) settled = ayahOf[from] - 1;
+    pendingGap = null;
+  };
+
+  /**
+   * Re-anchor cleanly when the reciter rewinds backward inside the current passage/window to re-read earlier words.
+   * Without re-anchoring, Pass 1's clean `right` / `visits` / `queuedPronWords` in the 240-phoneme window would mask
+   * both memorization mistakes and V5 Tajweed/pronunciation mistakes made during the repeat pass.
+   */
+  const reanchorBackwardRepeat = (start: number, end: number, out: CheckerEvent[]) => {
+    if (anchor !== null && obs.length) {
+      const preWindow = obs;
+      const preMeasured = measureDurations(preWindow, true);
+      if (pronunciationCfg) judgePronunciation(out, preMeasured, true, preWindow);
+    }
+    for (const [wi, o] of [...open]) {
+      if (o.issue.last < start) {
+        if (!heldSlot(o.issue.word)) decide(o, out);
+      } else {
+        open.delete(wi);
+        ledgerIssues.delete(wi);
+        ledgerSpans.delete(wi);
+        out.push(event(o, "resolved"));
+      }
+    }
+    // Strip all Pass-1 phonemes so earlier visits cannot repopulate `right` or mask mistakes on the repeat pass.
+    let pass1Cut = 0;
+    for (const s of steps) {
+      if (s.op !== "diag" || s.obs >= obs.length) continue;
+      const wi = index.wordAt(s.ref);
+      if ((wi > end || wi < start) && ref[s.ref] === obs[s.obs]?.p) {
+        pass1Cut = Math.max(pass1Cut, s.obs + 1);
+      }
+    }
+    let pauseCut = 0;
+    if (frameMs > 0) {
+      for (let k = obs.length - 1; k >= 1; k--) {
+        if ((obs[k]!.start - (obs[k - 1]!.end + 1)) * frameMs >= 120) {
+          pauseCut = k;
+          break;
+        }
+      }
+    }
+    const span = Math.max(2, words[end].end - words[start].start);
+    const capCut = Math.max(0, obs.length - span);
+    const cut = Math.min(obs.length, Math.max(pass1Cut, pauseCut, capCut));
+    obs = obs.slice(cut);
+    anchor = null;
+    furthest = -1;
+    reanchorExactStart = true;
+    if (latched && passage) {
+      passage.from = Math.min(passage.from, start);
+    }
   };
 
   const isPausedBetween = (
@@ -3196,9 +3302,6 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
       const { wordSpans } = stepWordSpans(alignedObs);
       for (const [wi, at] of heardAt) {
         if (!at.length || open.has(wi) || decided.has(wi)) continue;
-        // Wait until the next word has landed (or end of session) so right context is present inside the 3-word crop.
-        const nextWordReady = wi + 1 < words.length && words[wi + 1].surah === words[wi].surah && heardAt.has(wi + 1) && reached >= words[wi + 1].end - 1;
-        if (!final && !nextWordReady && reached < words[wi].end + 2) continue;
         const qk = `${occurrence}:wv:${wi}`;
         if (queuedPronWords.has(qk)) continue;
         const span = wordSpans.get(wi);
@@ -3206,9 +3309,26 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
         const ai = ayahOf[wi];
         const isAyahFirst = wi === ayahFirst[ai];
         const isAyahLast = wi === ayahLast[ai];
+        const wordEndReached =
+          !broken.has(wi) &&
+          (span.lastRef >= words[wi].end - 1 ||
+            (span.lastRef === words[wi].end - 2 && "aiu".includes(ref[words[wi].end - 1] ?? "")));
+        const lastEnd40 = alignedObs[span.lastObs].end + 1;
+        const currentEnd40 = frames && frames.startFrame >= 0 ? frames.endFrame : (heads.hasAny ? (heads.auxEnd >> 1) : 0);
+        const trailingGapMs = frameMs > 0 && currentEnd40 > lastEnd40 ? (currentEnd40 - lastEnd40) * frameMs : 0;
+        const trailingSilMs = currentEnd40 > lastEnd40 ? heads.maxSilenceSpanMs(lastEnd40, currentEnd40) : null;
+        const trailingPaused =
+          span.nextFirstObs < 0 &&
+          wordEndReached &&
+          trailingGapMs >= (isAyahLast ? 240 : 320) &&
+          (trailingSilMs === null || trailingSilMs >= (isAyahLast ? 160 : 220));
+        // Wait until the next word has landed, a clear waqf/pause follows the completed word, or the session ends.
+        const nextWordReady = wi + 1 < words.length && words[wi + 1].surah === words[wi].surah && heardAt.has(wi + 1) && reached >= words[wi + 1].end - 1;
+        if (!final && !nextWordReady && !trailingPaused && reached < words[wi].end + 2) continue;
+        if (final && span.nextFirstObs < 0 && !wordEndReached && at.length < Math.max(1, (words[wi].end - words[wi].start) - 1)) continue;
         const boundary: WordBoundaryState = {
           pausedBefore: span.prevLastObs < 0 || isPausedBetween(alignedObs, span.prevLastObs, span.firstObs, isAyahFirst ? 80 : 160, isAyahFirst ? 160 : 200),
-          pausedAfter: span.nextFirstObs < 0 ? final : isPausedBetween(alignedObs, span.lastObs, span.nextFirstObs, isAyahLast ? 80 : 160, isAyahLast ? 160 : 200),
+          pausedAfter: span.nextFirstObs < 0 ? (final || trailingPaused) : isPausedBetween(alignedObs, span.lastObs, span.nextFirstObs, isAyahLast ? 80 : 160, isAyahLast ? 160 : 200),
           waslVowel: waslVowelAfter(alignedObs, span.lastObs),
         };
         const prevAt = !boundary.pausedBefore && wi > 0 && words[wi - 1].surah === words[wi].surah ? heardAt.get(wi - 1) : undefined;
@@ -3324,14 +3444,23 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
       fromLock = false;
       furthest = -1;
     } else if (anchor === null && next !== null) {
+      const exactBackward = reanchorExactStart;
+      reanchorExactStart = false;
       if (occurrencesOn) newOccurrencePass(next);
       anchor = next;
-      const end = events.filter((e): e is PositionEvent => e.type === "position").at(-1)!.observed[0].word;
-      const endWord = wordIndex(end);
-      const span = words[endWord].end - words[next].start;
-      lead = Math.max(0, obs.length - span - 4);
-      fromLock = true;
+      const lockedEv = events.filter((e): e is PositionEvent => e.type === "position" && e.state === "locked" && !!e.observed[0]).at(-1);
+      const endWord = lockedEv ? wordIndex(lockedEv.observed[0].word) : next;
+      const span = words[Math.max(next, endWord)].end - words[next].start;
+      // On a single-word backward jump (`endWord === next`), only ~3-4 onset phonemes of `next` have landed so far;
+      // extending `lead` to `obs.length - 3` lets `OP_LEAD` absorb all pre-jump Pass-1 tail phonemes cleanly at `a0`.
+      const spokenFloor = exactBackward
+        ? (endWord > next ? (words[endWord - 1].end - words[next].start) + 3 : 3)
+        : span + 4;
+      lead = Math.max(0, obs.length - spokenFloor);
+      fromLock = !exactBackward;
       furthest = v3 ? Math.max(next, endWord) : -1;
+      passReadUpTo = Math.max(next, endWord);
+      maxVisitedWord = Math.max(maxVisitedWord, furthest);
     }
   };
 
