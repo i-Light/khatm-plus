@@ -67,6 +67,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
   const [pullPhase, setPullPhase] = useState<PullPhase>("idle");
 
   const peekCardRef = useRef<HTMLDivElement | null>(null);
+  const [measuredPeekW, setMeasuredPeekW] = useState<number>(0);
   const progressBarWrapRef = useRef<HTMLDivElement | null>(null);
   const progressBarFillRef = useRef<HTMLDivElement | null>(null);
   const gaugeRingRef = useRef<SVGCircleElement | null>(null);
@@ -84,6 +85,23 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
   // Sync font readiness immediately during render AND load if missing
   const isNextPeekFontReady =
     peekFontReady && quranRepo.isFontLoaded(nextPeekPage);
+
+  // Track actual inner width of peekCardRef so Mushaf preview lines never stretch or mismatch container width
+  useEffect(() => {
+    const el = peekCardRef.current;
+    if (!el) return;
+    const sync = () => {
+      const innerW = Math.max(0, Math.floor(el.clientWidth - 20));
+      if (innerW > 0) {
+        setMeasuredPeekW((prev) => (Math.abs(prev - innerW) >= 1 ? innerW : prev));
+      }
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Reset pull state whenever the unlocked page list advances
   useEffect(() => {
@@ -413,23 +431,32 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
     [peekFirstVerse]
   );
 
+  const peekLineWidthPx = useMemo(
+    () =>
+      measuredPeekW > 0
+        ? Math.max(220, measuredPeekW)
+        : Math.max(220, Math.min(1080, containerWidth) - 24),
+    [measuredPeekW, containerWidth]
+  );
+  const peekFontSizePx = Math.min(fontSizeSp, 40);
+
   const peekMushafLines = useMemo(() => {
     if (
       readerMode !== "mushaf" ||
       !isNextPeekFontReady ||
       peekVerses.length === 0 ||
-      containerWidth <= 0
+      peekLineWidthPx <= 0
     ) {
       return [];
     }
-    const sampleVerses = peekVerses.slice(0, 4);
+    const sampleVerses = peekVerses.slice(0, 5);
     const lines = buildCenteredSurahLines(
       sampleVerses,
-      Math.min(fontSizeSp, 34),
-      Math.min(620, containerWidth)
+      peekFontSizePx,
+      peekLineWidthPx
     );
     return lines.slice(0, 3);
-  }, [readerMode, isNextPeekFontReady, peekVerses, fontSizeSp, containerWidth]);
+  }, [readerMode, isNextPeekFontReady, peekVerses, peekFontSizePx, peekLineWidthPx]);
 
   const firstPg = effectivePages[0] ?? 1;
   const lastPg = effectivePages[effectivePages.length - 1] ?? firstPg;
@@ -675,8 +702,9 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
                 <div style={{ width: "100%", padding: "0 12px" }}>
                   <SurahOrnamentHeaderBanner
                     surah={peekSurah}
-                    availableWidthPx={Math.min(580, containerWidth - 44)}
+                    availableWidthPx={Math.max(180, peekLineWidthPx - 24)}
                     isDarkTheme={colors.isDark}
+                    themeId={colors.themeId}
                     onTap={() => {}}
                   />
                 </div>
@@ -686,8 +714,8 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
                   <TajweedCenteredLineRow
                     key={`peek_${nextPeekPage}_${ln.lineIndex}`}
                     line={ln}
-                    widthPx={Math.min(600, Math.max(220, containerWidth - 24))}
-                    fontSizePx={Math.min(fontSizeSp, 34)}
+                    widthPx={peekLineWidthPx}
+                    fontSizePx={peekFontSizePx}
                     selectedVerseKey={null}
                     bookmarkedVerseNums={EMPTY_BOOKMARK_SET}
                     isDarkTheme={colors.isDark}

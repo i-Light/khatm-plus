@@ -624,9 +624,11 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
       <canvas
         ref={canvasRef}
         style={{
-          width: "100%",
+          width: `${widthPx}px`,
+          maxWidth: "100%",
           height: `${rowHeight}px`,
           display: "block",
+          margin: "0 auto",
           cursor: "pointer",
           touchAction: "pan-y",
           userSelect: "none",
