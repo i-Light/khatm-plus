@@ -1697,7 +1697,7 @@ function drawLiveWordLensCard(params: {
   ctx.font = `800 24px system-ui, sans-serif`;
   ctx.fillStyle = pal.goldBright;
   ctx.fillText(
-    toWesternNumerals(`◆ عدسة الكلمة • الآية ${activeAyah}`),
+    toWesternNumerals(`معنى الكلمة • الآية ${activeAyah}`),
     cardX + cardW - padX,
     cardY + 46
   );
@@ -1881,7 +1881,7 @@ export function renderShortsStudioFrame(params: {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = pal.goldBright;
-      const hookLines = wrapTextLines(ctx, `✨ ${cleanHook}`, pillW - 56, 1);
+      const hookLines = wrapTextLines(ctx, cleanHook, pillW - 56, 1);
       ctx.fillText(hookLines[0] ?? cleanHook, 540, pillY + pillH * 0.52);
       ctx.restore();
     }

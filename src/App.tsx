@@ -16,6 +16,8 @@ import {
 import { useWordAudioState, wordAudioService } from "./engine/wordAudioService";
 import type { ActiveWirdReaderSlot } from "./components/ContinuousReaderScreen";
 import { UnifiedHomeScreen } from "./components/UnifiedHomeScreen";
+import { UiIcon } from "./components/UiIcons";
+import { FONT_WEIGHT, RADIUS, SPACING, syncThemeCssTokens } from "./styles/tokens";
 
 const FirstTimeOnboardingModal = React.lazy(() =>
   import("./components/FirstTimeOnboardingModal").then((m) => ({
@@ -491,22 +493,10 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Sync CSS custom properties & document direction/lang
+  // Sync centralized design tokens & document direction/lang
   useEffect(() => {
+    syncThemeCssTokens(colors);
     const root = document.documentElement;
-    root.style.setProperty("--bg", colors.background);
-    root.style.setProperty("--card", colors.cardSurface);
-    root.style.setProperty("--border", colors.cardBorder);
-    root.style.setProperty("--text", colors.textPrimary);
-    root.style.setProperty("--subtle", colors.textSubtle);
-    root.style.setProperty("--emerald", colors.accentEmerald);
-    root.style.setProperty("--gold", colors.accentGold);
-    root.style.setProperty("--pill", colors.pillBackground);
-    root.style.setProperty("--pill-border", colors.pillBorder);
-
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute("content", colors.background);
-
     root.lang = isArabic ? "ar" : "en";
     root.dir = isArabic ? "rtl" : "ltr";
   }, [colors, isArabic]);
@@ -2354,51 +2344,53 @@ export const App: React.FC = () => {
             data-testid="background-offline-progress-pill"
             style={{
               position: "fixed",
-              bottom: "calc(82px + env(safe-area-inset-bottom, 0px))",
-              insetInlineEnd: 14,
+              bottom: "calc(80px + env(safe-area-inset-bottom, 0px))",
+              insetInlineEnd: SPACING.lg,
               zIndex: 108,
-              borderRadius: 999,
-              padding: "7px 13px",
+              borderRadius: RADIUS.control,
+              padding: "8px 12px",
               backgroundColor: colors.cardSurface,
-              border: `1.2px solid ${colors.accentEmerald}88`,
-              boxShadow: "0 10px 28px rgba(0, 0, 0, 0.42)",
+              border: `1px solid ${colors.cardBorder}`,
+              boxShadow: colors.topHighlight,
               display: "inline-flex",
               alignItems: "center",
-              gap: 9,
-              fontSize: 11.6,
-              fontWeight: 850,
+              gap: SPACING.sm,
+              fontSize: 12,
+              fontWeight: FONT_WEIGHT.medium,
               color: colors.textPrimary,
             }}
           >
-            <span style={{ color: colors.accentEmerald }}>⬇</span>
+            <span style={{ color: colors.accentEmerald, display: "inline-flex" }}>
+              <UiIcon name="download" size={16} />
+            </span>
             <span>
               {offlineSnap.isDownloading
-                ? isArabic
-                  ? `حفظ المصحف أوفلاين ${Math.round(offlineSnap.progress * 100)}%`
-                  : `Saving offline ${Math.round(offlineSnap.progress * 100)}%`
-                : isArabic
-                  ? `حفظ نطق الكلمات ${Math.round(wordAudioSnap.precacheProgress * 100)}%`
-                  : `Caching word audio ${Math.round(wordAudioSnap.precacheProgress * 100)}%`}
+                ? strings.ui.savingMushafOffline(Math.round(offlineSnap.progress * 100))
+                : strings.ui.savingWordAudioOffline(
+                    Math.round(wordAudioSnap.precacheProgress * 100)
+                  )}
             </span>
             <button
               type="button"
+              className="qt-tap-btn"
               onClick={() => {
                 offlineManager.cancelDownload();
                 wordAudioService.cancelPrecache();
               }}
-              aria-label={isArabic ? "إيقاف" : "Cancel"}
+              aria-label={strings.historyCancel}
               style={{
-                width: 20,
-                height: 20,
-                borderRadius: "50%",
+                width: 24,
+                height: 24,
+                borderRadius: RADIUS.tag,
                 padding: 0,
                 backgroundColor: colors.pillBackground,
                 color: colors.textSubtle,
-                fontSize: 10.5,
-                fontWeight: 900,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
               }}
             >
-              ✕
+              <UiIcon name="close" size={14} />
             </button>
           </div>
         )}
@@ -2428,56 +2420,60 @@ export const App: React.FC = () => {
           }}
         >
           <div
+            className="qt-section-enter"
             style={{
               width: "100%",
-              maxWidth: 460,
+              maxWidth: 440,
               pointerEvents: "auto",
-              borderRadius: 20,
+              borderRadius: RADIUS.card,
               backgroundColor: colors.cardSurface,
-              border: `1.4px solid ${colors.accentEmerald}88`,
-              boxShadow:
-                "0 18px 42px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255,255,255,0.06)",
-              padding: "14px 15px",
+              border: `1px solid ${colors.cardBorder}`,
+              boxShadow: `0 12px 32px rgba(0, 0, 0, 0.36), ${colors.topHighlight}`,
+              padding: SPACING.lg,
               display: "flex",
               flexDirection: "column",
-              gap: 10,
+              gap: SPACING.md,
             }}
           >
             <div
               style={{
                 display: "flex",
                 alignItems: "flex-start",
-                justifyContent: "space-between",
-                gap: 10,
+                gap: SPACING.sm,
               }}
             >
-              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <span
+                style={{
+                  color: colors.textSecondary,
+                  display: "inline-flex",
+                  marginTop: 2,
+                }}
+              >
+                <UiIcon name="bell" size={18} />
+              </span>
+              <div style={{ display: "flex", flexDirection: "column", gap: SPACING.xs }}>
                 <div
                   style={{
-                    fontSize: 14.2,
-                    fontWeight: 900,
+                    fontSize: 14,
+                    fontWeight: FONT_WEIGHT.semibold,
                     color: colors.textPrimary,
                   }}
                 >
-                  {isArabic
-                    ? "🔔 تقبّل الله! هل تودّ تفعيل تنبيهات الأوراد؟"
-                    : "🔔 Masha'Allah! Enable Prayer Wird Reminders?"}
+                  {strings.ui.reminderPromptTitle}
                 </div>
                 <div
                   style={{
-                    fontSize: 12,
-                    lineHeight: 1.45,
-                    color: colors.textSubtle,
+                    fontSize: 13,
+                    lineHeight: 1.55,
+                    color: colors.textSecondary,
                   }}
                 >
-                  {isArabic
-                    ? "نذكّرك بهدوء بموعد وردك بعد كل صلاة حسب مواقيت مدينتك لتبقى مواظباً على ختمتك."
-                    : "Get gentle post-prayer reminders timed to your local prayer schedule so you stay consistent with your Khatm."}
+                  {strings.ui.reminderPromptBody}
                 </div>
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", gap: SPACING.sm }}>
               <button
                 type="button"
                 data-testid="accept-first-reminder-prompt-btn"
@@ -2498,28 +2494,28 @@ export const App: React.FC = () => {
                     setQueuedAlarms(alarms);
                     showToast(
                       isArabic
-                        ? "تم تفعيل تنبيهات الأوراد بنجاح"
-                        : "Prayer Wird reminders activated"
+                        ? "تم تفعيل تذكير الورد"
+                        : "Wird reminders enabled"
                     );
                   } else if (res === "denied") {
                     showToast(
                       isArabic
-                        ? "التنبيهات محظورة من المتصفح — يمكنك تفعيلها من إعدادات الموقع"
+                        ? "الإشعارات غير مفعلة في إعدادات المتصفح"
                         : "Notifications blocked in browser settings"
                     );
                   }
                 }}
                 style={{
                   flex: 1,
-                  minHeight: 38,
-                  borderRadius: 11,
-                  background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
-                  color: "#FFFFFF",
-                  fontSize: 12.6,
-                  fontWeight: 850,
+                  minHeight: 36,
+                  borderRadius: RADIUS.control,
+                  backgroundColor: colors.accentEmerald,
+                  color: colors.onAccent,
+                  fontSize: 13,
+                  fontWeight: FONT_WEIGHT.semibold,
                 }}
               >
-                {isArabic ? "تفعيل التنبيهات" : "Enable Reminders"}
+                {strings.ui.reminderEnableBtn}
               </button>
 
               <button
@@ -2534,17 +2530,17 @@ export const App: React.FC = () => {
                   }));
                 }}
                 style={{
-                  minHeight: 38,
-                  padding: "0 13px",
-                  borderRadius: 11,
+                  minHeight: 36,
+                  padding: "0 16px",
+                  borderRadius: RADIUS.control,
                   backgroundColor: colors.pillBackground,
                   border: `1px solid ${colors.pillBorder}`,
-                  color: colors.textSubtle,
-                  fontSize: 12.2,
-                  fontWeight: 750,
+                  color: colors.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FONT_WEIGHT.medium,
                 }}
               >
-                {isArabic ? "ليس الآن" : "Not Now"}
+                {strings.ui.reminderLaterBtn}
               </button>
             </div>
           </div>

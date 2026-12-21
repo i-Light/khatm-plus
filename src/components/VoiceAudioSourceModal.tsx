@@ -7,6 +7,8 @@ import {
   type TilawaMicDeviceOption,
 } from "../engine/tilawaWebEngine";
 import { useViewportTier } from "../lib/useViewportTier";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { UiIcon } from "./UiIcons";
 import {
   CheckCircleIcon,
   GroupMicSystemIcon,
@@ -191,34 +193,34 @@ export const VoiceAudioSourceModal: React.FC<VoiceAudioSourceModalProps> = ({
   }> = [
     {
       id: "mic",
-      title: isAr ? "المايك فقط (قراءتي فردياً)" : "Microphone Only (Solo)",
+      title: isAr ? "الميكروفون فقط" : "Microphone only",
       subtitle: isAr
-        ? "يسمع صوتك أنت فقط من الميكروفون — الوضع الافتراضي للجوال والكمبيوتر"
-        : "Listens only to your microphone — default for solo reading on mobile & PC",
+        ? "يتابع قراءتك من الميكروفون مباشرة"
+        : "Tracks your reading directly from your microphone",
       accent: colors.accentEmerald,
       requiresDesktopSystem: false,
     },
     {
       id: "mic+system",
       title: isAr
-        ? "المايك + صوت الويندوز (حلقة ديسكورد)"
-        : "Mic + Windows Audio (Discord Halaqah)",
+        ? "الميكروفون + صوت النظام"
+        : "Microphone + system audio",
       subtitle: isAr
-        ? "يسمع صوتك في دورك + صوت أصدقائك على الديسكورد أو الزووم لمتابعة الآيات معاً تلقائياً"
-        : "Mixes your mic with Discord / Zoom desktop audio so everyone's turn tracks automatically",
-      badge: isAr ? "قراءة جماعية" : "Group Sync",
+        ? "يدمج صوتك مع صوت المكالمة لمتابعة القراءة الجماعية"
+        : "Combines your mic with call audio for group reading",
+      badge: isAr ? "قراءة جماعية" : "Group",
       accent: colors.accentGold,
       requiresDesktopSystem: true,
     },
     {
       id: "system",
       title: isAr
-        ? "صوت الويندوز فقط (وضع المستمع)"
-        : "Windows Audio Only (Listener)",
+        ? "صوت النظام فقط"
+        : "System audio only",
       subtitle: isAr
-        ? "يتابع تلاوة الآخرين من صوت الجهاز أو الديسكورد بدون فتح المايك الخاص بك"
-        : "Tracks others reading on Discord or your PC without opening your own microphone",
-      accent: "#60A5FA",
+        ? "يتابع التلاوة الصادرة من الجهاز دون تشغيل الميكروفون"
+        : "Tracks recitation playing on your device without using your mic",
+      accent: colors.accentEmerald,
       requiresDesktopSystem: true,
     },
   ];
@@ -300,21 +302,19 @@ export const VoiceAudioSourceModal: React.FC<VoiceAudioSourceModalProps> = ({
               <VoiceModeIcon mode={draftMode} size={20} />
             </div>
             <div>
-              <div style={{ fontSize: 15.5, fontWeight: 850 }}>
-                {isAr
-                  ? "مصدر صوت التسميع والمتابعة"
-                  : "Recitation Audio Source"}
+              <div style={{ fontSize: 15.5, fontWeight: FONT_WEIGHT.semibold }}>
+                {isAr ? "مصدر الصوت" : "Audio source"}
               </div>
               <div
                 style={{
-                  fontSize: 12,
-                  color: colors.textSubtle,
+                  fontSize: 12.5,
+                  color: colors.textSecondary,
                   marginTop: 2,
                 }}
               >
                 {isAr
-                  ? "اختر المايك فقط أو ادمج صوت الويندوز لمتابعة القراءة الجماعية"
-                  : "Solo microphone or Windows + Mic mix for Discord group reading"}
+                  ? "اختر الميكروفون للقراءة الفردية أو صوت النظام للقراءة الجماعية"
+                  : "Select microphone for solo reading or system audio for group sessions"}
               </div>
             </div>
           </div>
@@ -323,22 +323,21 @@ export const VoiceAudioSourceModal: React.FC<VoiceAudioSourceModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={isAr ? "إغلاق" : "Close"}
+            className="qt-tap-btn"
             style={{
               width: 32,
               height: 32,
-              borderRadius: 10,
+              borderRadius: RADIUS.control,
               backgroundColor: colors.pillBackground,
               border: `1px solid ${colors.pillBorder}`,
-              color: colors.textSubtle,
-              fontSize: 14,
-              fontWeight: 800,
-              display: "flex",
+              color: colors.textSecondary,
+              display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
               flexShrink: 0,
             }}
           >
-            ✕
+            <UiIcon name="close" size={15} />
           </button>
         </div>
 
@@ -491,8 +490,8 @@ export const VoiceAudioSourceModal: React.FC<VoiceAudioSourceModalProps> = ({
               }}
             >
               {isAr
-                ? "خطوة سريعة لالتقاط صوت الديسكورد / الويندوز:"
-                : "Quick tip to capture Discord / Windows audio:"}
+                ? "لمشاركة صوت النظام:"
+                : "To share system audio:"}
             </div>
             <div>
               {isAr
@@ -553,14 +552,14 @@ export const VoiceAudioSourceModal: React.FC<VoiceAudioSourceModalProps> = ({
           </div>
         )}
 
-        {/* Tilawa v5 On-Device Tajweed & Pronunciation Mode Toggle */}
+        {/* On-Device Tajweed & Pronunciation Mode Toggle */}
         <div
           style={{
-            borderRadius: 13,
+            borderRadius: RADIUS.card,
             backgroundColor: colors.pillBackground,
             border: `1px solid ${
               tilawaState.tajweedMistakesEnabled
-                ? "#A855F788"
+                ? colors.accentEmerald
                 : colors.pillBorder
             }`,
             padding: "10px 12px",
@@ -573,42 +572,25 @@ export const VoiceAudioSourceModal: React.FC<VoiceAudioSourceModalProps> = ({
           <div style={{ minWidth: 0 }}>
             <div
               style={{
-                fontSize: 12.4,
-                fontWeight: 850,
+                fontSize: 13,
+                fontWeight: FONT_WEIGHT.semibold,
                 color: colors.textPrimary,
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
               }}
             >
-              <span>
-                {isAr
-                  ? "تصحيح التجويد والحركات (Tilawa v5)"
-                  : "Tajweed & Pronunciation Check (v5)"}
-              </span>
-              <span
-                style={{
-                  padding: "1px 6px",
-                  borderRadius: 999,
-                  backgroundColor: "rgba(168, 85, 247, 0.2)",
-                  color: "#C084FC",
-                  fontSize: 10,
-                  fontWeight: 850,
-                }}
-              >
-                v5
-              </span>
+              {isAr
+                ? "ملاحظات التجويد والحركات"
+                : "Tajweed & vowel check"}
             </div>
             <div
               style={{
-                fontSize: 11.2,
-                color: colors.textSubtle,
+                fontSize: 11.5,
+                color: colors.textSecondary,
                 marginTop: 2,
               }}
             >
               {isAr
-                ? "يكتشف الحركات والشدّة والمد والغنّة والتفخيم والقلقلة بدون إنترنت"
-                : "Checks vowels, shadda, madd, ghunna, tafkheem & qalqalah offline"}
+                ? "ينبه على الحركات والشدة والمد والغنة والقلقلة"
+                : "Checks vowels, shadda, madd, ghunna & qalqalah"}
             </div>
           </div>
           <button

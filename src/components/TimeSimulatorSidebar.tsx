@@ -3,7 +3,9 @@ import { toWesternNumerals, type AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
 import { formatCairoTime, getCairoDateParts } from "../lib/prayers";
 import { resolveSafeTimeZone } from "../lib/worldLocations";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
 import type { ComputedDaySchedule } from "../types";
+import { UiIcon } from "./UiIcons";
 import {
   getPrayerAtmosphereCaption,
   type PrayerSkyPhase,
@@ -208,8 +210,8 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
 
     list.push({
       id: "late-night",
-      labelAr: "سكون آخر الليل",
-      labelEn: "Late Night Sanctuary",
+      labelAr: "آخر الليل",
+      labelEn: "Late night",
       kindLabelAr: "ليل",
       kindLabelEn: "Night",
       instant: setCairoMinutesOnSameDay(effectiveNow, 23 * 60 + 15, activeTz),
@@ -294,7 +296,7 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
             flexShrink: 0,
           }}
         >
-          {isPlaying ? "⏸" : "▶"}
+          <UiIcon name={isPlaying ? "pause" : "play"} size={14} filled />
         </button>
 
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
@@ -366,20 +368,21 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
             data-testid="sim-open-shorts-studio-compact-btn"
             onClick={onOpenShortsStudio}
             className="qt-tap-btn"
-            title={isAr ? "استوديو الشورتس القرآني (YouTube Shorts)" : "Open YouTube Shorts Studio"}
+            title={strings.ui.videoClipsNav}
             style={{
               width: 30,
               height: 30,
-              borderRadius: 9,
-              backgroundColor: `${colors.accentGold}24`,
-              border: `1px solid ${colors.accentGold}88`,
-              color: colors.accentGold,
-              fontSize: 13,
-              fontWeight: 850,
+              borderRadius: RADIUS.control,
+              backgroundColor: colors.pillBackground,
+              border: `1px solid ${colors.pillBorder}`,
+              color: colors.textPrimary,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
               flexShrink: 0,
             }}
           >
-            🎬
+            <UiIcon name="film" size={14} />
           </button>
         )}
 
@@ -389,20 +392,21 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
             data-testid="sim-replay-onboarding-compact-btn"
             onClick={onReplayOnboarding}
             className="qt-tap-btn"
-            title={isAr ? "إعادة جولة الترحيب (Onboarding)" : "Replay First-Time Onboarding"}
+            title={isAr ? "إعادة الإعداد الأولي" : "Replay initial setup"}
             style={{
               width: 30,
               height: 30,
-              borderRadius: 9,
-              backgroundColor: `${colors.accentEmerald}22`,
-              border: `1px solid ${colors.accentEmerald}66`,
-              color: colors.accentEmerald,
-              fontSize: 13,
-              fontWeight: 850,
+              borderRadius: RADIUS.control,
+              backgroundColor: colors.pillBackground,
+              border: `1px solid ${colors.pillBorder}`,
+              color: colors.textPrimary,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
               flexShrink: 0,
             }}
           >
-            ✨
+            <UiIcon name="refresh" size={14} />
           </button>
         )}
 
@@ -546,15 +550,16 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
             style={{
               width: 28,
               height: 28,
-              borderRadius: 8,
+              borderRadius: RADIUS.control,
               backgroundColor: colors.pillBackground,
               border: `1px solid ${colors.pillBorder}`,
-              color: colors.textPrimary,
-              fontSize: 12,
-              fontWeight: 850,
+              color: colors.textSecondary,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
             }}
           >
-            ✕
+            <UiIcon name="close" size={14} />
           </button>
         </div>
       </div>
@@ -583,9 +588,8 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
               className="tnum"
               style={{
                 fontSize: 21,
-                fontWeight: 900,
+                fontWeight: FONT_WEIGHT.semibold,
                 color: colors.textPrimary,
-                letterSpacing: "-0.02em",
                 lineHeight: 1.1,
               }}
             >
@@ -722,20 +726,18 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
             style={{
               flex: 1,
               minHeight: 36,
-              borderRadius: 11,
-              background: isPlaying
-                ? `linear-gradient(135deg, ${colors.accentGold}, #D97706)`
-                : `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
-              color: "#FFFFFF",
-              fontSize: 12.4,
-              fontWeight: 850,
+              borderRadius: RADIUS.control,
+              backgroundColor: isPlaying ? colors.accentGold : colors.accentEmerald,
+              color: colors.onAccent,
+              fontSize: 12.5,
+              fontWeight: FONT_WEIGHT.semibold,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               gap: 6,
             }}
           >
-            <span>{isPlaying ? "⏸" : "▶"}</span>
+            <UiIcon name={isPlaying ? "pause" : "play"} size={14} filled />
             <span>
               {isPlaying
                 ? isAr
@@ -822,24 +824,20 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
               width: "100%",
               minHeight: 38,
               padding: "8px 11px",
-              borderRadius: 11,
-              background: `linear-gradient(135deg, ${colors.accentGold}28, ${colors.accentEmerald}22)`,
-              border: `1.3px solid ${colors.accentGold}88`,
-              color: colors.accentGold,
-              fontSize: 12,
-              fontWeight: 900,
+              borderRadius: RADIUS.control,
+              backgroundColor: colors.pillBackground,
+              border: `1px solid ${colors.pillBorder}`,
+              color: colors.textPrimary,
+              fontSize: 12.5,
+              fontWeight: FONT_WEIGHT.medium,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               gap: 7,
             }}
           >
-            <span>🎬</span>
-            <span>
-              {isAr
-                ? "استوديو تصميم الشورتس (YouTube Shorts)"
-                : "Open YouTube Shorts Studio"}
-            </span>
+            <UiIcon name="film" size={15} />
+            <span>{strings.ui.videoClipsNav}</span>
           </button>
         )}
 
@@ -866,11 +864,9 @@ export const TimeSimulatorSidebar: React.FC<TimeSimulatorSidebarProps> = ({
               gap: 6,
             }}
           >
-            <span>✨</span>
+            <UiIcon name="refresh" size={14} />
             <span>
-              {isAr
-                ? "إعادة تجربة شاشة الترحيب (Onboarding)"
-                : "Replay First-Time Onboarding"}
+              {isAr ? "إعادة الإعداد الأولي" : "Replay initial setup"}
             </span>
           </button>
         )}

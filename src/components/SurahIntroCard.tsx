@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { ThemeColors } from "../data/themes";
+import { UiIcon } from "./UiIcons";
 import type { AppStrings } from "../data/strings";
 import { quranRepo } from "../data/quranRepository";
 import { studyRepo, type SurahIntroEntry } from "../data/studyRepository";
@@ -342,26 +343,26 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
     {
       id: "connections",
       label: isAr
-        ? `🔗 خريطة علاقات السورة (${strings.formatNumber(
+        ? `علاقات السورة (${strings.formatNumber(
             connectedSurahSummary.totalDistinct
           )} سورة)`
-        : `🔗 Full Surah Map (${connectedSurahSummary.totalDistinct} Surahs)`,
+        : `Surah connections (${connectedSurahSummary.totalDistinct})`,
     },
     {
       id: "insights",
       label: isAr
-        ? `✦ البصائر والتدبر (${strings.formatNumber(
+        ? `المحاور والتدبر (${strings.formatNumber(
             takeaways.length + scholarlyReflections.length
           )})`
-        : `✦ Insights & Themes (${
+        : `Themes & reflections (${
             takeaways.length + scholarlyReflections.length
           })`,
     },
     {
       id: "roadmap",
       label: isAr
-        ? `🗺 خريطة المقاطع (${strings.formatNumber(intro.roadmap.length)})`
-        : `🗺 Section Map (${intro.roadmap.length})`,
+        ? `مقاطع السورة (${strings.formatNumber(intro.roadmap.length)})`
+        : `Sections (${intro.roadmap.length})`,
     },
   ];
 
@@ -378,40 +379,40 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
     {
       id: "clusters",
       label: isAr
-        ? `🕌 المجموعات المأثورة (${strings.formatNumber(
+        ? `المجموعات المأثورة (${strings.formatNumber(
             clusters.length + (division ? 1 : 0)
           )})`
-        : `🕌 Prophetic & Canonical (${clusters.length + (division ? 1 : 0)})`,
+        : `Prophetic clusters (${clusters.length + (division ? 1 : 0)})`,
       show: clusters.length > 0 || Boolean(division),
     },
     {
       id: "symmetry",
       label: isAr
-        ? "🔄 المطلع والختام والترتيب"
-        : "🔄 Ring & Sequential Order",
+        ? "المطلع والختام والترتيب"
+        : "Opening, closing & order",
       show: true,
     },
     {
       id: "sisters",
       label: isAr
-        ? `⚖️ السور الشقيقة (${strings.formatNumber(sisterSurahs.length)})`
-        : `⚖️ Sister Surahs (${sisterSurahs.length})`,
+        ? `السور الشقيقة (${strings.formatNumber(sisterSurahs.length)})`
+        : `Sister Surahs (${sisterSurahs.length})`,
       show: sisterSurahs.length > 0,
     },
     {
       id: "citations",
       label: isAr
-        ? `📖 تفسير القرآن بالقرآن (${strings.formatNumber(
+        ? `تفسير القرآن بالقرآن (${strings.formatNumber(
             citationLinks.length
           )})`
-        : `📖 Tafsir Citations (${citationLinks.length})`,
+        : `Quran citations (${citationLinks.length})`,
       show: citationLinks.length > 0,
     },
     {
       id: "thematic",
       label: isAr
-        ? `🧭 النظائر الموضوعية (${strings.formatNumber(thematicLinks.length)})`
-        : `🧭 Topical Parallels (${thematicLinks.length})`,
+        ? `النظائر الموضوعية (${strings.formatNumber(thematicLinks.length)})`
+        : `Topical parallels (${thematicLinks.length})`,
       show: thematicLinks.length > 0,
     },
   ];
@@ -488,8 +489,8 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
               whiteSpace: "nowrap",
             }}
           >
-            <span>🧭</span>
-            <span style={{ color: colors.accentGold, fontWeight: 800 }}>
+            <UiIcon name="compass" size={14} style={{ color: colors.accentGold, flexShrink: 0 }} />
+            <span style={{ color: colors.accentGold, fontWeight: 600 }}>
               {isAr
                 ? `خريطة ومقصد ${strings.surahName(surahInfo)}`
                 : `${strings.surahName(surahInfo)} — Purpose & Map`}
@@ -554,7 +555,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                 color: colors.accentEmerald,
               }}
             >
-              <span>🧭</span>
+              <UiIcon name="compass" size={14} />
               <span>
                 {isAr
                   ? `مدخل وخريطة ${strings.surahName(surahInfo)}`
@@ -755,12 +756,12 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                       }}
                     >
                       {isAr
-                        ? `🌐 أطلس السور المرتبطة بـ ${strings.surahName(
+                        ? `السور المرتبطة بـ ${strings.surahName(
                             surahInfo
                           )} في المصادر المعتمدة (${strings.formatNumber(
                             connectedSurahSummary.totalDistinct
                           )} سورة):`
-                        : `🌐 Connected Surahs Atlas across Authenticated Sources (${connectedSurahSummary.totalDistinct} Surahs):`}
+                        : `Connected Surahs across authenticated sources (${connectedSurahSummary.totalDistinct} Surahs):`}
                     </span>
                   </div>
                   <div
@@ -898,8 +899,8 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                       }}
                     >
                       {isAr
-                        ? "🕌 المجموعات القرآنية والاقترانات النبوية الثابتة:"
-                        : "🕌 Authenticated Prophetic Pairings & Canonical Surah Clusters:"}
+                        ? "المجموعات القرآنية والاقترانات النبوية الثابتة:"
+                        : "Authenticated Prophetic pairings & Surah clusters:"}
                     </div>
 
                     {division && (
@@ -930,7 +931,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                             fontWeight: 600,
                           }}
                         >
-                          📚 {isAr ? division.sourceAr : division.sourceEn}
+                          {isAr ? division.sourceAr : division.sourceEn}
                         </div>
                       </div>
                     )}
@@ -964,7 +965,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                               color: colors.accentGold,
                             }}
                           >
-                            ★ {isAr ? cl.titleAr : cl.titleEn}
+                            {isAr ? cl.titleAr : cl.titleEn}
                           </span>
                           <span
                             style={{
@@ -1054,7 +1055,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                             fontWeight: 600,
                           }}
                         >
-                          📚 {isAr ? cl.sourceAr : cl.sourceEn}
+                          {isAr ? cl.sourceAr : cl.sourceEn}
                         </div>
                       </div>
                     ))}
@@ -1099,8 +1100,8 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                           }}
                         >
                           {isAr
-                            ? "🔄 تناسب فاتحة السورة وخاتمتها (الوحدة البنائية):"
-                            : "🔄 Internal Opening-to-Closing Symmetry:"}
+                            ? "تناسب فاتحة السورة وخاتمتها:"
+                            : "Opening-to-closing symmetry:"}
                         </span>
                         <div style={{ display: "flex", gap: 5 }}>
                           <button
@@ -1160,7 +1161,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                           fontWeight: 600,
                         }}
                       >
-                        📚 {isAr ? symmetry.sourceAr : symmetry.sourceEn}
+                        {isAr ? symmetry.sourceAr : symmetry.sourceEn}
                       </div>
                     </div>
                   )}
@@ -1195,15 +1196,15 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                         >
                           {prevSurah
                             ? isAr
-                              ? `⤴ اتصالها بما قبلها (${strings.surahName(
+                              ? `اتصالها بما قبلها (${strings.surahName(
                                   prevSurah
                                 )})`
-                              : `⤴ Connection to Preceding Surah (${strings.surahName(
+                              : `Connection to preceding Surah (${strings.surahName(
                                   prevSurah
                                 )})`
                             : isAr
-                              ? "⤴ موقعها في فاتحة المصحف الشريف"
-                              : "⤴ Opening Position in the Mushaf"}
+                              ? "موقعها في فاتحة المصحف الشريف"
+                              : "Opening position in the Mushaf"}
                         </span>
 
                         {prevSurah && (
@@ -1267,15 +1268,15 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                         >
                           {nextSurah
                             ? isAr
-                              ? `⤵ تمهيدها لما بعدها (${strings.surahName(
+                              ? `اتصالها بما بعدها (${strings.surahName(
                                   nextSurah
                                 )})`
-                              : `⤵ Handoff to Following Surah (${strings.surahName(
+                              : `Connection to following Surah (${strings.surahName(
                                   nextSurah
                                 )})`
                             : isAr
-                              ? "⤵ ختام المصحف الشريف واتصالها بالفاتحة"
-                              : "⤵ Sealing the Mushaf & Returning to Al-Fatihah"}
+                              ? "ختام المصحف الشريف واتصالها بالفاتحة"
+                              : "Closing the Mushaf & returning to Al-Fatihah"}
                         </span>
 
                         {nextSurah ? (
@@ -1350,10 +1351,10 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                       }}
                     >
                       {isAr
-                        ? `⚖️ السور الشقيقة والتناسب الكلي عند المفسرين (${strings.formatNumber(
+                        ? `السور الشقيقة والتناسب الكلي عند المفسرين (${strings.formatNumber(
                             sisterSurahs.length
                           )}):`
-                        : `⚖️ Classical Sister & Complementary Surahs (${sisterSurahs.length}):`}
+                        : `Sister & complementary Surahs (${sisterSurahs.length}):`}
                     </div>
 
                     <div
@@ -1431,7 +1432,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                                   fontWeight: 600,
                                 }}
                               >
-                                📚 {isAr ? s.sourceAr : s.sourceEn}
+                                {isAr ? s.sourceAr : s.sourceEn}
                               </div>
                             )}
                           </div>
@@ -1463,10 +1464,10 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                       }}
                     >
                       {isAr
-                        ? `📖 شبكة «تفسير القرآن بالقرآن» الموثقة مع بقية السور (${strings.formatNumber(
+                        ? `تفسير القرآن بالقرآن مع بقية السور (${strings.formatNumber(
                             citationLinks.length
                           )} سورة):`
-                        : `📖 Empirical 'Explaining Qur'an by Qur'an' Citation Network (${citationLinks.length} Surahs):`}
+                        : `Quran-by-Quran commentary links (${citationLinks.length} Surahs):`}
                     </div>
                     <div
                       style={{
@@ -1648,7 +1649,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                                               fontWeight: 800,
                                             }}
                                           >
-                                            ↔
+                                            —
                                           </span>
                                           <button
                                             type="button"
@@ -1711,7 +1712,6 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                                           fontWeight: 600,
                                         }}
                                       >
-                                        📚{" "}
                                         {isAr
                                           ? p.sourceBookAr
                                           : p.sourceBookEn}
@@ -1849,10 +1849,10 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                       }}
                     >
                       {isAr
-                        ? `🧭 خريطة النظائر الموضوعية في «التفسير الموضوعي» (${strings.formatNumber(
+                        ? `النظائر الموضوعية في «التفسير الموضوعي» (${strings.formatNumber(
                             thematicLinks.length
                           )} سورة):`
-                        : `🧭 Parallel Topical Passages in Al-Tafsir al-Mawdu'i (${thematicLinks.length} Surahs):`}
+                        : `Topical parallels in Al-Tafsir al-Mawdu'i (${thematicLinks.length} Surahs):`}
                     </div>
                     <div
                       style={{
@@ -2160,8 +2160,8 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                     }}
                   >
                     {isAr
-                      ? "★ المرتكزات الكلية والمحاور الرئيسة للسورة:"
-                      : "★ Core Pillars & Foundational Axes:"}
+                      ? "المحاور الرئيسة للسورة:"
+                      : "Core themes of the Surah:"}
                   </div>
                   <div
                     style={{
@@ -2209,10 +2209,10 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                     }}
                   >
                     {isAr
-                      ? `📖 وقفات تدبرية مختارة لأئمة التفسير في السورة (${strings.formatNumber(
+                      ? `وقفات تدبرية مختارة من كلام المفسرين (${strings.formatNumber(
                           scholarlyReflections.length
                         )}):`
-                      : `📖 Selected Classical Scholarly Reflections (Al-Qur'an Tadabbur wa 'Amal — ${scholarlyReflections.length}):`}
+                      : `Selected scholarly reflections (${scholarlyReflections.length}):`}
                   </div>
 
                   <div
@@ -2276,7 +2276,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                             }}
                           >
                             <strong style={{ color: colors.accentGold }}>
-                              💭 للتفكر:{" "}
+                              للتفكر:{" "}
                             </strong>
                             {ref.question}
                           </div>
@@ -2334,7 +2334,7 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                       marginBottom: 6,
                     }}
                   >
-                    🎯 هدايات وتوجيهات عملية من السورة (القرآن تدبر وعمل):
+                    هدايات وتوجيهات عملية من السورة:
                   </div>
                   <div
                     style={{
@@ -2378,8 +2378,8 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
                     }}
                   >
                     {isAr
-                      ? "📊 البنية الموضوعية للجذور القرآنية في السورة:"
-                      : "📊 Qur'anic Root Macro-Axis Coverage in This Surah:"}
+                      ? "توزيع الجذور الموضوعية في السورة:"
+                      : "Root topic distribution in this Surah:"}
                   </div>
                   <div
                     style={{
@@ -2607,8 +2607,8 @@ export const SurahIntroCard: React.FC<SurahIntroCardProps> = ({
             }}
           >
             {isAr
-              ? "📚 المصادر المعتمدة (بلا اجتهاد ظني): الصحيحان والسنن • الإتقان وتناسق الدرر للسيوطي • نظم الدرر للبقاعي • تفسير ابن كثير والسعدي • المختصر في التفسير • القرآن تدبر وعمل • التفسير الموضوعي"
-              : "📚 Authenticated Sources Only (Zero Speculation): Sahih Bukhari & Muslim • Al-Itqan & Tanasuq al-Durar (Al-Suyuti) • Nazm al-Durar (Al-Biqa'i) • Ibn Kathir • As-Sa'di • Al-Mukhtasar • Tadabbur wa 'Amal • Al-Tafsir al-Mawdu'i"}
+              ? "المصادر: الصحيحان والسنن • الإتقان وتناسق الدرر للسيوطي • نظم الدرر للبقاعي • ابن كثير والسعدي • المختصر في التفسير • القرآن تدبر وعمل • التفسير الموضوعي"
+              : "Sources: Sahih Bukhari & Muslim • Al-Itqan & Tanasuq al-Durar (Al-Suyuti) • Nazm al-Durar (Al-Biqa'i) • Ibn Kathir • As-Sa'di • Al-Mukhtasar • Tadabbur wa 'Amal • Al-Tafsir al-Mawdu'i"}
           </div>
         </div>
       )}

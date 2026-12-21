@@ -131,23 +131,23 @@ export function computeKhatmPaceReflection(
 
   const reflectionSentence = isArabic
     ? uniformPagesPerPrayer !== null
-      ? `بقراءة ${uniformPagesPerPrayer} ${
+      ? `${uniformPagesPerPrayer} ${
           uniformPagesPerPrayer === 1
-            ? "صفحة واحدة"
+            ? "صفحة"
             : uniformPagesPerPrayer === 2
               ? "صفحتين"
               : "صفحات"
-        } بعد كل صلاة (${dailyPages} صفحة يومياً)، تختم المصحف كاملاً كل ${timeframeHeadline} (~${minutesPerPrayer} دقائق هادئة بعد الصلاة، أي نحو ${khatmasPerYearLabel} ختمات في السنة).`
-      : `بمجموع ${dailyPages} ${
+        } بعد كل صلاة (${dailyPages} صفحة يومياً) • الختم كل ${timeframeHeadline} (~${minutesPerPrayer} د بعد الصلاة)`
+      : `${dailyPages} ${
           dailyPages === 1 ? "صفحة" : "صفحات"
-        } يومياً موزعة على ${activePrayerCount} صلوات، تختم المصحف كاملاً كل ${timeframeHeadline} (~${minutesPerPrayer} دقائق في الجلسة، أي نحو ${khatmasPerYearLabel} ختمات في السنة).`
+        } يومياً على ${activePrayerCount} صلوات • الختم كل ${timeframeHeadline} (~${minutesPerPrayer} د للجلسة)`
     : uniformPagesPerPrayer !== null
-      ? `Reading ${uniformPagesPerPrayer} ${
+      ? `${uniformPagesPerPrayer} ${
           uniformPagesPerPrayer === 1 ? "page" : "pages"
-        } after each prayer (${dailyPages} pages/day) completes a full 604-page Khatm every ${timeframeHeadline} — just ~${minutesPerPrayer} calm minutes after prayer (~${khatmasPerYearLabel} Khatmas/year).`
-      : `Reading ${dailyPages} ${
+        } after each prayer (${dailyPages} pages/day) • Full Khatm every ${timeframeHeadline} (~${minutesPerPrayer} min/prayer)`
+      : `${dailyPages} ${
           dailyPages === 1 ? "page" : "pages"
-        }/day across ${activePrayerCount} prayers completes a full 604-page Khatm every ${timeframeHeadline} — ~${minutesPerPrayer} calm minutes per prayer (~${khatmasPerYearLabel} Khatmas/year).`;
+        }/day across ${activePrayerCount} prayers • Full Khatm every ${timeframeHeadline} (~${minutesPerPrayer} min/session)`;
 
   return {
     dailyPages,

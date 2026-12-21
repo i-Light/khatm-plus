@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { ThemeColors } from "../data/themes";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { RubElHizbIcon } from "./AppIcons";
+import { UiIcon } from "./UiIcons";
 import type { AppStrings } from "../data/strings";
 import { studyRepo } from "../data/studyRepository";
 import {
@@ -118,7 +121,7 @@ export const NiyyahSessionPill: React.FC<NiyyahSessionPillProps> = ({
               flexShrink: 0,
             }}
           >
-            {renewedInSession ? "✓" : "✦"}
+            {renewedInSession ? <UiIcon name="check" size={12} /> : <RubElHizbIcon size={13} />}
           </span>
 
           <span
@@ -162,8 +165,8 @@ export const NiyyahSessionPill: React.FC<NiyyahSessionPillProps> = ({
               }}
             >
               {isAr
-                ? `★ ${strings.formatNumber(rewardCount)} فضيلة هنا`
-                : `★ ${strings.formatNumber(rewardCount)} Special Reward${
+                ? `${strings.formatNumber(rewardCount)} فضائل ثابتة`
+                : `${strings.formatNumber(rewardCount)} authentic reward${
                     rewardCount > 1 ? "s" : ""
                   }`}
             </span>
@@ -298,8 +301,7 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
           flexWrap: "wrap",
         }}
       >
-        <div style={{ fontWeight: 800, fontSize: 14, color: colors.textPrimary }}>
-          {isMatchedHere ? "★ " : ""}
+        <div style={{ fontWeight: FONT_WEIGHT.semibold, fontSize: 14, color: colors.textPrimary }}>
           {isAr ? reward.titleAr : reward.titleEn}
         </div>
         <span
@@ -314,7 +316,7 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
             whiteSpace: "nowrap",
           }}
         >
-          ✓ {isAr ? reward.gradingAr : reward.gradingEn}
+          {isAr ? reward.gradingAr : reward.gradingEn}
         </span>
       </div>
 
@@ -352,7 +354,7 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
             color: colors.accentEmerald,
           }}
         >
-          📚 {isAr ? reward.citationAr : reward.citationEn}
+          {isAr ? reward.citationAr : reward.citationEn}
         </div>
       </div>
 
@@ -455,26 +457,27 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
                 color: colors.textPrimary,
               }}
             >
-              {isAr
-                ? "✦ تجديد النية وفضائل التلاوة الصحيحة"
-                : "✦ Renew Intentions & Authentic Rewards"}
+              {isAr ? "تجديد النية وفضائل التلاوة" : "Intentions & authentic virtues"}
             </div>
             <button
               type="button"
+              className="qt-tap-btn"
               onClick={onClose}
               aria-label={isAr ? "إغلاق" : "Close"}
               style={{
                 width: 30,
                 height: 30,
-                borderRadius: 999,
+                borderRadius: RADIUS.control,
                 border: `1px solid ${colors.pillBorder}`,
-                background: colors.pillBackground,
-                color: colors.textPrimary,
-                fontSize: 15,
+                backgroundColor: colors.pillBackground,
+                color: colors.textSecondary,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
                 cursor: "pointer",
               }}
             >
-              ✕
+              <UiIcon name="close" size={14} />
             </button>
           </div>
 
@@ -549,11 +552,11 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
             >
               {autoShowOnWird
                 ? isAr
-                  ? "مُفعّل ✓"
-                  : "Enabled ✓"
+                  ? "مفعل"
+                  : "Enabled"
                 : isAr
-                ? "اختياري (يدوي)"
-                : "Manual Pill"}
+                ? "يدوي"
+                : "Manual"}
             </button>
           </div>
 
@@ -616,12 +619,12 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
               {isAr
                 ? `فضائل السور والآيات${
                     matchedRewards.length > 0
-                      ? ` (★ ${strings.formatNumber(matchedRewards.length)})`
+                      ? ` (${strings.formatNumber(matchedRewards.length)})`
                       : ""
                   }`
-                : `Special Rewards${
+                : `Surah & verse virtues${
                     matchedRewards.length > 0
-                      ? ` (★ ${matchedRewards.length})`
+                      ? ` (${matchedRewards.length})`
                       : ""
                   }`}
             </button>
@@ -720,7 +723,7 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
                           flexShrink: 0,
                         }}
                       >
-                        {checked ? "✓" : ""}
+                        {checked && <UiIcon name="check" size={12} strokeWidth={2.2} />}
                       </span>
                       <span
                         style={{
@@ -765,7 +768,7 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
                           color: colors.accentEmerald,
                         }}
                       >
-                        📚 {isAr ? item.sourceAr : item.sourceEn}
+                        {isAr ? item.sourceAr : item.sourceEn}
                       </div>
                     </div>
                   </div>
@@ -785,8 +788,8 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
                     }}
                   >
                     {isAr
-                      ? "★ فضائل خاصة في سورتك أو صفحات وردك الحالية"
-                      : "★ Special Authenticated Rewards on Your Current Pages"}
+                      ? "فضائل ثابتة في هذه السورة أو صفحات الورد"
+                      : "Authenticated virtues on your current pages"}
                   </div>
                   {matchedRewards.map((r) => renderRewardCard(r, true))}
                 </div>
@@ -819,8 +822,8 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
                 }}
               >
                 {isAr
-                  ? "✓ التزام علمي صارم: اقتصرنا حصرياً على الأحاديث الصحيحة والحسنة الثابتة في الصحيحين والسنن، واستبعدنا جميع الأحاديث الضعيفة والموضوعة في فضائل السور."
-                  : "✓ Strict Authenticity Guarantee: Only rigorously authenticated Sahih and Hasan hadiths from Sahih al-Bukhari, Sahih Muslim, and verified Sunan collections are included; all weak or fabricated surah-virtue reports are excluded."}
+                  ? "تقتصر الفضائل المعروضة هنا على الأحاديث الصحيحة والحسنة الثابتة في الصحيحين والسنن."
+                  : "Only authenticated Sahih and Hasan hadiths from Sahih al-Bukhari, Sahih Muslim, and the Sunan are included."}
               </div>
             </div>
           )}
@@ -847,12 +850,11 @@ export const NiyyahRewardsModal: React.FC<NiyyahRewardsModalProps> = ({
               fontSize: 14,
               fontWeight: 800,
               cursor: "pointer",
-              boxShadow: "0 4px 14px rgba(16, 185, 129, 0.32)",
             }}
           >
             {isAr
-              ? `✓ استحضر هذه النوايا (${strings.formatNumber(selectedIds.length)}) وابدأ القراءة`
-              : `✓ Affirm ${selectedIds.length} Intentions & Start Reading`}
+              ? `استحضار النوايا (${strings.formatNumber(selectedIds.length)}) ومتابعة القراءة`
+              : `Confirm intentions (${selectedIds.length}) & continue`}
           </button>
         </div>
       </div>

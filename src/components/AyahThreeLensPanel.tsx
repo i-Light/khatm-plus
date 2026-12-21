@@ -159,16 +159,16 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
     {
       id: "connections",
       label: isAr
-        ? `🔗 ربط بالقرآن (${strings.formatNumber(connCount)})`
-        : `🔗 Qur'an Links (${connCount})`,
+        ? `ربط بالقرآن (${strings.formatNumber(connCount)})`
+        : `Quran links (${connCount})`,
     },
     {
       id: "prophetic",
-      label: isAr ? "🕌 عهد النبي ﷺ" : "🕌 Prophetic Era",
+      label: isAr ? "سياق التنزيل" : "Revelation context",
     },
     {
       id: "life",
-      label: isAr ? "🌱 التدبر والعمل" : "🌱 Real Life Today",
+      label: isAr ? "التدبر والعمل" : "Reflection & practice",
     },
   ];
 
@@ -249,8 +249,8 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
             }}
           >
             {isAr
-              ? `🔗 ${strings.formatNumber(connCount)} روابط بالقرآن`
-              : `🔗 ${strings.formatNumber(connCount)} Qur'an Links`}
+              ? `${strings.formatNumber(connCount)} روابط بالقرآن`
+              : `${strings.formatNumber(connCount)} Quran links`}
           </span>
 
           {/* Chip 2: Prophetic Era / Sahih Sabab Gold Verified Badge */}
@@ -276,11 +276,11 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
           >
             {hasSabab
               ? isAr
-                ? "🕌 سبب نزول صحيح"
-                : "🕌 Sahih Sabab"
+                ? "سبب نزول صحيح"
+                : "Authentic Sabab"
               : isAr
-                ? "🕌 سياق التنزيل"
-                : "🕌 Prophetic Era"}
+                ? "سياق التنزيل"
+                : "Revelation context"}
           </span>
 
           {/* Chip 3: Real Life Today */}
@@ -299,12 +299,12 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
             }}
           >
             {isAr
-              ? `🌱 التدبر والعمل${
+              ? `التدبر والعمل${
                   tadabburCount > 0
                     ? ` (${strings.formatNumber(tadabburCount)})`
                     : ""
                 }`
-              : "🌱 Real Life Today"}
+              : "Reflection & practice"}
           </span>
         </div>
 
@@ -422,10 +422,8 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
                     }}
                   >
                     {isAr
-                      ? `🔗 خريطة ترابط الآية بالقرآن (${strings.formatNumber(
-                          connCount
-                        )} مواضع موثقة)`
-                      : `🔗 Cross-Qur'an Connections (${connCount} Verified Links)`}
+                      ? `آيات مرتبطة في القرآن (${strings.formatNumber(connCount)})`
+                      : `Connected Quran verses (${connCount})`}
                   </div>
 
                   {/* Connection Sub-Filter Chips */}
@@ -747,8 +745,8 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
                       }}
                     >
                       {isAr
-                        ? "🕌 في عهد النبي ﷺ وسياق التنزيل"
-                        : "🕌 At the Time of the Prophet ﷺ & Revelation Context"}
+                        ? "سياق التنزيل في عهد النبي ﷺ"
+                        : "Revelation context in the Prophet's time ﷺ"}
                     </span>
 
                     <span
@@ -770,8 +768,8 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
                     >
                       {hasSabab
                         ? isAr
-                          ? "✓ سبب نزول صحيح مسند"
-                          : "✓ Hadith-Authenticated Sabab al-Nuzul"
+                          ? "سبب نزول صحيح مسند"
+                          : "Authenticated Sabab al-Nuzul"
                         : isAr
                           ? "سياق مرحلة التنزيل (لا يثبت سبب نزول خاص)"
                           : "Verified Revelation Stage (No specific Sabab narrated)"}
@@ -846,7 +844,6 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
                       fontWeight: 600,
                     }}
                   >
-                    📚{" "}
                     {isAr
                       ? insight.prophetic.sourceAr
                       : insight.prophetic.sourceEn}
@@ -873,8 +870,8 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
                     }}
                   >
                     {isAr
-                      ? "🌱 التدبر والتوجيهات والعمل بالآية في حياتنا اليوم"
-                      : "🌱 Living This Verse Today — Reflection & Action"}
+                      ? "التدبر والعمل بالآية"
+                      : "Reflection & practical guidance"}
                   </div>
 
                   {isAr ? (
@@ -947,7 +944,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
                               }}
                             >
                               <strong style={{ color: colors.accentGold }}>
-                                💭 سؤال للتفكر:{" "}
+                                سؤال للتفكر:{" "}
                               </strong>
                               {ref.question}
                             </div>
@@ -975,7 +972,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
                               marginBottom: 4,
                             }}
                           >
-                            🧭 التوجيهات الإيمانية والتربوية:
+                            التوجيهات الإيمانية والتربوية:
                           </div>
                           {directivesAr.map((dir, dIdx) => (
                             <div
@@ -1013,7 +1010,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
                               marginBottom: 4,
                             }}
                           >
-                            🎯 العمل التطبيقي بالآية اليوم:
+                            العمل بالآية:
                           </div>
                           {actionsAr.map((act, aIdx) => (
                             <div
@@ -1059,7 +1056,7 @@ export const AyahThreeLensPanel: React.FC<AyahThreeLensPanelProps> = React.memo(
                           }}
                         >
                           <strong style={{ color: colors.accentEmerald }}>
-                            🎯 Practical Action & Reflection:{" "}
+                            Practical reflection:{" "}
                           </strong>
                           {insight.lifeToday.actionPromptEn}
                         </div>

@@ -7,6 +7,8 @@ import React,
   useState,
 } from "react";
 import { isEditableEventTarget } from "../lib/useViewportTier";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { UiIcon, type UiIconName } from "./UiIcons";
 import { quranRepo, type VerseData } from "../data/quranRepository";
 import {
   ENGLISH_SURAH_NAMES,
@@ -72,7 +74,7 @@ type StudioInspectorTab =
   | "scholarly"
   | "export";
 
-const STUDIO_STORAGE_KEY = "khatm_shorts_studio_config_v1";
+const STUDIO_STORAGE_KEY = "khatm_shorts_studio_config_v2";
 
 function loadSavedStudioConfig(): ShortsStudioConfig {
   try {
@@ -590,8 +592,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
       setExportResult(res);
       onShowToast?.(
         isAr
-          ? "تم توليد فيديو الشورتس بنجاح 100% على جهازك!"
-          : "YouTube Short generated 100% client-side!"
+          ? "اكتمل تجهيز مقطع الفيديو على جهازك"
+          : "Video clip rendered on your device"
       );
     } catch (err) {
       setExportProgress(null);
@@ -678,12 +680,17 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
   const totalDur = preparedAudio?.durationSec ?? 0;
   const isShortsLengthIdeal = totalDur > 0 && totalDur <= 60;
 
-  const tabs: Array<{ id: StudioInspectorTab; labelAr: string; labelEn: string; icon: string }> = [
-    { id: "passage", labelAr: "الآيات والقارئ", labelEn: "Ayahs & Sheikh", icon: "🎙️" },
-    { id: "scene", labelAr: "المشهد والألوان", labelEn: "Vector Scene", icon: "🎨" },
-    { id: "layout", labelAr: "التكوين والخط", labelEn: "Composition", icon: "🕌" },
-    { id: "scholarly", labelAr: "التفسير والمعاني", labelEn: "Meanings & Tafsir", icon: "📖" },
-    { id: "export", labelAr: "التشويق والتصدير", labelEn: "Hooks & Export", icon: "🎬" },
+  const tabs: Array<{
+    id: StudioInspectorTab;
+    labelAr: string;
+    labelEn: string;
+    iconName: UiIconName;
+  }> = [
+    { id: "passage", labelAr: "الآيات والقارئ", labelEn: "Verses & reciter", iconName: "mic" },
+    { id: "scene", labelAr: "الخلفية والألوان", labelEn: "Background & colors", iconName: "palette" },
+    { id: "layout", labelAr: "التنسيق والخط", labelEn: "Layout & font", iconName: "type" },
+    { id: "scholarly", labelAr: "التفسير والمعاني", labelEn: "Tafsir & meanings", iconName: "book" },
+    { id: "export", labelAr: "العنوان والتصدير", labelEn: "Title & export", iconName: "film" },
   ];
 
   return (
@@ -764,31 +771,29 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
               flexShrink: 0,
             }}
           >
-            <span>{isAr ? "→" : "←"}</span>
-            <span>{isAr ? "عودة" : "Back"}</span>
+            <UiIcon name="arrow-back" size={15} />
+            <span>{isAr ? "رجوع" : "Back"}</span>
           </button>
 
           <div style={{ minWidth: 0 }}>
             <div
               style={{
-                fontSize: isDesktop ? 16 : 14.2,
-                fontWeight: 900,
+                fontSize: isDesktop ? 16 : 14.5,
+                fontWeight: FONT_WEIGHT.semibold,
                 color: colors.textPrimary,
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
               }}
             >
-              {isAr
-                ? "🎬 استوديو الشورتس القرآني • YouTube Shorts"
-                : "🎬 Quran YouTube Shorts Studio"}
+              {strings.ui.videoClipsNav}
             </div>
             <div
               className="tnum"
               style={{
-                fontSize: 11.2,
-                color: colors.textSubtle,
-                fontWeight: 700,
+                fontSize: 11.5,
+                color: colors.textSecondary,
+                fontWeight: FONT_WEIGHT.regular,
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -796,8 +801,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
             >
               {toWesternNumerals(
                 isAr
-                  ? `سورة ${surahInfo?.nameArabic ?? ""} (${clampedFromAyah}${clampedToAyah > clampedFromAyah ? `–${clampedToAyah}` : ""}) • ${reciterProfile.nameAr} • توليد فيديو MP4 محلياً 100%`
-                  : `Surah ${ENGLISH_SURAH_NAMES[config.surahId - 1] ?? ""} (${clampedFromAyah}${clampedToAyah > clampedFromAyah ? `-${clampedToAyah}` : ""}) • ${reciterProfile.nameEn} • 100% Client-Side MP4`
+                  ? `سورة ${surahInfo?.nameArabic ?? ""} (${clampedFromAyah}${clampedToAyah > clampedFromAyah ? `–${clampedToAyah}` : ""}) • ${reciterProfile.nameAr}`
+                  : `Surah ${ENGLISH_SURAH_NAMES[config.surahId - 1] ?? ""} (${clampedFromAyah}${clampedToAyah > clampedFromAyah ? `-${clampedToAyah}` : ""}) • ${reciterProfile.nameEn}`
               )}
             </div>
           </div>
@@ -808,24 +813,24 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
             type="button"
             onClick={handleSurpriseStyle}
             className="qt-tap-btn"
-            title={isAr ? "تبديل عشوائي للمشهد والألوان" : "Surprise Scene & Palette"}
+            title={isAr ? "اقتراح تنسيق آخر" : "Try another style"}
             style={{
               height: 36,
-              padding: "0 11px",
-              borderRadius: 11,
-              backgroundColor: `${colors.accentGold}20`,
-              border: `1px solid ${colors.accentGold}66`,
-              color: colors.accentGold,
+              padding: "0 12px",
+              borderRadius: RADIUS.control,
+              backgroundColor: colors.pillBackground,
+              border: `1px solid ${colors.pillBorder}`,
+              color: colors.textPrimary,
               fontSize: 12,
-              fontWeight: 850,
-              display: "flex",
+              fontWeight: FONT_WEIGHT.medium,
+              display: "inline-flex",
               alignItems: "center",
-              gap: 5,
+              gap: 6,
             }}
           >
-            <span>🎲</span>
+            <UiIcon name="refresh" size={14} />
             {isDesktop && (
-              <span>{isAr ? "تنسيق مقترح" : "Surprise Style"}</span>
+              <span>{isAr ? "تنسيق آخر" : "Shuffle style"}</span>
             )}
           </button>
 
@@ -838,24 +843,24 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
             style={{
               height: 36,
               padding: "0 14px",
-              borderRadius: 11,
-              background:
+              borderRadius: RADIUS.control,
+              backgroundColor:
                 isAudioLoading || !preparedAudio || exportProgress !== null
                   ? colors.pillBackground
-                  : `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
+                  : colors.accentEmerald,
               color:
                 isAudioLoading || !preparedAudio || exportProgress !== null
                   ? colors.textSubtle
-                  : "#FFFFFF",
-              fontSize: 12.4,
-              fontWeight: 900,
-              display: "flex",
+                  : colors.onAccent,
+              fontSize: 12.5,
+              fontWeight: FONT_WEIGHT.semibold,
+              display: "inline-flex",
               alignItems: "center",
               gap: 6,
               opacity: isAudioLoading ? 0.7 : 1,
             }}
           >
-            <span>⬇</span>
+            <UiIcon name="download" size={14} />
             <span>
               {exportProgress
                 ? toWesternNumerals(
@@ -953,8 +958,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                 }}
               >
                 {isAr
-                  ? `⏳ جاري تجهيز تلاوة ${reciterProfile.nameAr}...`
-                  : `⏳ Preparing ${reciterProfile.nameEn} audio...`}
+                  ? `جارٍ تجهيز تلاوة ${reciterProfile.nameAr}...`
+                  : `Preparing ${reciterProfile.nameEn} audio...`}
               </div>
             )}
 
@@ -1060,7 +1065,7 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                 opacity: !preparedAudio || isAudioLoading ? 0.5 : 1,
               }}
             >
-              {isPlayingPreview ? "⏸" : "▶"}
+              <UiIcon name={isPlayingPreview ? "pause" : "play"} size={14} filled />
             </button>
 
             <input
@@ -1114,7 +1119,7 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                 flexShrink: 0,
               }}
             >
-              🖼️ PNG
+              PNG
             </button>
           </div>
 
@@ -1168,7 +1173,7 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
         >
           {/* Inspector Navigation Tabs */}
           <nav
-            aria-label={isAr ? "أقسام تخصيص الشورتس" : "Shorts Studio Tabs"}
+            aria-label={isAr ? "أقسام تنسيق المقطع" : "Clip sections"}
             style={{
               display: "flex",
               gap: 6,
@@ -1207,7 +1212,7 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     flexShrink: 0,
                   }}
                 >
-                  <span>{tb.icon}</span>
+                  <UiIcon name={tb.iconName} size={15} />
                   <span>{isAr ? tb.labelAr : tb.labelEn}</span>
                 </button>
               );
@@ -1259,13 +1264,17 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     <div
                       style={{
                         fontSize: 14,
-                        fontWeight: 900,
+                        fontWeight: FONT_WEIGHT.semibold,
                         color: colors.accentEmerald,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
                       }}
                     >
-                      {isAr
-                        ? "✅ الفيديو جاهز للنشر على YouTube Shorts و Reels!"
-                        : "✅ Your Short is Ready for YouTube Shorts & Reels!"}
+                      <UiIcon name="check" size={16} />
+                      <span>
+                        {isAr ? "مقطع الفيديو جاهز للحفظ" : "Video clip is ready to save"}
+                      </span>
                     </div>
                     <div
                       className="tnum"
@@ -1287,19 +1296,19 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                       download={exportResult.filename}
                       className="qt-tap-btn"
                       style={{
-                        padding: "9px 15px",
-                        borderRadius: 11,
-                        background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
-                        color: "#FFFFFF",
+                        padding: "8px 15px",
+                        borderRadius: RADIUS.control,
+                        backgroundColor: colors.accentEmerald,
+                        color: colors.onAccent,
                         fontSize: 12.5,
-                        fontWeight: 900,
+                        fontWeight: FONT_WEIGHT.semibold,
                         textDecoration: "none",
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 6,
                       }}
                     >
-                      <span>⬇</span>
+                      <UiIcon name="download" size={14} />
                       <span>
                         {isAr
                           ? `تحميل ${exportResult.extension.toUpperCase()}`
@@ -1379,10 +1388,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                       gap: 8,
                     }}
                   >
-                    <span style={{ fontSize: 13.5, fontWeight: 900 }}>
-                      {isAr
-                        ? "⚡ مقاطع سريعة الانتشار (قوالب جاهزة بنقرة واحدة)"
-                        : "⚡ 1-Click High-Retention Shorts Presets"}
+                    <span style={{ fontSize: 14, fontWeight: FONT_WEIGHT.semibold }}>
+                      {isAr ? "مقاطع مختارة جاهزة" : "Selected passages"}
                     </span>
                     <button
                       type="button"
@@ -1390,19 +1397,25 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                       className="qt-tap-btn tnum"
                       style={{
                         padding: "5px 10px",
-                        borderRadius: 9,
-                        backgroundColor: `${colors.accentGold}20`,
-                        border: `1px solid ${colors.accentGold}66`,
-                        color: colors.accentGold,
-                        fontSize: 11.3,
-                        fontWeight: 850,
+                        borderRadius: RADIUS.control,
+                        backgroundColor: colors.pillBackground,
+                        border: `1px solid ${colors.pillBorder}`,
+                        color: colors.textPrimary,
+                        fontSize: 11.5,
+                        fontWeight: FONT_WEIGHT.medium,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
                       }}
                     >
-                      {toWesternNumerals(
-                        isAr
-                          ? `📖 من وردي الحالي (ص ${currentKhatmPage})`
-                          : `📖 From My Wird (p. ${currentKhatmPage})`
-                      )}
+                      <UiIcon name="book" size={13} />
+                      <span>
+                        {toWesternNumerals(
+                          isAr
+                            ? `من وردي الحالي (ص ${currentKhatmPage})`
+                            : `From current Wird (p. ${currentKhatmPage})`
+                        )}
+                      </span>
                     </button>
                   </div>
 
@@ -1502,10 +1515,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                       flexWrap: "wrap",
                     }}
                   >
-                    <span style={{ fontSize: 13.5, fontWeight: 900 }}>
-                      {isAr
-                        ? "🕋 اختيار السورة ونطاق الآيات"
-                        : "🕋 Surah & Ayah Range"}
+                    <span style={{ fontSize: 14, fontWeight: FONT_WEIGHT.semibold }}>
+                      {isAr ? "السورة ونطاق الآيات" : "Surah & verse range"}
                     </span>
                     {totalDur > 0 && (
                       <span
@@ -1696,10 +1707,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     gap: 14,
                   }}
                 >
-                  <div style={{ fontSize: 13.5, fontWeight: 900 }}>
-                    {isAr
-                      ? "🎙️ اختر القارئ والصوتيات"
-                      : "🎙️ Select Sheikh & Sanctuary Acoustics"}
+                  <div style={{ fontSize: 14, fontWeight: FONT_WEIGHT.semibold }}>
+                    {isAr ? "القارئ والصوت" : "Reciter & audio"}
                   </div>
 
                   <div
@@ -1755,7 +1764,13 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                           >
                             <span>{isAr ? rec.styleAr : rec.styleEn}</span>
                             <span>
-                              {rec.hasWordSegments ? "⚡ WBW" : "✨ Sync"}
+                              {rec.hasWordSegments
+                                ? isAr
+                                  ? "تزامن الكلمات"
+                                  : "Word sync"
+                                : isAr
+                                  ? "تزامن الآيات"
+                                  : "Verse sync"}
                             </span>
                           </div>
                         </button>
@@ -1780,27 +1795,25 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                           color: colors.textSubtle,
                         }}
                       >
-                        {isAr
-                          ? "الفضاء الصوتي (صدى المحراب والحرم)"
-                          : "Acoustic Atmosphere (Client-Side Mastering)"}
+                        {isAr ? "طبيعة الصوت" : "Audio tone"}
                       </span>
                       <div style={{ display: "flex", gap: 6 }}>
                         {(
                           [
                             {
                               id: "clean",
-                              ar: "نقي مباشر",
-                              en: "Pure Studio",
+                              ar: "الأصلي (بدون صدى)",
+                              en: "Original (no reverb)",
                             },
                             {
                               id: "studio-warm",
-                              ar: "دفء إذاعي",
-                              en: "Warm Broadcast",
+                              ar: "صدى خفيف",
+                              en: "Subtle echo",
                             },
                             {
                               id: "haram-sanctuary",
-                              ar: "صدى الحرم",
-                              en: "Haram Reverb",
+                              ar: "صدى واسع",
+                              en: "Hall reverb",
                             },
                           ] as Array<{
                             id: ShortsAcousticMode;
@@ -1939,10 +1952,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     gap: 12,
                   }}
                 >
-                  <div style={{ fontSize: 13.5, fontWeight: 900 }}>
-                    {isAr
-                      ? "🏛️ عالم الفن المتجهي المتحرك (Vector Art Animation)"
-                      : "🏛️ Animated Vector Art Worlds"}
+                  <div style={{ fontSize: 14, fontWeight: FONT_WEIGHT.semibold }}>
+                    {isAr ? "نمط الخلفية" : "Background style"}
                   </div>
 
                   <div
@@ -2041,10 +2052,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     gap: 12,
                   }}
                 >
-                  <div style={{ fontSize: 13.5, fontWeight: 900 }}>
-                    {isAr
-                      ? "🎨 لوحات الألوان والتدرجات (12 لوحة + تخصيص حر)"
-                      : "🎨 Curated Color Palettes & Custom Gradients"}
+                  <div style={{ fontSize: 14, fontWeight: FONT_WEIGHT.semibold }}>
+                    {isAr ? "لوحة الألوان" : "Color palette"}
                   </div>
 
                   <div
@@ -2346,10 +2355,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     gap: 12,
                   }}
                 >
-                  <div style={{ fontSize: 13.5, fontWeight: 900 }}>
-                    {isAr
-                      ? "📐 نمط التكوين البصري وإيقاع المشاهدة"
-                      : "📐 Visual Composition & Pacing Mode"}
+                  <div style={{ fontSize: 14, fontWeight: FONT_WEIGHT.semibold }}>
+                    {isAr ? "توزيع العناصر على الشاشة" : "Screen layout"}
                   </div>
 
                   <div
@@ -2442,10 +2449,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     gap: 14,
                   }}
                 >
-                  <div style={{ fontSize: 13.5, fontWeight: 900 }}>
-                    {isAr
-                      ? "✒️ خط المصحف الشريف وإضاءة الكلمات المقروءة"
-                      : "✒️ King Fahd Mushaf Calligraphy & Word Sync Glow"}
+                  <div style={{ fontSize: 14, fontWeight: FONT_WEIGHT.semibold }}>
+                    {isAr ? "خط المصحف وتمييز الكلمات" : "Mushaf font & word highlight"}
                   </div>
 
                   {/* Calligraphy Mode */}
@@ -2768,10 +2773,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     gap: 12,
                   }}
                 >
-                  <div style={{ fontSize: 13.5, fontWeight: 900 }}>
-                    {isAr
-                      ? "📖 بطاقة معاني المفردات والتفسير والترجمة"
-                      : "📖 Word Meanings (Mufradat), Tafsir & Translation Card"}
+                  <div style={{ fontSize: 14, fontWeight: FONT_WEIGHT.semibold }}>
+                    {isAr ? "بطاقة المعاني والتفسير والترجمة" : "Meanings, Tafsir & translation card"}
                   </div>
 
                   <div
@@ -2786,38 +2789,38 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                       [
                         {
                           id: "mufradat",
-                          ar: "◆ معاني المفردات (السراج)",
-                          en: "◆ Word Meanings (AR)",
+                          ar: "معاني المفردات (السراج)",
+                          en: "Word meanings (Arabic)",
                         },
                         {
                           id: "tafsir-mukhtasar",
-                          ar: "◆ التفسير المختصر",
-                          en: "◆ Al-Mukhtasar Tafsir",
+                          ar: "التفسير المختصر",
+                          en: "Al-Mukhtasar Tafsir",
                         },
                         {
                           id: "tafsir-muyassar",
-                          ar: "◆ التفسير الميسر",
-                          en: "◆ Al-Muyassar Tafsir",
+                          ar: "التفسير الميسر",
+                          en: "Al-Muyassar Tafsir",
                         },
                         {
                           id: "tafsir-saadi",
-                          ar: "◆ تفسير السعدي",
-                          en: "◆ Tafsir As-Sa'di",
+                          ar: "تفسير السعدي",
+                          en: "Tafsir As-Sa'di",
                         },
                         {
                           id: "en-translation",
-                          ar: "◆ الترجمة الإنجليزية",
-                          en: "◆ English Translation",
+                          ar: "الترجمة الإنجليزية",
+                          en: "English translation",
                         },
                         {
                           id: "mufradat-and-en",
-                          ar: "◆ المعاني + الإنجليزية",
-                          en: "◆ Meanings + English",
+                          ar: "المعاني + الإنجليزية",
+                          en: "Meanings + English",
                         },
                         {
                           id: "none",
-                          ar: "✕ بدون بطاقة (الآيات فقط)",
-                          en: "✕ None (Ayahs Only)",
+                          ar: "بدون بطاقة (الآيات فقط)",
+                          en: "None (verses only)",
                         },
                       ] as Array<{
                         id: ShortsCompanionMode;
@@ -2878,10 +2881,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                         gap: 8,
                       }}
                     >
-                      <span style={{ fontSize: 13, fontWeight: 900 }}>
-                        {isAr
-                          ? "✍️ تحرير وانتقاء السطور المعروضة على البطاقة"
-                          : "✍️ Curate & Edit Displayed Card Entries"}
+                      <span style={{ fontSize: 13.5, fontWeight: FONT_WEIGHT.semibold }}>
+                        {isAr ? "تعديل نصوص البطاقة" : "Edit card entries"}
                       </span>
                       {(Object.keys(config.customCompanionOverrides).length > 0 ||
                         config.disabledCompanionIds.length > 0) && (
@@ -3010,10 +3011,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     gap: 12,
                   }}
                 >
-                  <div style={{ fontSize: 13.5, fontWeight: 900 }}>
-                    {isAr
-                      ? "🪝 عنوان الجذب والتشويق (لزيادة النقر وإكمال المشاهدة)"
-                      : "🪝 Scroll-Stopping Curiosity Hook"}
+                  <div style={{ fontSize: 14, fontWeight: FONT_WEIGHT.semibold }}>
+                    {isAr ? "عنوان أعلى المقطع (اختياري)" : "Optional top title"}
                   </div>
 
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -3021,18 +3020,18 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                       [
                         {
                           id: "off",
-                          ar: "بدون شريط علوي",
-                          en: "No Top Hook",
+                          ar: "بدون عنوان",
+                          en: "Off",
                         },
                         {
                           id: "intro-3s",
-                          ar: "أول 3.5 ثانية فقط (خاطف)",
-                          en: "First 3.5s Intro Hook",
+                          ar: "في بداية المقطع (3.5 ث)",
+                          en: "Intro only (3.5s)",
                         },
                         {
                           id: "persistent",
-                          ar: "ظاهر طوال الفيديو",
-                          en: "Persistent Top Pill",
+                          ar: "طوال المقطع",
+                          en: "Throughout clip",
                         },
                       ] as Array<{
                         id: ShortsHookDisplayMode;
@@ -3079,8 +3078,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     }
                     placeholder={
                       isAr
-                        ? "اكتب سؤالاً تشويقياً أو فائدة..."
-                        : "Enter scroll-stopping hook text..."
+                        ? "اكتب عنواناً للمقطع..."
+                        : "Enter clip title..."
                     }
                     style={{
                       height: 40,
@@ -3101,9 +3100,7 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                         color: colors.textSubtle,
                       }}
                     >
-                      {isAr
-                        ? "اقتراحات ذكية مولّدة من الآيات المختارة:"
-                        : "Smart suggestions for this passage:"}
+                      {isAr ? "عناوين مقترحة من الآيات:" : "Suggested titles:"}
                     </span>
                     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                       {hookSuggestions.map((sug, idx) => (
@@ -3122,15 +3119,15 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                           className="qt-tap-btn tnum"
                           style={{
                             padding: "8px 11px",
-                            borderRadius: 10,
+                            borderRadius: RADIUS.control,
                             backgroundColor: colors.pillBackground,
                             border: `1px solid ${colors.pillBorder}`,
                             color: colors.textPrimary,
-                            fontSize: 11.8,
+                            fontSize: 12,
                             textAlign: "start",
                           }}
                         >
-                          ✨ {sug}
+                          {sug}
                         </button>
                       ))}
                     </div>
@@ -3149,10 +3146,8 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     gap: 14,
                   }}
                 >
-                  <div style={{ fontSize: 13.5, fontWeight: 900 }}>
-                    {isAr
-                      ? "🎬 إعدادات التوقيع وجودة تصدير الفيديو (Client-Side)"
-                      : "🎬 Watermark & Client-Side Video Quality"}
+                  <div style={{ fontSize: 14, fontWeight: FONT_WEIGHT.semibold }}>
+                    {isAr ? "التوقيع وجودة الفيديو" : "Signature & video quality"}
                   </div>
 
                   <div
@@ -3296,39 +3291,39 @@ export const ShortsStudioPage: React.FC<ShortsStudioPageProps> = ({
                     className="qt-tap-btn"
                     style={{
                       width: "100%",
-                      minHeight: 48,
-                      borderRadius: 14,
-                      background:
+                      minHeight: 44,
+                      borderRadius: RADIUS.control,
+                      backgroundColor:
                         isAudioLoading ||
                         !preparedAudio ||
                         exportProgress !== null
                           ? colors.pillBackground
-                          : `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
+                          : colors.accentEmerald,
                       color:
                         isAudioLoading ||
                         !preparedAudio ||
                         exportProgress !== null
                           ? colors.textSubtle
-                          : "#FFFFFF",
-                      fontSize: 14.2,
-                      fontWeight: 950,
+                          : colors.onAccent,
+                      fontSize: 14,
+                      fontWeight: FONT_WEIGHT.semibold,
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
                       gap: 8,
                     }}
                   >
-                    <span>🎬</span>
+                    <UiIcon name="download" size={16} />
                     <span>
                       {exportProgress
                         ? toWesternNumerals(
                             isAr
-                              ? `جاري التصدير (${Math.round(exportProgress.fraction * 100)}%)...`
+                              ? `جارٍ التصدير (${Math.round(exportProgress.fraction * 100)}%)...`
                               : `Exporting (${Math.round(exportProgress.fraction * 100)}%)...`
                           )
                         : isAr
-                          ? "توليد وتحميل فيديو الشورتس MP4 (على جهازك بدون خادم)"
-                          : "Generate & Download MP4 Video (100% Client-Side)"}
+                          ? "حفظ مقطع الفيديو (MP4)"
+                          : "Save MP4 video"}
                     </span>
                   </button>
                 </div>

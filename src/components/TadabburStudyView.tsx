@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useViewportTier } from "../lib/useViewportTier";
 import type { ThemeColors } from "../data/themes";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { UiIcon } from "./UiIcons";
 import type { AppStrings } from "../data/strings";
 import { quranRepo, type VerseData } from "../data/quranRepository";
 import {
@@ -392,13 +394,18 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                 cursor: "pointer",
               }}
             >
-              {isThisAyahPlaying
-                ? isAr
-                  ? "⏹ إيقاف"
-                  : "⏹ Stop"
-                : isAr
-                  ? "🔊 استماع"
-                  : "🔊 Play"}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <UiIcon name={isThisAyahPlaying ? "stop" : "volume"} size={13} />
+                <span>
+                  {isThisAyahPlaying
+                    ? isAr
+                      ? "إيقاف"
+                      : "Stop"
+                    : isAr
+                      ? "استماع"
+                      : "Play"}
+                </span>
+              </span>
             </button>
 
             <button
@@ -421,13 +428,18 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                 cursor: "pointer",
               }}
             >
-              {isBookmarked
-                ? isAr
-                  ? "★ محفوظة"
-                  : "★ Saved"
-                : isAr
-                  ? "☆ علامة"
-                  : "☆ Save"}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <UiIcon name="bookmark" size={12} filled={isBookmarked} />
+                <span>
+                  {isBookmarked
+                    ? isAr
+                      ? "محفوظة"
+                      : "Saved"
+                    : isAr
+                      ? "علامة"
+                      : "Mark"}
+                </span>
+              </span>
             </button>
 
             {isDesktop && onOpenAyahInSidebar && (
@@ -494,13 +506,18 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                   cursor: "pointer",
                 }}
               >
-                {isKhatmStopVerse
-                  ? isAr
-                    ? "✓ موضع الختمة"
-                    : "✓ Khatm Stop"
-                  : isAr
-                    ? "📍 توقف هنا"
-                    : "📍 Stop Here"}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <UiIcon name={isKhatmStopVerse ? "check" : "pin"} size={12} />
+                  <span>
+                    {isKhatmStopVerse
+                      ? isAr
+                        ? "موضع الختمة"
+                        : "Khatm stop"
+                      : isAr
+                        ? "توقف هنا"
+                        : "Stop here"}
+                  </span>
+                </span>
               </button>
             )}
           </div>
@@ -752,7 +769,7 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
                   : colors.textPrimary,
             }}
           >
-            <span>📖</span>
+            <UiIcon name="book-marked" size={13} />
             <span>
               {isAr
                 ? `التفسير (${activeEditionMeta.shortAr})`
@@ -789,9 +806,14 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
             }}
           >
             <span>
-              {isAr
-                ? `🔗 ${strings.formatNumber(connCount)} روابط`
-                : `🔗 ${connCount} Links`}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <UiIcon name="link" size={12} />
+                <span>
+                  {isAr
+                    ? `${strings.formatNumber(connCount)} روابط`
+                    : `${connCount} links`}
+                </span>
+              </span>
             </span>
           </button>
 
@@ -831,11 +853,11 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
             <span>
               {hasSabab
                 ? isAr
-                  ? "🕌 سبب نزول ★"
-                  : "🕌 Sahih Sabab ★"
+                  ? "سبب نزول"
+                  : "Sabab"
                 : isAr
-                  ? "🕌 التنزيل"
-                  : "🕌 Revelation"}
+                  ? "التنزيل"
+                  : "Revelation"}
             </span>
           </button>
 
@@ -866,8 +888,8 @@ const TadabburVerseCard: React.FC<TadabburVerseCardProps> = React.memo(
           >
             <span>
               {isAr
-                ? `🌱 تدبر${tadabburCount > 0 ? ` (${strings.formatNumber(tadabburCount)})` : ""}`
-                : `🌱 Reflect${tadabburCount > 0 ? ` (${tadabburCount})` : ""}`}
+                ? `تدبر${tadabburCount > 0 ? ` (${strings.formatNumber(tadabburCount)})` : ""}`
+                : `Reflect${tadabburCount > 0 ? ` (${tadabburCount})` : ""}`}
             </span>
           </button>
         </div>
@@ -1421,8 +1443,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                 cursor: "pointer",
               }}
             >
-              {showInlineGlosses ? "✓ " : ""}
-              {isAr ? "معاني الكلمات تحت الآية" : "Word-by-Word Glosses"}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                {showInlineGlosses && <UiIcon name="check" size={12} />}
+                <span>{isAr ? "معاني الكلمات تحت الآية" : "Word-by-word glosses"}</span>
+              </span>
             </button>
 
             <button
@@ -1445,8 +1469,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                 cursor: "pointer",
               }}
             >
-              {showEnglishLine ? "✓ " : ""}
-              {isAr ? "ترجمة المعنى (EN)" : "English Meaning Line"}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                {showEnglishLine && <UiIcon name="check" size={12} />}
+                <span>{isAr ? "ترجمة المعنى (EN)" : "English translation"}</span>
+              </span>
             </button>
           </div>
 
@@ -1536,10 +1562,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                     fontSize: 11.8,
                   }}
                 >
-                  <span style={{ fontWeight: 800, color: colors.accentGold }}>
+                  <span style={{ fontWeight: FONT_WEIGHT.semibold, color: colors.accentGold }}>
                     {isAr
-                      ? `✦ صفحة إضافية مفتوحة • ص ${strings.formatNumber(v.page)}`
-                      : `✦ Extra Unlocked Page • p. ${v.page}`}
+                      ? `صفحة إضافية • ص ${strings.formatNumber(v.page)}`
+                      : `Extra page • p. ${v.page}`}
                   </span>
                   {activeWirdSlot?.onUndoExtraPage && (
                     <button
@@ -1547,19 +1573,25 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                       onClick={() => activeWirdSlot.onUndoExtraPage?.(v.page)}
                       className="qt-tap-btn tnum"
                       style={{
-                        padding: "3px 9px",
-                        borderRadius: 999,
-                        backgroundColor: "rgba(239, 68, 68, 0.16)",
-                        border: "1px solid rgba(239, 68, 68, 0.45)",
-                        color: "#F87171",
-                        fontSize: 11.2,
-                        fontWeight: 800,
+                        padding: "3px 10px",
+                        borderRadius: RADIUS.control,
+                        backgroundColor: `${colors.semanticDanger}18`,
+                        border: `1px solid ${colors.semanticDanger}66`,
+                        color: colors.semanticDanger,
+                        fontSize: 11.5,
+                        fontWeight: FONT_WEIGHT.medium,
                         cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
                       }}
                     >
-                      {isAr
-                        ? `↩ عدم احتساب ص ${strings.formatNumber(v.page)}`
-                        : `↩ Don't Record p. ${v.page}`}
+                      <UiIcon name="undo" size={12} />
+                      <span>
+                        {isAr
+                          ? `عدم احتساب ص ${strings.formatNumber(v.page)}`
+                          : `Undo p. ${v.page}`}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -1660,7 +1692,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                           cursor: "pointer",
                         }}
                       >
-                        {isAr ? "🧭 خريطة وعلاقات السورة" : "🧭 Surah Map"}
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <UiIcon name="compass" size={12} />
+                          <span>{isAr ? "علاقات السورة" : "Surah map"}</span>
+                        </span>
                       </button>
                       <span
                         style={{ color: colors.textSubtle, fontWeight: 650 }}
@@ -1799,13 +1834,18 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                           fontWeight: 750,
                         }}
                       >
-                        {isPageBookmarked?.(v.page)
-                          ? isAr
-                            ? "★ علامة"
-                            : "★ Saved"
-                          : isAr
-                            ? "☆ علامة"
-                            : "☆ Mark"}
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <UiIcon name="bookmark" size={12} filled={Boolean(isPageBookmarked?.(v.page))} />
+                          <span>
+                            {isPageBookmarked?.(v.page)
+                              ? isAr
+                                ? "محفوظة"
+                                : "Saved"
+                              : isAr
+                                ? "علامة"
+                                : "Mark"}
+                          </span>
+                        </span>
                       </button>
                     )}
                     {onFinishPageAt && (
@@ -1824,7 +1864,10 @@ export const TadabburStudyView: React.FC<TadabburStudyViewProps> = ({
                           fontWeight: 800,
                         }}
                       >
-                        {isAr ? "✓ الاكتفاء هنا" : "✓ Finish Here"}
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <UiIcon name="check" size={12} />
+                          <span>{isAr ? "الاكتفاء هنا" : "Finish here"}</span>
+                        </span>
                       </button>
                     )}
                   </div>
@@ -2018,7 +2061,7 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
                     opacity: verse.verseNumber <= 1 ? 0.35 : 1,
                   }}
                 >
-                  {isAr ? "▶" : "◀"}
+                  <UiIcon name="chevron-back" size={14} />
                 </button>
                 <button
                   type="button"
@@ -2038,7 +2081,7 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
                     opacity: verse.verseNumber >= surahInfo.versesCount ? 0.35 : 1,
                   }}
                 >
-                  {isAr ? "◀" : "▶"}
+                  <UiIcon name="chevron-forward" size={14} />
                 </button>
               </div>
             )}
@@ -2082,13 +2125,18 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
                   cursor: "pointer",
                 }}
               >
-                {isKhatmStopHere
-                  ? isAr
-                    ? "✓ موضع الختمة"
-                    : "✓ Khatm Stop"
-                  : isAr
-                    ? "📍 الوقوف هنا في الختمة"
-                    : "📍 Stop Khatm Here"}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <UiIcon name={isKhatmStopHere ? "check" : "pin"} size={12} />
+                  <span>
+                    {isKhatmStopHere
+                      ? isAr
+                        ? "موضع الختمة"
+                        : "Khatm stop"
+                      : isAr
+                        ? "الوقوف هنا"
+                        : "Stop here"}
+                  </span>
+                </span>
               </button>
             )}
             <button
@@ -2109,13 +2157,18 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
                 cursor: "pointer",
               }}
             >
-              {isBookmarked
-                ? isAr
-                  ? "★ محفوظة"
-                  : "★ Saved"
-                : isAr
-                ? "☆ حفظ العلامة"
-                : "☆ Bookmark"}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <UiIcon name="bookmark" size={12} filled={isBookmarked} />
+                <span>
+                  {isBookmarked
+                    ? isAr
+                      ? "محفوظة"
+                      : "Saved"
+                    : isAr
+                    ? "حفظ علامة"
+                    : "Bookmark"}
+                </span>
+              </span>
             </button>
 
             <button
@@ -2125,15 +2178,17 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
               style={{
                 width: 30,
                 height: 30,
-                borderRadius: 999,
+                borderRadius: RADIUS.control,
                 border: `1px solid ${colors.pillBorder}`,
-                background: colors.pillBackground,
-                color: colors.textPrimary,
-                fontSize: 14,
+                backgroundColor: colors.pillBackground,
+                color: colors.textSecondary,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
                 cursor: "pointer",
               }}
             >
-              ✕
+              <UiIcon name="close" size={14} />
             </button>
           </div>
         </div>
@@ -2267,24 +2322,24 @@ export const AyahStudyBottomSheet: React.FC<AyahStudyBottomSheetProps> = ({
           >
             {(
               [
-                { id: "tafsir" as const, label: isAr ? "📖 التفسير" : "📖 Tafsir" },
+                { id: "tafsir" as const, label: isAr ? "التفسير" : "Tafsir" },
                 {
                   id: "connections" as const,
                   label: isAr
-                    ? `🔗 ${strings.formatNumber(insight?.connections.length ?? 0)} روابط`
-                    : `🔗 ${insight?.connections.length ?? 0} Links`,
+                    ? `${strings.formatNumber(insight?.connections.length ?? 0)} روابط`
+                    : `${insight?.connections.length ?? 0} links`,
                 },
                 {
                   id: "prophetic" as const,
                   label: insight?.prophetic.hasSabab
                     ? isAr
-                      ? "🕌 سبب نزول ★"
-                      : "🕌 Sahih Sabab ★"
+                      ? "سبب نزول"
+                      : "Sabab"
                     : isAr
-                      ? "🕌 التنزيل"
-                      : "🕌 Revelation",
+                      ? "التنزيل"
+                      : "Revelation",
                 },
-                { id: "life" as const, label: isAr ? "🌱 التدبر" : "🌱 Reflect" },
+                { id: "life" as const, label: isAr ? "التدبر" : "Reflect" },
               ]
             ).map((tb) => {
               const active = sheetTab === tb.id;

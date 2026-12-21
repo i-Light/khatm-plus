@@ -1,7 +1,10 @@
 import React, { useId, useMemo, useState } from "react";
 import type { ThemeColors } from "../data/themes";
 import { getCairoDateParts } from "../lib/prayers";
+import { FONT_WEIGHT, MOTION, RADIUS, SPACING } from "../styles/tokens";
 import type { ComputedDaySchedule, PrayerId } from "../types";
+import { RubElHizbIcon } from "./AppIcons";
+import { AnimatedCheckmark, RollingNumber } from "./MotionPrimitives";
 
 export type PrayerSkyPhase =
   | "sahar"
@@ -137,7 +140,7 @@ function getSkyPalette(phase: PrayerSkyPhase, isDark: boolean): SkyPalette {
           showSunOrb: false,
           sunCy: 176,
           labelAr: "وقت السَّحَر",
-          labelEn: "Sahar • Last Third",
+          labelEn: "Pre-dawn",
         };
       case "fajr":
         return {
@@ -168,8 +171,8 @@ function getSkyPalette(phase: PrayerSkyPhase, isDark: boolean): SkyPalette {
           showCrescent: false,
           showSunOrb: true,
           sunCy: 204,
-          labelAr: "مطلع الفجر",
-          labelEn: "Fajr Dawn",
+          labelAr: "وقت الفجر",
+          labelEn: "Fajr",
         };
       case "dhuhr":
         return {
@@ -200,8 +203,8 @@ function getSkyPalette(phase: PrayerSkyPhase, isDark: boolean): SkyPalette {
           showCrescent: false,
           showSunOrb: true,
           sunCy: 138,
-          labelAr: "ظهيرة النور",
-          labelEn: "Dhuhr Zenith",
+          labelAr: "وقت الظهر",
+          labelEn: "Dhuhr",
         };
       case "asr":
         return {
@@ -232,8 +235,8 @@ function getSkyPalette(phase: PrayerSkyPhase, isDark: boolean): SkyPalette {
           showCrescent: false,
           showSunOrb: true,
           sunCy: 168,
-          labelAr: "أصيل العصر",
-          labelEn: "Asr Golden Hour",
+          labelAr: "وقت العصر",
+          labelEn: "Asr",
         };
       case "maghrib":
         return {
@@ -264,8 +267,8 @@ function getSkyPalette(phase: PrayerSkyPhase, isDark: boolean): SkyPalette {
           showCrescent: false,
           showSunOrb: true,
           sunCy: 208,
-          labelAr: "شفق المغرب",
-          labelEn: "Maghrib Dusk",
+          labelAr: "وقت المغرب",
+          labelEn: "Maghrib",
         };
       case "isha":
       default:
@@ -297,8 +300,8 @@ function getSkyPalette(phase: PrayerSkyPhase, isDark: boolean): SkyPalette {
           showCrescent: true,
           showSunOrb: false,
           sunCy: 170,
-          labelAr: "سكون العشاء",
-          labelEn: "Isha Sanctuary",
+          labelAr: "وقت العشاء",
+          labelEn: "Isha",
         };
     }
   }
@@ -310,42 +313,42 @@ function getSkyPalette(phase: PrayerSkyPhase, isDark: boolean): SkyPalette {
   > = {
     sahar: {
       ar: "وقت السَّحَر",
-      en: "Sahar • Last Third",
+      en: "Pre-dawn",
       sunCy: 174,
       crescent: true,
       stars: true,
     },
     fajr: {
-      ar: "مطلع الفجر",
-      en: "Fajr Dawn",
+      ar: "وقت الفجر",
+      en: "Fajr",
       sunCy: 202,
       crescent: false,
       stars: false,
     },
     dhuhr: {
-      ar: "ظهيرة النور",
-      en: "Dhuhr Zenith",
+      ar: "وقت الظهر",
+      en: "Dhuhr",
       sunCy: 138,
       crescent: false,
       stars: false,
     },
     asr: {
-      ar: "أصيل العصر",
-      en: "Asr Golden Hour",
+      ar: "وقت العصر",
+      en: "Asr",
       sunCy: 168,
       crescent: false,
       stars: false,
     },
     maghrib: {
-      ar: "شفق المغرب",
-      en: "Maghrib Dusk",
+      ar: "وقت المغرب",
+      en: "Maghrib",
       sunCy: 206,
       crescent: false,
       stars: true,
     },
     isha: {
-      ar: "سكون العشاء",
-      en: "Isha Sanctuary",
+      ar: "وقت العشاء",
+      en: "Isha",
       sunCy: 170,
       crescent: true,
       stars: true,
@@ -1404,7 +1407,7 @@ export const FivePrayerSegmentedRing: React.FC<{
               strokeWidth={isDone || isCurrent ? 5 : 4.2}
               strokeLinecap="round"
               style={{
-                transition: "stroke 0.3s ease, stroke-width 0.25s ease",
+                transition: `stroke 220ms ${MOTION.easeOut}, stroke-width 200ms ${MOTION.easeOut}`,
               }}
             />
           );
@@ -1426,20 +1429,18 @@ export const FivePrayerSegmentedRing: React.FC<{
           gap: 1,
         }}
       >
-        <span
+        <RollingNumber
+          value={pagesReadToday}
           style={{
-            fontSize: size <= 72 ? 19.5 : 22,
-            fontWeight: 900,
+            fontSize: size <= 72 ? 19 : 22,
+            fontWeight: FONT_WEIGHT.semibold,
             color: colors.textPrimary,
-            letterSpacing: "-0.02em",
           }}
-        >
-          {String(pagesReadToday)}
-        </span>
+        />
         <span
           style={{
-            fontSize: size <= 72 ? 9.8 : 10.8,
-            fontWeight: 750,
+            fontSize: 11,
+            fontWeight: FONT_WEIGHT.regular,
             color: colors.textSubtle,
           }}
         >
@@ -1506,125 +1507,55 @@ export const SacredCelebrationOverlay: React.FC<{
       }}
     >
       <div
+        onClick={onDismiss}
         style={{
-          position: "relative",
+          pointerEvents: "auto",
+          cursor: "pointer",
+          minWidth: 248,
+          maxWidth: 340,
+          padding: `${SPACING.lg}px ${SPACING.xl}px`,
+          borderRadius: RADIUS.card,
+          backgroundColor: colors.cardSurface,
+          border: `1px solid ${colors.cardBorder}`,
+          boxShadow: `0 12px 32px rgba(0, 0, 0, 0.32), ${colors.topHighlight}`,
           display: "flex",
           alignItems: "center",
-          justifyContent: "center",
+          gap: SPACING.md,
+          animation: `qt-seal-bloom 2.2s ${MOTION.easeOut} forwards`,
         }}
       >
-        {/* Expanding Emerald-Gold Mandala Shockwave */}
         <div
           style={{
-            position: "absolute",
-            width: 150,
-            height: 150,
-            borderRadius: "50%",
-            border: `2px solid ${
-              isWird ? colors.accentEmerald : colors.accentGold
-            }`,
-            boxShadow: `0 0 36px ${
-              isWird ? colors.accentEmerald : colors.accentGold
-            }66`,
-            animation: "qt-ring-ripple 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards",
-          }}
-        />
-
-        {/* Ascending 8-Pointed Rub' el-Hizb Light Motes */}
-        {CELEBRATION_MOTES.map((m, idx) => (
-          <svg
-            key={idx}
-            width={m.size}
-            height={m.size}
-            viewBox="0 0 24 24"
-            style={
-              {
-                position: "absolute",
-                "--tx": m.tx,
-                "--ty": m.ty,
-                animation: `qt-mote-rise 1.35s cubic-bezier(0.16, 1, 0.3, 1) ${m.delay} forwards`,
-              } as React.CSSProperties
-            }
-          >
-            <path
-              d="M12 1 L14.8 9.2 L23 12 L14.8 14.8 L12 23 L9.2 14.8 L1 12 L9.2 9.2 Z"
-              fill={m.gold ? colors.accentGold : colors.accentEmerald}
-            />
-          </svg>
-        ))}
-
-        {/* Illuminated Completion Medallion Card */}
-        <div
-          onClick={onDismiss}
-          style={{
-            pointerEvents: "auto",
-            cursor: "pointer",
-            minWidth: 255,
-            maxWidth: 330,
-            padding: "16px 22px",
-            borderRadius: 24,
-            background: colors.isDark
-              ? "linear-gradient(145deg, rgba(12, 24, 21, 0.96), rgba(20, 32, 28, 0.96))"
-              : "linear-gradient(145deg, rgba(252, 246, 231, 0.98), rgba(241, 229, 200, 0.98))",
-            border: `1.5px solid ${colors.accentGold}`,
-            boxShadow: colors.isDark
-              ? `0 18px 46px rgba(0,0,0,0.68), 0 0 32px ${colors.accentEmerald}38`
-              : `0 16px 40px rgba(15, 28, 23, 0.20), 0 0 24px ${colors.accentGold}30`,
-            textAlign: "center",
-            animation:
-              "qt-seal-bloom 2.35s cubic-bezier(0.22, 1, 0.36, 1) forwards",
+            width: 36,
+            height: 36,
+            borderRadius: RADIUS.control,
+            backgroundColor: colors.pillBackground,
+            border: `1px solid ${colors.pillBorder}`,
+            color: isWird ? colors.accentEmerald : colors.accentGold,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
           }}
         >
-          {/* SVG Rub' el-Hizb Rosette Emblem */}
+          {isWird ? <AnimatedCheckmark checked size={18} /> : <RubElHizbIcon size={18} />}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
           <div
             style={{
-              display: "flex",
-              justifyContent: "center",
-              marginBottom: 8,
-            }}
-          >
-            <svg width="38" height="38" viewBox="0 0 40 40">
-              <g transform="translate(20,20)">
-                <rect
-                  x="-11"
-                  y="-11"
-                  width="22"
-                  height="22"
-                  fill={`${colors.accentEmerald}26`}
-                  stroke={colors.accentGold}
-                  strokeWidth="1.6"
-                />
-                <rect
-                  x="-11"
-                  y="-11"
-                  width="22"
-                  height="22"
-                  transform="rotate(45)"
-                  fill={`${colors.accentGold}24`}
-                  stroke={colors.accentGold}
-                  strokeWidth="1.6"
-                />
-                <circle r="4.5" fill={colors.accentEmerald} />
-              </g>
-            </svg>
-          </div>
-
-          <div
-            style={{
-              fontSize: 15.5,
-              fontWeight: 900,
-              color: colors.accentGold,
-              marginBottom: 4,
+              fontSize: 14,
+              fontWeight: FONT_WEIGHT.semibold,
+              color: colors.textPrimary,
             }}
           >
             {celebration.title}
           </div>
           <div
             style={{
-              fontSize: 12.4,
-              fontWeight: 700,
-              color: colors.textPrimary,
-              lineHeight: 1.45,
+              fontSize: 12,
+              fontWeight: FONT_WEIGHT.regular,
+              color: colors.textSecondary,
+              lineHeight: 1.5,
             }}
           >
             {celebration.subtitle}

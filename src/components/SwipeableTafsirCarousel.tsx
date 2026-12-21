@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ThemeColors } from "../data/themes";
 import type { AppStrings } from "../data/strings";
 import { studyRepo, type TafsirEditionMeta } from "../data/studyRepository";
+import { MOTION } from "../styles/tokens";
+import { UiIcon } from "./UiIcons";
 
 export interface SwipeableTafsirCarouselProps {
   surahId: number;
@@ -293,9 +295,7 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = R
             minWidth: 0,
           }}
         >
-          <span aria-hidden="true" style={{ fontSize: 15 }}>
-            📖
-          </span>
+          <UiIcon name="book-marked" size={15} style={{ color: colors.textSecondary }} />
           <span
             style={{
               fontWeight: 700,
@@ -352,8 +352,8 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = R
               }}
             >
               {strings.isArabic
-                ? "اسحب يمينًا ويسارًا لتبديل التفسير"
-                : "Swipe ◀ ▶ to switch"}
+                ? "اسحب لتبديل التفسير"
+                : "Swipe to switch Tafsir"}
             </span>
           )}
           <span
@@ -431,8 +431,8 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = R
                       background: isSelected
                         ? colors.accentEmerald
                         : colors.pillBackground,
-                      color: isSelected ? "#FFFFFF" : colors.textPrimary,
-                      transition: "all 140ms ease",
+                      color: isSelected ? colors.onAccent : colors.textPrimary,
+                      transition: MOTION.transitionColors,
                     }}
                   >
                     {label}
@@ -626,7 +626,7 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = R
                         justifyContent: "center",
                       }}
                     >
-                      ◀
+                      <UiIcon name="chevron-back" size={13} />
                     </button>
                     <span
                       style={{
@@ -659,7 +659,7 @@ export const SwipeableTafsirCarousel: React.FC<SwipeableTafsirCarouselProps> = R
                         justifyContent: "center",
                       }}
                     >
-                      ▶
+                      <UiIcon name="chevron-forward" size={13} />
                     </button>
                   </div>
                 )}

@@ -85,6 +85,12 @@ import {
   VoiceWaveIcon,
 } from "./AppIcons";
 import { QuickJumpModal } from "./QuickJumpModal";
+import { FONT_WEIGHT, LAYOUT_METRICS, MOTION, RADIUS } from "../styles/tokens";
+import {
+  AnimatedCheckmark,
+  SlidingSegmentedControl,
+} from "./MotionPrimitives";
+import { UiIcon, type UiIconName } from "./UiIcons";
 
 export interface DualKhatmTrackBundle {
   track: KhatmTrackId;
@@ -750,42 +756,65 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
   const renderDualKhatmSwitcher = (stacked = false) => {
     const tracks: Array<{
       id: KhatmTrackId;
-      icon: string;
-      titleAr: string;
-      titleEn: string;
-      accent: string;
+      iconName: UiIconName;
+      title: string;
       bundle: DualKhatmTrackBundle;
     }> = [
       {
         id: "tilawa",
-        icon: "📖",
-        titleAr: "ختمة التلاوة",
-        titleEn: "Khatm Tilawa",
-        accent: colors.accentEmerald,
+        iconName: "book",
+        title: strings.ui.trackTilawa,
         bundle: dualKhatm.tilawa,
       },
       {
         id: "tadabbur",
-        icon: "🌱",
-        titleAr: "ختمة التدبر",
-        titleEn: "Khatm Tadabbur",
-        accent: colors.accentGold,
+        iconName: "layers",
+        title: strings.ui.trackTadabbur,
         bundle: dualKhatm.tadabbur,
       },
     ];
 
+    if (!stacked) {
+      return (
+        <SlidingSegmentedControl
+          isRtl={isAr}
+          height={38}
+          ariaLabel={strings.ui.khatmTrackLabel}
+          value={activeTrack}
+          onChange={onSelectKhatmTrack}
+          options={tracks.map((tr) => ({
+            id: tr.id,
+            icon: <UiIcon name={tr.iconName} size={15} />,
+            label: tr.title,
+            badge: (
+              <span
+                className="tnum"
+                style={{
+                  fontSize: 11,
+                  color:
+                    activeTrack === tr.id
+                      ? colors.accentEmerald
+                      : colors.textSubtle,
+                }}
+              >
+                {isAr
+                  ? `ص ${tr.bundle.state.cursorPage}`
+                  : `p.${tr.bundle.state.cursorPage}`}
+              </span>
+            ),
+          }))}
+        />
+      );
+    }
+
     return (
       <div
         role="tablist"
-        aria-label={isAr ? "مسارا الختمة" : "Dual Khatm Tracks"}
+        aria-label={strings.ui.khatmTrackLabel}
         style={{
-          display: "grid",
-          gridTemplateColumns: stacked ? "1fr" : "1fr 1fr",
-          gap: 6,
-          padding: 4,
-          borderRadius: 15,
-          backgroundColor: colors.cardSurface,
-          border: `1px solid ${colors.cardBorder}`,
+          display: "flex",
+          flexDirection: "column",
+          gap: 4,
         }}
       >
         {tracks.map((tr) => {
@@ -799,40 +828,51 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               aria-selected={selected}
               data-khatm-track={tr.id}
               onClick={() => onSelectKhatmTrack(tr.id)}
-              className="qt-tap-btn tnum"
+              className="qt-tap-btn qt-nav-rail-btn tnum"
               style={{
-                borderRadius: 11,
-                minHeight: 38,
-                padding: "6px 10px",
-                backgroundColor: selected ? `${tr.accent}20` : "transparent",
-                border: `1px solid ${selected ? `${tr.accent}88` : "transparent"}`,
+                borderRadius: RADIUS.control,
+                minHeight: LAYOUT_METRICS.navRowHeight,
+                padding: "0 10px",
+                backgroundColor: selected ? colors.pillBackground : "transparent",
+                border: `1px solid ${selected ? colors.pillBorder : "transparent"}`,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                gap: 6,
+                gap: 8,
               }}
             >
               <span
                 style={{
-                  fontSize: 12.6,
-                  fontWeight: selected ? 850 : 750,
-                  color: selected ? tr.accent : colors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: selected
+                    ? FONT_WEIGHT.semibold
+                    : FONT_WEIGHT.regular,
+                  color: selected ? colors.textPrimary : colors.textSecondary,
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: 5,
+                  gap: 8,
                   whiteSpace: "nowrap",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                 }}
               >
-                <span>{tr.icon}</span>
-                <span>{isAr ? tr.titleAr : tr.titleEn}</span>
+                <UiIcon
+                  name={tr.iconName}
+                  size={16}
+                  box
+                  style={{
+                    color: selected
+                      ? colors.accentEmerald
+                      : colors.textSubtle,
+                  }}
+                />
+                <span>{tr.title}</span>
               </span>
               <span
                 style={{
-                  fontSize: 11,
-                  fontWeight: 800,
-                  color: selected ? tr.accent : colors.textSubtle,
+                  fontSize: 11.5,
+                  fontWeight: FONT_WEIGHT.medium,
+                  color: selected ? colors.accentEmerald : colors.textSubtle,
                   flexShrink: 0,
                 }}
               >
@@ -889,44 +929,44 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
         overflow: "hidden",
       }}
     >
-      {/* PERSISTENT DESKTOP SANCTUARY SIDEBAR RAIL (>= 1040px) */}
+      {/* PERSISTENT DESKTOP SIDEBAR RAIL (>= 1040px) */}
       {isDesktop && (
         <aside
-          aria-label={isAr ? "التنقل الرئيسي" : "Primary Sanctuary Navigation"}
+          aria-label={strings.ui.homeNavLabel}
           data-testid="desktop-sanctuary-rail"
           style={{
-            width: isWideDesktop ? 284 : 262,
+            width: isWideDesktop ? 268 : LAYOUT_METRICS.sidebarWidth,
             flexShrink: 0,
             height: "100%",
-            backgroundColor: colors.cardSurface,
+            backgroundColor: colors.deepSurface,
             borderInlineEnd: `1px solid ${colors.cardBorder}`,
             display: "flex",
             flexDirection: "column",
-            padding: "18px 14px 16px",
-            gap: 14,
+            padding: "16px 12px",
+            gap: 16,
             overflowY: "auto",
             zIndex: 28,
           }}
         >
-          {/* 1. Sanctuary Emblem & Rotating Wisdom */}
+          {/* 1. Brand Emblem & Rotating Dhikr */}
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 11,
-              padding: "2px 4px 12px",
+              gap: 10,
+              padding: "0 4px 12px",
               borderBottom: `1px solid ${colors.cardBorder}`,
             }}
           >
             <img
               src="/assets/khatma-icon.png"
-              alt={isAr ? "شعار ختمة" : "Khatma App Emblem"}
-              width={44}
-              height={44}
+              alt={strings.ui.brandTitle}
+              width={36}
+              height={36}
               draggable={false}
               style={{
-                width: 44,
-                height: 44,
+                width: 36,
+                height: 36,
                 objectFit: "contain",
                 pointerEvents: "none",
                 userSelect: "none",
@@ -937,13 +977,12 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               <div
                 style={{
                   color: colors.textPrimary,
-                  fontSize: 16,
-                  fontWeight: 900,
-                  lineHeight: 1.2,
-                  letterSpacing: "-0.01em",
+                  fontSize: 15.5,
+                  fontWeight: FONT_WEIGHT.semibold,
+                  lineHeight: 1.3,
                 }}
               >
-                {isAr ? "محراب التلاوة والورد" : "Quran & Prayer Wird"}
+                {strings.ui.brandTitle}
               </div>
               <HeaderRotatingDhikr
                 context={headerMessageContext}
@@ -952,39 +991,35 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
             </div>
           </div>
 
-          {/* 2. Dual Khatm Track Switcher Cards */}
+          {/* 2. Dual Khatm Track Switcher */}
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <div
               style={{
-                fontSize: 10.6,
-                fontWeight: 850,
+                fontSize: 11.5,
+                fontWeight: FONT_WEIGHT.medium,
                 color: colors.textSubtle,
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-                padding: "0 4px",
+                padding: "0 6px",
               }}
             >
-              {isAr ? "مسار الختمة النشط" : "Active Khatm Track"}
+              {strings.ui.khatmTrackLabel}
             </div>
             {renderDualKhatmSwitcher(true)}
           </div>
 
-          {/* 3. Primary Workspace Navigation */}
+          {/* 3. Primary Sections Navigation */}
           <nav
-            aria-label={isAr ? "أقسام التطبيق" : "Home sections"}
-            style={{ display: "flex", flexDirection: "column", gap: 5 }}
+            aria-label={strings.ui.sectionsLabel}
+            style={{ display: "flex", flexDirection: "column", gap: 4 }}
           >
             <div
               style={{
-                fontSize: 10.6,
-                fontWeight: 850,
+                fontSize: 11.5,
+                fontWeight: FONT_WEIGHT.medium,
                 color: colors.textSubtle,
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-                padding: "2px 4px 0",
+                padding: "4px 6px 2px",
               }}
             >
-              {isAr ? "مساحات العمل" : "Workspace"}
+              {strings.ui.sectionsLabel}
             </div>
             {navDestinations.map((tab) => {
               const active = activeTab === tab.id;
@@ -997,19 +1032,18 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   className="qt-tap-btn qt-nav-rail-btn"
                   style={{
                     width: "100%",
-                    borderRadius: 14,
-                    padding: "10px 12px",
-                    backgroundColor: active
-                      ? `${colors.accentEmerald}20`
-                      : "transparent",
-                    border: `1.2px solid ${
-                      active ? `${colors.accentEmerald}77` : "transparent"
+                    minHeight: LAYOUT_METRICS.navRowHeight,
+                    borderRadius: RADIUS.control,
+                    padding: "6px 10px",
+                    backgroundColor: active ? colors.cardSurface : "transparent",
+                    border: `1px solid ${
+                      active ? colors.cardBorder : "transparent"
                     }`,
-                    color: active ? colors.accentEmerald : colors.textPrimary,
+                    color: active ? colors.textPrimary : colors.textSecondary,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: 10,
+                    gap: 8,
                     textAlign: "start",
                   }}
                 >
@@ -1017,54 +1051,36 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      gap: 10,
+                      gap: 8,
                       minWidth: 0,
                     }}
                   >
                     <span
+                      className="qt-icon-box"
                       style={{
-                        width: 32,
-                        height: 32,
-                        borderRadius: 10,
-                        backgroundColor: active
-                          ? `${colors.accentEmerald}28`
-                          : colors.pillBackground,
-                        border: `1px solid ${
-                          active ? `${colors.accentEmerald}66` : colors.pillBorder
-                        }`,
-                        color: active ? colors.accentEmerald : colors.textSubtle,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
+                        color: active
+                          ? colors.accentEmerald
+                          : colors.textSubtle,
                       }}
                     >
                       {tab.icon}
                     </span>
-                    <div style={{ minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontSize: 13.4,
-                          fontWeight: active ? 850 : 750,
-                          color: active
-                            ? colors.accentEmerald
-                            : colors.textPrimary,
-                        }}
-                      >
-                        {tab.label}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 10.8,
-                          color: colors.textSubtle,
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {tab.desc}
-                      </div>
-                    </div>
+                    <span
+                      style={{
+                        fontSize: 13.5,
+                        fontWeight: active
+                          ? FONT_WEIGHT.semibold
+                          : FONT_WEIGHT.regular,
+                        color: active
+                          ? colors.textPrimary
+                          : colors.textSecondary,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {tab.label}
+                    </span>
                   </div>
                   <span className="qt-kbd">{tab.kbd}</span>
                 </button>
@@ -1162,28 +1178,33 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   style={{
                     width: "100%",
                     padding: "6px 10px",
-                    borderRadius: 10,
-                    backgroundColor: `${colors.accentEmerald}22`,
-                    border: `1px solid ${colors.accentEmerald}77`,
+                    borderRadius: RADIUS.control,
+                    backgroundColor: `${colors.accentEmerald}14`,
+                    border: `1px solid ${colors.accentEmerald}`,
                     color: colors.accentEmerald,
-                    fontSize: 11.4,
-                    fontWeight: 850,
+                    fontSize: 12,
+                    fontWeight: FONT_WEIGHT.semibold,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
                   }}
                 >
-                  {isAr
-                    ? "📖 متابعة التظليل في المصحف"
-                    : "📖 Follow Highlight in Reader"}
+                  <UiIcon name="book" size={14} />
+                  <span>
+                    {isAr ? "متابعة التلاوة في المصحف" : "Follow in Mushaf"}
+                  </span>
                 </button>
               )}
             </div>
           )}
 
-          {/* 6. Direct Studio & Utility Shortcuts */}
+          {/* 6. Utility Shortcuts */}
           <div
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: 5,
+              gap: 4,
               paddingTop: 10,
               borderTop: `1px solid ${colors.cardBorder}`,
             }}
@@ -1194,23 +1215,26 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               className="qt-tap-btn qt-nav-rail-btn"
               style={{
                 width: "100%",
-                minHeight: 37,
-                borderRadius: 11,
+                minHeight: LAYOUT_METRICS.navRowHeight,
+                borderRadius: RADIUS.control,
                 padding: "0 10px",
                 backgroundColor: "transparent",
                 border: "1px solid transparent",
-                color: colors.textPrimary,
-                fontSize: 12.4,
-                fontWeight: 750,
+                color: colors.textSecondary,
+                fontSize: 13,
+                fontWeight: FONT_WEIGHT.regular,
                 display: "flex",
                 alignItems: "center",
-                gap: 9,
+                gap: 8,
                 textAlign: "start",
               }}
             >
-              <span style={{ color: colors.accentEmerald, display: "inline-flex" }}>
-                <HistoryIcon size={16} />
-              </span>
+              <UiIcon
+                name="history"
+                size={16}
+                box
+                style={{ color: colors.textSubtle }}
+              />
               <span>{strings.historyTitle}</span>
             </button>
 
@@ -1222,66 +1246,54 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 className="qt-tap-btn qt-nav-rail-btn"
                 style={{
                   width: "100%",
-                  minHeight: 37,
-                  borderRadius: 11,
+                  minHeight: LAYOUT_METRICS.navRowHeight,
+                  borderRadius: RADIUS.control,
                   padding: "0 10px",
                   backgroundColor: "transparent",
                   border: "1px solid transparent",
-                  color: colors.textPrimary,
-                  fontSize: 12.4,
-                  fontWeight: 750,
+                  color: colors.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FONT_WEIGHT.regular,
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: "space-between",
                   gap: 8,
                   textAlign: "start",
                 }}
               >
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
-                  <span style={{ fontSize: 14 }}>🎬</span>
-                  <span>
-                    {isAr ? "استوديو مقاطع التلاوة" : "Recitation Shorts Studio"}
-                  </span>
-                </span>
-                <span
-                  style={{
-                    fontSize: 9.8,
-                    fontWeight: 850,
-                    padding: "1px 6px",
-                    borderRadius: 999,
-                    backgroundColor: `${colors.accentGold}22`,
-                    color: colors.accentGold,
-                  }}
-                >
-                  MP4
-                </span>
+                <UiIcon
+                  name="film"
+                  size={16}
+                  box
+                  style={{ color: colors.textSubtle }}
+                />
+                <span>{strings.ui.videoClipsNav}</span>
               </button>
             )}
 
-            <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+            <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
               <button
                 type="button"
                 onClick={onCycleTheme}
                 className="qt-tap-btn qt-nav-rail-btn"
-                title={isAr ? "تبديل سمة المظهر" : "Cycle reading theme"}
+                title={isAr ? "تغيير المظهر" : "Switch theme"}
                 style={{
                   flex: 1,
                   minHeight: 36,
-                  borderRadius: 11,
+                  borderRadius: RADIUS.control,
                   padding: "0 10px",
-                  backgroundColor: colors.pillBackground,
-                  border: `1px solid ${colors.pillBorder}`,
-                  color: colors.textPrimary,
-                  fontSize: 11.8,
-                  fontWeight: 750,
+                  backgroundColor: colors.cardSurface,
+                  border: `1px solid ${colors.cardBorder}`,
+                  color: colors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FONT_WEIGHT.medium,
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
                   gap: 6,
                 }}
               >
-                <PaletteSwatchIcon size={14} />
-                <span>{isAr ? "المظهر" : "Theme"}</span>
+                <PaletteSwatchIcon size={15} />
+                <span>{strings.ui.themeButton}</span>
               </button>
 
               <button
@@ -1289,23 +1301,23 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 onClick={onOpenSettings}
                 className="qt-tap-btn qt-nav-rail-btn"
                 style={{
-                  flex: 1.15,
+                  flex: 1.1,
                   minHeight: 36,
-                  borderRadius: 11,
+                  borderRadius: RADIUS.control,
                   padding: "0 10px",
-                  backgroundColor: `${colors.accentEmerald}1c`,
-                  border: `1px solid ${colors.accentEmerald}55`,
-                  color: colors.accentEmerald,
-                  fontSize: 11.8,
-                  fontWeight: 800,
+                  backgroundColor: colors.cardSurface,
+                  border: `1px solid ${colors.cardBorder}`,
+                  color: colors.textPrimary,
+                  fontSize: 12,
+                  fontWeight: FONT_WEIGHT.medium,
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
                   gap: 6,
                 }}
               >
-                <SlidersGearIcon size={14} />
-                <span>{isAr ? "الإعدادات" : "Settings"}</span>
+                <SlidersGearIcon size={15} />
+                <span>{strings.ui.settingsButton}</span>
               </button>
             </div>
           </div>
@@ -1371,26 +1383,19 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               <div
                 style={{
                   color: colors.textPrimary,
-                  fontSize: isDesktop ? 19 : 16.5,
-                  fontWeight: 900,
-                  lineHeight: 1.2,
-                  letterSpacing: "-0.01em",
+                  fontSize: isDesktop ? 18 : 16,
+                  fontWeight: FONT_WEIGHT.semibold,
+                  lineHeight: 1.3,
                   whiteSpace: "nowrap",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                 }}
               >
                 {activeTab === "surahs"
-                  ? isAr
-                    ? "فهرس المصحف الشريف"
-                    : "Noble Mushaf Index"
+                  ? strings.ui.tabMushaf
                   : activeTab === "schedule"
-                    ? isAr
-                      ? "رحلة الختمة والمواقيت"
-                      : "Khatma Journey & Schedule"
-                    : isAr
-                      ? "محراب التلاوة والورد"
-                      : "Quran & Prayer Wird"}
+                    ? strings.ui.tabPlan
+                    : strings.ui.brandTitle}
               </div>
               {isDesktop ? (
                 <div
@@ -1462,24 +1467,24 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               className="qt-tap-btn"
               title={
                 simulatedNowMs !== null
-                  ? `${isAr ? "محاكاة: " : "SIM: "}${toWesternNumerals(
+                  ? `${isAr ? "معاينة الوقت: " : "Time preview: "}${toWesternNumerals(
                       formatCairoTime(effectiveNow, false, activeTz)
                     )}`
                   : isAr
-                    ? "محاكي الوقت والخط الزمني"
-                    : "Time-of-Day Timeline Simulator"
+                    ? "معاينة أوقات اليوم"
+                    : "Preview prayer times"
               }
-              aria-label={isAr ? "محاكي الوقت" : "Time Simulator"}
+              aria-label={isAr ? "معاينة أوقات اليوم" : "Preview prayer times"}
               style={{
                 position: "relative",
-                width: isDesktop ? "auto" : 38,
-                height: 38,
-                padding: isDesktop ? "0 12px" : 0,
+                width: simulatedNowMs !== null && isDesktop ? "auto" : 36,
+                height: 36,
+                padding: simulatedNowMs !== null && isDesktop ? "0 10px" : 0,
                 gap: 6,
-                borderRadius: 12,
+                borderRadius: RADIUS.control,
                 backgroundColor:
                   showTimeSim || simulatedNowMs !== null
-                    ? `${colors.accentGold}26`
+                    ? `${colors.accentGold}18`
                     : colors.pillBackground,
                 border: `1px solid ${
                   showTimeSim || simulatedNowMs !== null
@@ -1489,36 +1494,20 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 color:
                   showTimeSim || simulatedNowMs !== null
                     ? colors.accentGold
-                    : colors.textPrimary,
+                    : colors.textSecondary,
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
                 fontSize: 12,
-                fontWeight: 800,
+                fontWeight: FONT_WEIGHT.medium,
               }}
             >
-              <svg
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="12" cy="12" r="9" />
-                <polyline points="12 7 12 12 15.5 14" />
-              </svg>
-              {isDesktop && (
+              <UiIcon name="clock" size={16} />
+              {simulatedNowMs !== null && isDesktop && (
                 <span className="tnum">
-                  {simulatedNowMs !== null
-                    ? toWesternNumerals(
-                        formatCairoTime(effectiveNow, false, activeTz)
-                      )
-                    : isAr
-                      ? "محاكي الوقت"
-                      : "Time Sim"}
+                  {toWesternNumerals(
+                    formatCairoTime(effectiveNow, false, activeTz)
+                  )}
                 </span>
               )}
               {simulatedNowMs !== null && (
@@ -1528,12 +1517,11 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     position: "absolute",
                     top: -2,
                     insetInlineEnd: -2,
-                    width: 9,
-                    height: 9,
-                    borderRadius: "50%",
+                    width: 8,
+                    height: 8,
+                    borderRadius: RADIUS.round,
                     backgroundColor: colors.accentGold,
                     border: `2px solid ${colors.background}`,
-                    boxShadow: `0 0 8px ${colors.accentGold}`,
                   }}
                 />
               )}
@@ -1927,19 +1915,18 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                           style={{
                             flex: "0 1 auto",
                             minWidth: 0,
-                            minHeight: 44,
-                            borderRadius: 14,
-                            background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
-                            color: "#FFFFFF",
+                            minHeight: 42,
+                            borderRadius: RADIUS.control,
+                            backgroundColor: colors.accentEmerald,
+                            color: colors.onAccent,
                             fontSize: 13.5,
-                            fontWeight: 850,
-                            padding: "0 17px",
+                            fontWeight: FONT_WEIGHT.semibold,
+                            padding: "0 16px",
                             display: "inline-flex",
                             alignItems: "center",
                             justifyContent: "center",
-                            gap: 7,
+                            gap: 8,
                             whiteSpace: "nowrap",
-                            boxShadow: `0 8px 22px ${colors.accentEmerald}44`,
                           }}
                         >
                           <OpenMushafIcon size={17} />
@@ -1991,10 +1978,10 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                         className={`qt-tap-btn ${isDirectActive ? "qt-pulse" : ""}`}
                         title={
                           isAr
-                            ? "افتح المصحف وابدأ التسميع • اضغط مطولاً لاختيار (المايك + صوت الويندوز)"
-                            : "Open Quran & recite • Long-press for Mic + Windows Audio"
+                            ? "المتابعة بالصوت • اضغط مطولاً لاختيار مصدر الصوت"
+                            : "Voice follow • Long-press to select audio source"
                         }
-                        aria-label={isAr ? "تسميع فوري" : "Instant Recite"}
+                        aria-label={isAr ? "المتابعة بالصوت" : "Voice follow"}
                         style={{
                           width: 42,
                           height: "100%",
@@ -2023,16 +2010,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                         data-testid="home-mic-settings-btn"
                         onClick={() => setShowHomeVoiceSourceModal(true)}
                         className="qt-tap-btn"
-                        title={
-                          isAr
-                            ? "إعدادات مصدر الصوت (المايك + صوت الويندوز للديسكورد)"
-                            : "Audio Source Settings (Mic + Windows Audio for Discord)"
-                        }
-                        aria-label={
-                          isAr
-                            ? "إعدادات مصدر صوت التسميع"
-                            : "Voice Audio Source Settings"
-                        }
+                        title={isAr ? "مصدر الصوت" : "Audio source"}
+                        aria-label={isAr ? "مصدر الصوت" : "Audio source"}
                         style={{
                           width: 30,
                           height: "100%",
@@ -2142,17 +2121,22 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                         justifyContent: "space-between",
                       }}
                     >
-                      <span>
-                        {isAr
-                          ? "🎙️ استمع لتلاوتك لفتح الآية تلقائيًا..."
-                          : "🎙️ Listening… recite any verse to open"}
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <UiIcon name="mic" size={15} />
+                        <span>
+                          {isAr
+                            ? "جارٍ الاستماع لتلاوتك لفتح الآية..."
+                            : "Listening — recite any verse to open"}
+                        </span>
                       </span>
                       <button
                         type="button"
+                        className="qt-tap-btn"
+                        aria-label={isAr ? "إيقاف" : "Stop"}
                         onClick={() => tilawaEngine.stopListening()}
-                        style={{ fontWeight: 850 }}
+                        style={{ display: "inline-flex", padding: 4 }}
                       >
-                        ✕
+                        <UiIcon name="close" size={15} />
                       </button>
                     </div>
                   )}
@@ -2209,31 +2193,30 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                           style={{
                             width: 30,
                             height: 30,
-                            borderRadius: 10,
-                            backgroundColor: `${colors.accentGold}1E`,
-                            border: `1px solid ${colors.accentGold}55`,
+                            borderRadius: RADIUS.control,
+                            backgroundColor: colors.pillBackground,
+                            border: `1px solid ${colors.pillBorder}`,
                             color: colors.accentGold,
                             display: "inline-flex",
                             alignItems: "center",
                             justifyContent: "center",
-                            fontSize: 13,
                             flexShrink: 0,
                           }}
                         >
-                          🔖
+                          <UiIcon name="bookmark" size={15} />
                         </span>
                         <div style={{ minWidth: 0 }}>
                           <div
                             style={{
-                              fontSize: 10.6,
-                              fontWeight: 750,
-                              color: colors.accentGold,
+                              fontSize: 11,
+                              fontWeight: FONT_WEIGHT.medium,
+                              color: colors.textSecondary,
                               whiteSpace: "nowrap",
                               overflow: "hidden",
                               textOverflow: "ellipsis",
                             }}
                           >
-                            {isAr ? "متابعة آخر موضع تلاوة" : "Continue Last Tilawa"}
+                            {isAr ? "متابعة القراءة" : "Continue reading"}
                           </div>
                           <div
                             className="tnum"
@@ -2366,10 +2349,12 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     </strong>
                     <button
                       type="button"
+                      className="qt-tap-btn"
+                      aria-label={isAr ? "إغلاق" : "Dismiss"}
                       onClick={() => setDismissedCatchup(true)}
-                      style={{ color: colors.textSubtle, fontSize: 12 }}
+                      style={{ color: colors.textSubtle, display: "inline-flex", padding: 4 }}
                     >
-                      ✕
+                      <UiIcon name="close" size={14} />
                     </button>
                   </div>
                   <div style={{ fontSize: 12, color: colors.textSubtle }}>
@@ -2424,18 +2409,24 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   >
                     <span
                       style={{
-                        fontSize: 13,
-                        fontWeight: 850,
+                        fontSize: 13.5,
+                        fontWeight: FONT_WEIGHT.semibold,
                         color: colors.textPrimary,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
                       }}
                     >
-                      {activeTrack === "tadabbur"
-                        ? isAr
-                          ? "🌱 مسيرة ختمة التدبر"
-                          : "🌱 Khatm Tadabbur Progress"
-                        : isAr
-                          ? "📖 مسيرة ختمة التلاوة"
-                          : "📖 Khatm Tilawa Progress"}
+                      <UiIcon
+                        name={activeTrack === "tadabbur" ? "layers" : "book"}
+                        size={15}
+                        style={{ color: colors.textSecondary }}
+                      />
+                      <span>
+                        {activeTrack === "tadabbur"
+                          ? strings.ui.trackTadabbur
+                          : strings.ui.trackTilawa}
+                      </span>
                     </span>
                     <span
                       style={{
@@ -2466,9 +2457,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       style={{
                         width: `${Math.max(2, mushafPct)}%`,
                         height: "100%",
-                        borderRadius: 999,
-                        background: `linear-gradient(${isAr ? "270deg" : "90deg"}, ${colors.accentEmerald}, ${colors.accentGold})`,
-                        transition: "width 240ms ease",
+                        borderRadius: RADIUS.round,
+                        backgroundColor: colors.accentEmerald,
+                        transition: `width 240ms ${MOTION.easeOut}`,
                       }}
                     />
                   </div>
@@ -2490,14 +2481,19 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     </span>
                     <button
                       type="button"
+                      className="qt-tap-btn"
                       onClick={() => setActiveTab("schedule")}
                       style={{
-                        color: colors.accentGold,
-                        fontWeight: 800,
-                        fontSize: 11.6,
+                        color: colors.accentEmerald,
+                        fontWeight: FONT_WEIGHT.semibold,
+                        fontSize: 12,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
                       }}
                     >
-                      {isAr ? "خريطة الأجزاء ←" : "30-Juz Map →"}
+                      <span>{isAr ? "خريطة الأجزاء" : "30-Juz map"}</span>
+                      <UiIcon name="arrow-forward" size={13} />
                     </button>
                   </div>
                 </div>
@@ -2570,9 +2566,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                         insetInlineStart: 10,
                         top: 29,
                         bottom: -34,
-                        width: 2,
-                        borderRadius: 99,
-                        background: `linear-gradient(180deg, ${colors.accentGold}88 0%, ${colors.accentEmerald}88 100%)`,
+                        width: 1.5,
+                        borderRadius: RADIUS.round,
+                        backgroundColor: colors.cardBorder,
                         pointerEvents: "none",
                       }}
                     />
@@ -2854,13 +2850,11 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                               insetInlineStart: 10,
                               top: 32,
                               bottom: slot.id === "fajr" ? -68 : -41,
-                              width: 2,
-                              borderRadius: 99,
-                              background: isCompleted
-                                ? `${colors.accentEmerald}88`
-                                : `linear-gradient(180deg, ${
-                                    isNext ? colors.accentGold : colors.cardBorder
-                                  } 0%, ${colors.cardBorder} 100%)`,
+                              width: 1.5,
+                              borderRadius: RADIUS.round,
+                              backgroundColor: isCompleted
+                                ? colors.accentEmerald
+                                : colors.cardBorder,
                               pointerEvents: "none",
                             }}
                           />
@@ -3258,22 +3252,26 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                                   style={{
                                     height: 36,
                                     padding: "0 12px",
-                                    borderRadius: 11,
+                                    borderRadius: RADIUS.control,
                                     backgroundColor: slot.done
                                       ? colors.accentEmerald
-                                      : `${colors.accentEmerald}18`,
-                                    border: `1.2px solid ${colors.accentEmerald}`,
+                                      : `${colors.accentEmerald}14`,
+                                    border: `1px solid ${colors.accentEmerald}`,
                                     color: slot.done
-                                      ? "#FFFFFF"
+                                      ? colors.onAccent
                                       : colors.accentEmerald,
-                                    fontSize: 12.2,
-                                    fontWeight: 800,
+                                    fontSize: 12,
+                                    fontWeight: FONT_WEIGHT.semibold,
                                     display: "inline-flex",
                                     alignItems: "center",
-                                    gap: 4,
+                                    gap: 5,
                                   }}
                                 >
-                                  <CheckCircleIcon size={14} />
+                                  {slot.done ? (
+                                    <AnimatedCheckmark checked size={14} />
+                                  ) : (
+                                    <CheckCircleIcon size={14} />
+                                  )}
                                   <span>
                                     {slot.done
                                       ? isAr
@@ -3311,9 +3309,12 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                               backgroundColor: colors.cardBorder,
                             }}
                           />
-                          <span>
-                            ☀ {isAr ? "الشروق" : "Sunrise"}{" "}
-                            {formatCairoTime(todaySchedule.sunrise, false, activeTz)}
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                            <UiIcon name="sunrise" size={13} />
+                            <span>
+                              {isAr ? "الشروق" : "Sunrise"}{" "}
+                              {formatCairoTime(todaySchedule.sunrise, false, activeTz)}
+                            </span>
                           </span>
                           <span
                             style={{
@@ -3390,10 +3391,12 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   {searchQuery ? (
                     <button
                       type="button"
+                      className="qt-tap-btn"
+                      aria-label={isAr ? "مسح البحث" : "Clear search"}
                       onClick={() => setSearchQuery("")}
-                      style={{ color: colors.textSubtle, fontSize: 13 }}
+                      style={{ color: colors.textSubtle, display: "inline-flex", padding: 4 }}
                     >
-                      ✕
+                      <UiIcon name="close" size={14} />
                     </button>
                   ) : (
                     <span className="qt-kbd">/</span>
@@ -3428,8 +3431,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       {
                         id: "bookmarks",
                         label: isAr
-                          ? `★ المحفوظات (${strings.formatNumber(bookmarks.length)})`
-                          : `★ Bookmarks (${bookmarks.length})`,
+                          ? `العلامات (${strings.formatNumber(bookmarks.length)})`
+                          : `Bookmarks (${bookmarks.length})`,
                       },
                     ] as const
                   ).map((pill) => {
@@ -3596,16 +3599,18 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                         </button>
                         <button
                           type="button"
+                          className="qt-tap-btn"
+                          aria-label={strings.removeLabel}
                           onClick={() =>
                             onRemoveBookmark(bm.surahId, bm.verseNumber)
                           }
                           style={{
                             color: colors.textSubtle,
                             padding: "6px 8px",
-                            fontSize: 13,
+                            display: "inline-flex",
                           }}
                         >
-                          ✕
+                          <UiIcon name="close" size={14} />
                         </button>
                       </div>
                     );
@@ -3993,14 +3998,29 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                       }}
                     >
                       <div>
-                        <div style={{ fontSize: 13.8, fontWeight: 850 }}>
-                          {activeTrack === "tadabbur"
-                            ? isAr
-                              ? "🌱 مقدار ختمة التدبر لكل صلاة"
-                              : "🌱 Khatm Tadabbur Volume per Prayer"
-                            : isAr
-                              ? "📖 مقدار ختمة التلاوة لكل صلاة"
-                              : "📖 Khatm Tilawa Volume per Prayer"}
+                        <div
+                          style={{
+                            fontSize: 14,
+                            fontWeight: FONT_WEIGHT.semibold,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                          }}
+                        >
+                          <UiIcon
+                            name={activeTrack === "tadabbur" ? "layers" : "book"}
+                            size={15}
+                            style={{ color: colors.textSecondary }}
+                          />
+                          <span>
+                            {activeTrack === "tadabbur"
+                              ? isAr
+                                ? "صفحات ختمة التدبر لكل صلاة"
+                                : "Tadabbur pages per prayer"
+                              : isAr
+                                ? "صفحات ختمة التلاوة لكل صلاة"
+                                : "Tilawa pages per prayer"}
+                          </span>
                         </div>
                         <div style={{ fontSize: 11.4, color: colors.textSubtle }}>
                           {isAr
@@ -4427,9 +4447,9 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                     style={{
                       width: `${Math.max(2, mushafPct)}%`,
                       height: "100%",
-                      borderRadius: 999,
-                      background: `linear-gradient(${isAr ? "270deg" : "90deg"}, ${colors.accentEmerald}, ${colors.accentGold})`,
-                      transition: "width 260ms ease",
+                      borderRadius: RADIUS.round,
+                      backgroundColor: colors.accentEmerald,
+                      transition: `width 260ms ${MOTION.easeOut}`,
                     }}
                   />
                 </div>
@@ -4518,11 +4538,13 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                             color: colors.textSubtle,
                           }}
                         >
-                          {isCompleted
-                            ? "✓"
-                            : isAr
-                              ? `ص${jb.startPage}`
-                              : `p.${jb.startPage}`}
+                          {isCompleted ? (
+                            <UiIcon name="check" size={11} />
+                          ) : isAr ? (
+                            `ص${jb.startPage}`
+                          ) : (
+                            `p.${jb.startPage}`
+                          )}
                         </span>
                         {(isCompleted || isActiveJuz) && (
                           <span
@@ -4559,15 +4581,22 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   </span>
                   <button
                     type="button"
+                    className="qt-tap-btn"
                     onClick={() => onOpenPage(state.cursorPage)}
                     style={{
                       color: colors.accentEmerald,
-                      fontWeight: 800,
+                      fontWeight: FONT_WEIGHT.semibold,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
                     }}
                   >
-                    {isAr
-                      ? `ص ${strings.formatNumber(state.cursorPage)} ←`
-                      : `p. ${state.cursorPage} →`}
+                    <span>
+                      {isAr
+                        ? `ص ${strings.formatNumber(state.cursorPage)}`
+                        : `p. ${state.cursorPage}`}
+                    </span>
+                    <UiIcon name="arrow-forward" size={13} />
                   </button>
                 </div>
               </div>
@@ -4900,7 +4929,7 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
         {/* 3. Ergonomic Floating Thumb-Zone Glassmorphic Bottom Navigation Dock (Mobile & Tablet only) */}
         {!isDesktop && (
         <nav
-          aria-label={isAr ? "أقسام التطبيق" : "Home sections"}
+          aria-label={strings.ui.sectionsLabel}
           style={{
             position: "absolute",
             bottom: 0,
@@ -4908,8 +4937,11 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
             right: 0,
             zIndex: 30,
             padding:
-              "18px 14px calc(10px + env(safe-area-inset-bottom, 0px)) 14px",
-            background: `linear-gradient(180deg, ${colors.background}00 0%, ${colors.background}d8 38%, ${colors.background} 100%)`,
+              "8px 14px calc(10px + env(safe-area-inset-bottom, 0px)) 14px",
+            backgroundColor: `${colors.background}eb`,
+            backdropFilter: "blur(10px)",
+            WebkitBackdropFilter: "blur(10px)",
+            borderTop: `1px solid ${colors.cardBorder}`,
             pointerEvents: "none",
           }}
         >
@@ -4955,99 +4987,50 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   className="qt-tap-btn"
                   style={{
                     alignSelf: "center",
-                    padding: "4px 13px",
-                    borderRadius: 999,
+                    padding: "5px 14px",
+                    borderRadius: RADIUS.control,
                     backgroundColor: colors.accentEmerald,
-                    color: "#FFFFFF",
-                    fontSize: 11.4,
-                    fontWeight: 850,
-                    boxShadow: `0 4px 14px ${colors.accentEmerald}55`,
+                    color: colors.onAccent,
+                    fontSize: 12,
+                    fontWeight: FONT_WEIGHT.semibold,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
                   }}
                 >
-                  {isAr
-                    ? "📖 فتح المصحف لمتابعة تظليل كلمات الشيخ"
-                    : "📖 Open Reader to Follow Highlighted Text"}
+                  <UiIcon name="book" size={14} />
+                  <span>
+                    {isAr ? "متابعة التلاوة في المصحف" : "Follow in Mushaf"}
+                  </span>
                 </button>
               )}
             </div>
           )}
-          <div
-            className="qt-glass-nav"
-            style={{
-              pointerEvents: "auto",
-              display: "grid",
-              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-              gap: 6,
-              padding: 5,
-              borderRadius: 20,
-              backgroundColor: colors.isDark
-                ? `${colors.cardSurface}f5`
-                : `${colors.cardSurface}fa`,
-              border: `1.2px solid ${colors.cardBorder}`,
-              boxShadow: colors.isDark
-                ? "0 12px 32px rgba(0, 0, 0, 0.58)"
-                : "0 10px 28px rgba(15, 28, 23, 0.12)",
-            }}
-          >
-            {(
-              [
+          <div style={{ pointerEvents: "auto" }}>
+            <SlidingSegmentedControl
+              isRtl={isAr}
+              height={42}
+              ariaLabel={strings.ui.sectionsLabel}
+              value={activeTab}
+              onChange={setActiveTab}
+              options={[
                 {
                   id: "wird",
-                  label: isAr ? "أوراد اليوم" : "Daily Wird",
-                  icon: <MosqueArchIcon size={17} />,
+                  label: strings.ui.tabWird,
+                  icon: <MosqueArchIcon size={16} />,
                 },
                 {
                   id: "surahs",
-                  label: isAr ? "المصحف (114)" : "Mushaf (114)",
-                  icon: <OpenMushafIcon size={17} />,
+                  label: strings.ui.tabMushaf,
+                  icon: <OpenMushafIcon size={16} />,
                 },
                 {
                   id: "schedule",
-                  label: isAr ? "خطة الختمة" : "Khatma Plan",
-                  icon: <CalendarPlanIcon size={17} />,
+                  label: strings.ui.tabPlan,
+                  icon: <CalendarPlanIcon size={16} />,
                 },
-              ] as const
-            ).map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className="qt-tap-btn"
-                  aria-current={active ? "page" : undefined}
-                  style={{
-                    minHeight: 44,
-                    borderRadius: 15,
-                    backgroundColor: active
-                      ? `${colors.accentEmerald}22`
-                      : "transparent",
-                    border: `1px solid ${
-                      active ? `${colors.accentEmerald}77` : "transparent"
-                    }`,
-                    color: active ? colors.accentEmerald : colors.textSubtle,
-                    fontSize: 12.2,
-                    fontWeight: active ? 850 : 700,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 6,
-                    padding: "0 8px",
-                  }}
-                >
-                  {tab.icon}
-                  <span
-                    style={{
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {tab.label}
-                  </span>
-                </button>
-              );
-            })}
+              ]}
+            />
           </div>
         </nav>
         )}
@@ -5124,8 +5107,8 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
           labelAr: string;
           labelEn: string;
         }> = [
-          { id: "extra", labelAr: "🌙 السَّحَر قبل الفجر", labelEn: "🌙 Pre-Fajr Sahar" },
-          { id: "external", labelAr: "📖 قراءة خارجية / إضافية", labelEn: "📖 External / Extra" },
+          { id: "extra", labelAr: "قبل الفجر (السحر)", labelEn: "Pre-Fajr" },
+          { id: "external", labelAr: "قراءة إضافية", labelEn: "Extra reading" },
           { id: "fajr", labelAr: "الفجر", labelEn: "Fajr" },
           { id: "dhuhr", labelAr: "الظهر", labelEn: "Dhuhr" },
           { id: "asr", labelAr: "العصر", labelEn: "Asr" },
@@ -5180,18 +5163,22 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 </div>
                 <button
                   type="button"
+                  className="qt-tap-btn"
+                  aria-label={isAr ? "إغلاق" : "Close"}
                   onClick={() => setLogSheetOpen(false)}
                   style={{
                     width: 34,
                     height: 34,
-                    borderRadius: 10,
+                    borderRadius: RADIUS.control,
                     backgroundColor: colors.pillBackground,
                     border: `1px solid ${colors.pillBorder}`,
-                    color: colors.textPrimary,
-                    fontWeight: 850,
+                    color: colors.textSecondary,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
                   }}
                 >
-                  ✕
+                  <UiIcon name="close" size={16} />
                 </button>
               </div>
 
@@ -5223,45 +5210,22 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
               </div>
 
               {/* 2. Mode Toggle: Count of Pages vs Reached Page Number */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 6,
-                  padding: 4,
-                  borderRadius: 12,
-                  backgroundColor: colors.pillBackground,
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setLogInputMode("count")}
-                  style={{
-                    padding: "7px 10px",
-                    borderRadius: 9,
-                    fontSize: 12.2,
-                    fontWeight: 800,
-                    backgroundColor: logInputMode === "count" ? colors.cardSurface : "transparent",
-                    color: logInputMode === "count" ? colors.accentEmerald : colors.textSubtle,
-                  }}
-                >
-                  {isAr ? "عدد الصفحات" : "Number of Pages"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLogInputMode("target_page")}
-                  style={{
-                    padding: "7px 10px",
-                    borderRadius: 9,
-                    fontSize: 12.2,
-                    fontWeight: 800,
-                    backgroundColor: logInputMode === "target_page" ? colors.cardSurface : "transparent",
-                    color: logInputMode === "target_page" ? colors.accentGold : colors.textSubtle,
-                  }}
-                >
-                  {isAr ? "وصلت لصفحة رقم" : "Stopped After Page"}
-                </button>
-              </div>
+              <SlidingSegmentedControl
+                isRtl={isAr}
+                height={38}
+                value={logInputMode}
+                onChange={setLogInputMode}
+                options={[
+                  {
+                    id: "count",
+                    label: isAr ? "عدد الصفحات" : "Page count",
+                  },
+                  {
+                    id: "target_page",
+                    label: isAr ? "وصلت لصفحة" : "Stopped at page",
+                  },
+                ]}
+              />
 
               {logInputMode === "count" ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -5410,18 +5374,17 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   setLogSheetOpen(false);
                 }}
                 style={{
-                  minHeight: 46,
-                  borderRadius: 14,
-                  background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
-                  color: "#FFFFFF",
+                  minHeight: 44,
+                  borderRadius: RADIUS.control,
+                  backgroundColor: colors.accentEmerald,
+                  color: colors.onAccent,
                   fontSize: 14,
-                  fontWeight: 900,
-                  boxShadow: `0 8px 20px ${colors.accentEmerald}44`,
+                  fontWeight: FONT_WEIGHT.semibold,
                 }}
               >
                 {isAr
-                  ? `تأكيد وتسجيل ${effectivePagesToLog} صفحة`
-                  : `Confirm & Log ${effectivePagesToLog} Pages`}
+                  ? `تسجيل ${effectivePagesToLog} صفحة`
+                  : `Log ${effectivePagesToLog} pages`}
               </button>
             </div>
           </div>
@@ -5548,18 +5511,22 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                 </div>
                 <button
                   type="button"
+                  className="qt-tap-btn"
+                  aria-label={isAr ? "إغلاق" : "Close"}
                   onClick={() => setTodayGoalSheetOpen(false)}
                   style={{
                     width: 34,
                     height: 34,
-                    borderRadius: 10,
+                    borderRadius: RADIUS.control,
                     backgroundColor: colors.pillBackground,
                     border: `1px solid ${colors.pillBorder}`,
-                    color: colors.textPrimary,
-                    fontWeight: 850,
+                    color: colors.textSecondary,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
                   }}
                 >
-                  ✕
+                  <UiIcon name="close" size={16} />
                 </button>
               </div>
 
@@ -5848,7 +5815,14 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                                 : colors.textSubtle,
                           }}
                         >
-                          {sl.done ? `✓ ${count}` : `${count}${isAr ? " ص" : "p"}`}
+                          {sl.done ? (
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                              <UiIcon name="check" size={11} />
+                              <span>{count}</span>
+                            </span>
+                          ) : (
+                            `${count}${isAr ? " ص" : "p"}`
+                          )}
                         </div>
                       </div>
                     );
@@ -5868,18 +5842,17 @@ export const UnifiedHomeScreen: React.FC<UnifiedHomeScreenProps> = React.memo(({
                   setTodayGoalSheetOpen(false);
                 }}
                 style={{
-                  minHeight: 46,
-                  borderRadius: 14,
-                  background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
-                  color: "#FFFFFF",
+                  minHeight: 44,
+                  borderRadius: RADIUS.control,
+                  backgroundColor: colors.accentEmerald,
+                  color: colors.onAccent,
                   fontSize: 14,
-                  fontWeight: 900,
-                  boxShadow: `0 8px 20px ${colors.accentEmerald}44`,
+                  fontWeight: FONT_WEIGHT.semibold,
                 }}
               >
                 {isAr
                   ? `حفظ هدف اليوم (${clampedDraft} صفحة)`
-                  : `Save Today's Target (${clampedDraft} Pages)`}
+                  : `Save today's goal (${clampedDraft} pages)`}
               </button>
 
               <div

@@ -181,8 +181,8 @@ export interface ShortsStudioConfig {
 export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   {
     id: "royal-emerald",
-    nameAr: "زمرد المحراب المذهّب",
-    nameEn: "Royal Mihrab Emerald",
+    nameAr: "أخضر زمردي",
+    nameEn: "Deep Emerald",
     isDark: true,
     tajweedTheme: "dark",
     bgTop: "#0B3238",
@@ -201,8 +201,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "sahar-cobalt",
-    nameAr: "سماء السَّحَر الملكية",
-    nameEn: "Sahar Celestial Cobalt",
+    nameAr: "كحلي ليلي",
+    nameEn: "Night Cobalt",
     isDark: true,
     tajweedTheme: "dark",
     bgTop: "#020819",
@@ -221,8 +221,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "fajr-dawn",
-    nameAr: "مطلع الفجر الوردي",
-    nameEn: "Fajr Dawn Gouache",
+    nameAr: "ضوء الفجر",
+    nameEn: "Dawn Slate",
     isDark: true,
     tajweedTheme: "dark",
     bgTop: "#05122C",
@@ -241,8 +241,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "maghrib-dusk",
-    nameAr: "شفق المغرب الدافئ",
-    nameEn: "Maghrib Velvet Dusk",
+    nameAr: "غسق المغرب",
+    nameEn: "Warm Dusk",
     isDark: true,
     tajweedTheme: "dark",
     bgTop: "#070D28",
@@ -261,8 +261,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "oled-obsidian",
-    nameAr: "سواد أوليد والزمرد",
-    nameEn: "Mihrab OLED Obsidian",
+    nameAr: "أسود داكن",
+    nameEn: "Pure Black",
     isDark: true,
     tajweedTheme: "oled",
     bgTop: "#000000",
@@ -281,8 +281,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "kiswah-gold",
-    nameAr: "كسوة الكعبة والذهب",
-    nameEn: "Kiswah Black & Woven Gold",
+    nameAr: "أسود ومذهّب",
+    nameEn: "Black & Gold",
     isDark: true,
     tajweedTheme: "oled",
     bgTop: "#08080A",
@@ -301,8 +301,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "madinah-parchment",
-    nameAr: "رقّ مصحف المدينة",
-    nameEn: "Madinah Illuminated Vellum",
+    nameAr: "ورق المصحف",
+    nameEn: "Mushaf Paper",
     isDark: false,
     tajweedTheme: "sepia",
     bgTop: "#FAF1DC",
@@ -321,8 +321,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "aqsa-olive",
-    nameAr: "قبة الصخرة والزيتون",
-    nameEn: "Al-Aqsa Olive & Brass",
+    nameAr: "زيتوني داكن",
+    nameEn: "Olive & Brass",
     isDark: true,
     tajweedTheme: "dark",
     bgTop: "#0B1B14",
@@ -341,8 +341,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "andalus-terracotta",
-    nameAr: "زليج الأندلس والمرجان",
-    nameEn: "Andalusian Zellige & Terracotta",
+    nameAr: "تركواز ونحاسي",
+    nameEn: "Teal & Terracotta",
     isDark: true,
     tajweedTheme: "dark",
     bgTop: "#0E2429",
@@ -361,8 +361,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "royal-amethyst",
-    nameAr: "ليلة القدر الأرجوانية",
-    nameEn: "Laylatul-Qadr Indigo",
+    nameAr: "نيلي هادئ",
+    nameEn: "Deep Indigo",
     isDark: true,
     tajweedTheme: "dark",
     bgTop: "#0B071D",
@@ -381,8 +381,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "dhuhr-alabaster",
-    nameAr: "رخام الظهيرة المشرق",
-    nameEn: "Dhuhr Alabaster Marble",
+    nameAr: "نهاري فاتح",
+    nameEn: "Daylight Soft",
     isDark: false,
     tajweedTheme: "light",
     bgTop: "#F2F7FB",
@@ -401,8 +401,8 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
   },
   {
     id: "deep-sapphire",
-    nameAr: "ياقوت المحيط العميق",
-    nameEn: "Deep Ocean Sapphire",
+    nameAr: "أزرق بحري",
+    nameEn: "Deep Navy",
     isDark: true,
     tajweedTheme: "dark",
     bgTop: "#041322",
@@ -424,89 +424,89 @@ export const SHORTS_PALETTES: ReadonlyArray<ShortsPaletteDef> = [
 export const SHORTS_SCENE_STYLES: ReadonlyArray<ShortsSceneStyleDef> = [
   {
     id: "mihrab-arch",
-    nameAr: "المحراب المملوكي المذهّب",
-    nameEn: "Golden Mamluk Mihrab",
-    descAr: "قوس محراب مزدوج بحلية رأسية وزخارف هندسية متحركة وذرات نور",
-    descEn: "Ornate double pointed arch with Rub el Hizb finial, lattice & golden dust",
-    badgeAr: "الأكثر مشاهدة",
-    badgeEn: "Classic Viral",
+    nameAr: "إطار القوس الكلاسيكي",
+    nameEn: "Classic Arch Frame",
+    descAr: "إطار مقوس مزدوج بزخرفة هندسية هادئة",
+    descEn: "Double pointed arch frame with subtle geometric lattice",
+    badgeAr: "كلاسيكي",
+    badgeEn: "Classic",
     recommendedPalette: "royal-emerald",
     recommendedPattern: "square-octagon",
   },
   {
     id: "riwaq-sanctuary",
-    nameAr: "رواق السكينة والضوء (الجواش)",
-    nameEn: "Celestial Gouache Riwaq",
-    descAr: "أعمدة وأقواس الرواق المملوكي من الصفحة الرئيسية مع أشعة الشمس والقمر الحية",
-    descEn: "Our signature 3D Mamluk colonnade with sky vista, tiles & swaying light beams",
-    badgeAr: "هوية ختم+",
-    badgeEn: "Home Signature",
+    nameAr: "الرواق والأعمدة",
+    nameEn: "Archway Colonnade",
+    descAr: "مشهد الرواق المعماري مع إضاءة الأفق",
+    descEn: "Architectural colonnade with soft horizon light",
+    badgeAr: "معماري",
+    badgeEn: "Architectural",
     recommendedPalette: "sahar-cobalt",
     recommendedPattern: "none",
   },
   {
     id: "sahar-lantern",
-    nameAr: "مشكاة السَّحَر المضيئة",
-    nameEn: "Sahar Hanging Mishkat",
-    descAr: "قناديل نحاسية متأرجحة تبعث مخاريط نور دافئة مع نجوم السحر المتلألئة",
-    descEn: "Gently swaying pierced-brass lanterns casting volumetric light cones",
-    badgeAr: "روحاني عميق",
-    badgeEn: "Atmospheric",
+    nameAr: "قنديل ليلي",
+    nameEn: "Hanging Lantern",
+    descAr: "إضاءة قنديل دافئة على خلفية ليلية هادئة",
+    descEn: "Warm hanging lantern light over a calm night backdrop",
+    badgeAr: "هادئ",
+    badgeEn: "Calm",
     recommendedPalette: "kiswah-gold",
     recommendedPattern: "eight-star",
   },
   {
     id: "andalus-mandala",
-    nameAr: "شمسة الأندلس الهندسية",
-    nameEn: "Andalusian Shamsa Rosette",
-    descAr: "زخرفة شمسة إسلامية اثني عشرية تدور بهدوء وتنبض مع صوت القارئ",
-    descEn: "Counter-rotating 12-fold sacred geometric star mandala pulsing with voice",
-    badgeAr: "تفاعل صوتي",
-    badgeEn: "Audio-Reactive",
+    nameAr: "زخرفة شمسية",
+    nameEn: "Geometric Rosette",
+    descAr: "زخرفة هندسية متناظرة تتفاعل بهدوء مع الصوت",
+    descEn: "Twelve-fold geometric rosette synced with voice energy",
+    badgeAr: "هندسي",
+    badgeEn: "Geometric",
     recommendedPalette: "andalus-terracotta",
     recommendedPattern: "hex-girih",
   },
   {
     id: "desert-dunes",
-    nameAr: "كثبان الفجر وأفق المئذنة",
-    nameEn: "Horizon Dunes & Minaret",
-    descAr: "طبقات كثبان جواش متحركة بعمق بصري مع هلال ومئذنة بعيدة",
-    descEn: "Parallax gouache desert dunes, distant sanctuary silhouette & celestial orb",
-    badgeAr: "سينمائي",
-    badgeEn: "Cinematic",
+    nameAr: "أفق الصحراء",
+    nameEn: "Desert Horizon",
+    descAr: "طبقات أفق هادئة مع هلال ومئذنة بعيدة",
+    descEn: "Layered desert horizon with crescent and distant silhouette",
+    badgeAr: "طبيعي",
+    badgeEn: "Landscape",
     recommendedPalette: "fajr-dawn",
     recommendedPattern: "none",
   },
   {
     id: "madinah-vellum",
-    nameAr: "مخطوطة المدينة المذهّبة",
-    nameEn: "Illuminated Mushaf Manuscript",
-    descAr: "ورق كريمي دافئ بإطار مملوكي مذهّب يخطف العين وسط الخلاصات الداكنة",
-    descEn: "Warm illuminated parchment that pops dramatically in dark-mode social feeds",
-    badgeAr: "خاطف للأنظار",
-    badgeEn: "Scroll-Stopper",
+    nameAr: "صفحة المصحف الورقية",
+    nameEn: "Mushaf Paper Frame",
+    descAr: "ورق مصحف دافئ بإطار كلاسيكي واضح",
+    descEn: "Warm Mushaf paper tone with traditional border",
+    badgeAr: "ورقي",
+    badgeEn: "Paper",
     recommendedPalette: "madinah-parchment",
     recommendedPattern: "editorial-grid",
   },
   {
     id: "celestial-aurora",
-    nameAr: "أطياف النور الانسيابية",
-    nameEn: "Ethereal Noor Silk Waves",
-    descAr: "أمواج حريرية مضيئة تتفاعل مع التلاوة فوق شبكة هندسية دقيقة",
-    descEn: "Flowing translucent light ribbons & radial voice halos",
-    badgeAr: "حديث وجذاب",
-    badgeEn: "Modern Glow",
+    nameAr: "تموجات هادئة",
+    nameEn: "Soft Waves",
+    descAr: "خطوط ضوئية ناعمة على خلفية داكنة",
+    descEn: "Subtle light waves over a dark grid",
+    badgeAr: "بسيط",
+    badgeEn: "Minimal",
     recommendedPalette: "royal-amethyst",
     recommendedPattern: "eight-star",
   },
   {
     id: "minimal-cinematic",
-    nameAr: "سبوتلايت زجاجي فاخر",
-    nameEn: "Editorial Spotlight Glass",
-    descAr: "إضاءة علوية مركزة مع بطاقات زجاجية مصقولة وموجة صوتية متناظرة",
-    descEn: "Clean obsidian spotlight cone, frosted glass cards & symmetrical wave",
-    badgeAr: "فائق الوضوح",
-    badgeEn: "Ultra Crisp",
+    nameAr: "داكن بسيط",
+    nameEn: "Clean Dark",
+    descAr: "خلفية داكنة صافية تبرز خط المصحف بوضوح",
+    descEn: "Plain dark backdrop focused purely on calligraphy",
+    badgeAr: "واضح",
+    badgeEn: "Focused",
     recommendedPalette: "oled-obsidian",
     recommendedPattern: "editorial-grid",
   },
@@ -515,8 +515,8 @@ export const SHORTS_SCENE_STYLES: ReadonlyArray<ShortsSceneStyleDef> = [
 export const SHORTS_PATTERNS: ReadonlyArray<ShortsPatternDef> = [
   {
     id: "square-octagon",
-    nameAr: "تربيعات المحراب",
-    nameEn: "Mihrab Tile Lattice",
+    nameAr: "شبكة هندسية",
+    nameEn: "Geometric Lattice",
   },
   {
     id: "eight-star",
@@ -548,39 +548,39 @@ export const SHORTS_PATTERNS: ReadonlyArray<ShortsPatternDef> = [
 export const SHORTS_COMPOSITIONS: ReadonlyArray<ShortsCompositionDef> = [
   {
     id: "arch-page",
-    nameAr: "لوحة المحراب الكاملة",
-    nameEn: "Full Passage Mihrab Poster",
-    descAr: "يعرض الآيات معاً داخل القوس مع إضاءة الكلمة المقروءة وبطاقة المعاني بالأسفل",
-    descEn: "Full passage inside the arch with live word glow & scholarly card below",
-    retentionTagAr: "مثالي للسور القصيرة",
-    retentionTagEn: "Best for 1–5 Ayahs",
+    nameAr: "المقطع كاملاً",
+    nameEn: "Full Passage",
+    descAr: "يعرض الآيات معاً مع تظليل الكلمة المقروءة وبطاقة المعاني بالأسفل",
+    descEn: "Displays the full passage with word tracking and meaning card below",
+    retentionTagAr: "مناسب لـ 1–5 آيات",
+    retentionTagEn: "1–5 ayahs",
   },
   {
     id: "cinema-ayah",
-    nameAr: "تركيز سينمائي آية بآية",
-    nameEn: "Dynamic Ayah-by-Ayah Cinema",
-    descAr: "انتقال انسيابي لكل آية بخط كبير واضح مع تفسيرها أو معانيها الخاصة لحظياً",
-    descEn: "Large crystal-clear single-ayah spotlight transitioning smoothly with its Tafsir",
-    retentionTagAr: "أعلى إكمال للمشاهدة",
-    retentionTagEn: "Max Watch-Through",
+    nameAr: "آية بآية",
+    nameEn: "Verse by Verse",
+    descAr: "يعرض كل آية منفردة بخط كبير مع تفسيرها أو معانيها",
+    descEn: "Shows one large ayah at a time alongside its tafsir",
+    retentionTagAr: "خط كبير",
+    retentionTagEn: "Large type",
   },
   {
     id: "word-lens",
-    nameAr: "عدسة معاني الكلمات الحية",
-    nameEn: "Kinetic Live Word Meaning Lens",
-    descAr: "بطاقة ذكية تكشف معنى وجذر كل كلمة قرآنية فور نطق الشيخ لها!",
-    descEn: "Reveals each word's Arabic meaning, trilateral root & gloss as recited live",
-    retentionTagAr: "تعليمي فائق التفاعل",
-    retentionTagEn: "High Save & Share",
+    nameAr: "معاني الكلمات تزامناً",
+    nameEn: "Synced Word Meanings",
+    descAr: "يعرض معنى وجذر كل كلمة بالتزامن مع تلاوة القارئ",
+    descEn: "Shows each word's Arabic meaning and root as it is recited",
+    retentionTagAr: "غريب القرآن",
+    retentionTagEn: "Word meanings",
   },
   {
     id: "split-tadabbur",
-    nameAr: "المشهد والتدبر المزدوج",
-    nameEn: "Dual Sanctuary & Tadabbur Split",
-    descAr: "نصف علوي للعمارة المتوهجة والآية، ونصف سفلي واسع للتفسير والتأمل",
-    descEn: "Upper vector scene + recitation paired with a spacious editorial Tafsir card",
-    retentionTagAr: "مثالي للتفسير العميق",
-    retentionTagEn: "Best for Tafsir",
+    nameAr: "الآية والتفسير",
+    nameEn: "Verse & Tafsir Split",
+    descAr: "الآية في النصف العلوي ومساحة واسعة للتفسير في النصف السفلي",
+    descEn: "Recited verse above paired with a full tafsir card below",
+    retentionTagAr: "للتفسير",
+    retentionTagEn: "Tafsir focus",
   },
 ];
 
@@ -692,9 +692,9 @@ export const SHORTS_VIRAL_PRESETS: ReadonlyArray<ShortsViralPassagePreset> = [
   },
   {
     id: "al-asr",
-    titleAr: "سورة العصر (1–3) • منهج النجاة في 15 ثانية",
-    titleEn: "Surah Al-Asr (1–3) • Blueprint of Time",
-    hookAr: "سورة قال عنها الشافعي: لو ما أنزل الله حجة غيرها لكفتهم!",
+    titleAr: "سورة العصر (1–3)",
+    titleEn: "Surah Al-Asr (1–3)",
+    hookAr: "سورة قال عنها الشافعي: لو ما أنزل الله حجة غيرها لكفتهم",
     hookEn: "Imam Ash-Shafi'i: If people pondered only this Surah, it would suffice",
     surahId: 103,
     fromAyah: 1,
@@ -714,7 +714,7 @@ export const DEFAULT_SHORTS_CONFIG: ShortsStudioConfig = {
   reciterId: "alafasy",
   playbackSpeed: 1.0,
   includeSpokenBismillah: false,
-  acousticMode: "studio-warm",
+  acousticMode: "clean",
 
   sceneStyle: "mihrab-arch",
   paletteId: "royal-emerald",
@@ -742,7 +742,7 @@ export const DEFAULT_SHORTS_CONFIG: ShortsStudioConfig = {
   hookMode: "off",
   hookText: "ما معنى «الصَّمَد» و«كُفُوًا»؟ تدبّر في 15 ثانية",
   showFooterWatermark: true,
-  footerWatermarkText: "ختم+ • القرآن والورد",
+  footerWatermarkText: "القرآن والورد",
 
   resolution: "1080p",
   fps: 30,
@@ -994,18 +994,18 @@ export function generateSmartHookSuggestions(params: {
     if (featuredWords.length > 0) {
       list.push(
         toWesternNumerals(
-          `What does ${featuredWords.join(" & ")} mean in Surah ${surahNameEn}?`
+          `Meaning of ${featuredWords.join(" & ")} in Surah ${surahNameEn}`
         )
       );
     }
     list.push(
       toWesternNumerals(
-        `${roundedSec} seconds of peace • Surah ${surahNameEn} (${fromAyah}${toAyah > fromAyah ? `-${toAyah}` : ""})`
+        `Surah ${surahNameEn} (${fromAyah}${toAyah > fromAyah ? `-${toAyah}` : ""}) • ${roundedSec}s`
       )
     );
     list.push(
       toWesternNumerals(
-        `Pause scrolling & listen with your heart • Surah ${surahNameEn}`
+        `Recitation & meanings from Surah ${surahNameEn}`
       )
     );
     return list;
@@ -1015,23 +1015,23 @@ export function generateSmartHookSuggestions(params: {
   if (featuredWords.length > 0) {
     list.push(
       toWesternNumerals(
-        `ما معنى ${featuredWords.join(" و")} في سورة ${surahNameAr}؟ تدبّر في ${roundedSec} ثانية`
+        `معنى ${featuredWords.join(" و")} في سورة ${surahNameAr}`
       )
     );
   }
   list.push(
     toWesternNumerals(
-      `${roundedSec} ثانية تملأ قلبك سكينة • سورة ${surahNameAr} بصوت ${reciterNameAr}`
+      `سورة ${surahNameAr} • بصوت ${reciterNameAr}`
     )
   );
   list.push(
     toWesternNumerals(
-      `توقّف لحظة واستمع بقلبك • سورة ${surahNameAr} (${fromAyah}${toAyah > fromAyah ? `–${toAyah}` : ""})`
+      `من سورة ${surahNameAr} (${fromAyah}${toAyah > fromAyah ? `–${toAyah}` : ""})`
     )
   );
   list.push(
     toWesternNumerals(
-      `آيات عظيمة مع معاني الكلمات والتجويد الملون • سورة ${surahNameAr}`
+      `تلاوة ومعاني الكلمات • سورة ${surahNameAr}`
     )
   );
   return list;

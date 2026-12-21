@@ -6,7 +6,9 @@ import { quranRepo } from "../data/quranRepository";
 import type { AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
 
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
 import { HistoryIcon } from "./AppIcons";
+import { UiIcon } from "./UiIcons";
 export { HistoryIcon };
 
 interface Props {
@@ -118,24 +120,24 @@ export const ReadingHistoryPage: React.FC<Props> = ({ strings, colors, refreshKe
           }}
         >
         <button
+          type="button"
+          className="qt-tap-btn"
           onClick={onDismiss}
           aria-label={strings.settingsBack}
           style={{
-            width: 40,
-            height: 40,
-            borderRadius: "50%",
+            width: 38,
+            height: 38,
+            borderRadius: RADIUS.control,
             backgroundColor: colors.pillBackground,
             border: `1px solid ${colors.pillBorder}`,
             color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: 700,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             flexShrink: 0,
           }}
         >
-          {strings.isArabic ? "→" : "←"}
+          <UiIcon name="arrow-back" size={18} />
         </button>
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ color: colors.textPrimary, fontSize: 19, fontWeight: 800 }}>{strings.historyTitle}</div>
@@ -343,7 +345,7 @@ export const ReadingHistoryPage: React.FC<Props> = ({ strings, colors, refreshKe
                             }}
                           >
                             <span>{strings.historyParts(s.parts.length)}</span>
-                            <span>{open ? "▲" : "▼"}</span>
+                            <UiIcon name={open ? "chevron-up" : "chevron-down"} size={13} />
                           </div>
                         )}
                       </div>
@@ -356,9 +358,10 @@ export const ReadingHistoryPage: React.FC<Props> = ({ strings, colors, refreshKe
                           s.ids.forEach((id) => quranRepo.deleteReadingSession(id));
                           setVersion((v) => v + 1);
                         }}
-                        style={xBtn}
+                        className="qt-tap-btn"
+                        style={{ ...xBtn, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
                       >
-                        ✕
+                        <UiIcon name="close" size={14} />
                       </button>
                     </div>
                     {open &&
@@ -394,9 +397,10 @@ export const ReadingHistoryPage: React.FC<Props> = ({ strings, colors, refreshKe
                                 quranRepo.deleteReadingSession(part.id);
                                 setVersion((v) => v + 1);
                               }}
-                              style={{ ...xBtn, width: 32, height: 32, fontSize: 12 }}
+                              className="qt-tap-btn"
+                              style={{ ...xBtn, width: 32, height: 32, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
                             >
-                              ✕
+                              <UiIcon name="close" size={13} />
                             </button>
                           </div>
                         ))}

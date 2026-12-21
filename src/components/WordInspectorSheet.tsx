@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { ThemeColors } from "../data/themes";
+import { FONT_FAMILIES, FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { UiIcon } from "./UiIcons";
 import type { AppStrings } from "../data/strings";
 import { quranRepo } from "../data/quranRepository";
 import {
@@ -335,7 +337,7 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                   color: colors.accentGold,
                 }}
               >
-                • {isAr ? "محفوظ أوفلاين" : "Offline ✓"}
+                • {isAr ? "محفوظ دون اتصال" : "Saved offline"}
               </span>
             )}
           </div>
@@ -363,7 +365,10 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                   whiteSpace: "nowrap",
                 }}
               >
-                {isAr ? "📍 الوقوف هنا" : "📍 Stop Here"}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <UiIcon name="pin" size={12} />
+                  <span>{isAr ? "الوقوف هنا" : "Stop here"}</span>
+                </span>
               </button>
             )}
             <button
@@ -376,15 +381,17 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
             style={{
               width: 30,
               height: 30,
-              borderRadius: 999,
+              borderRadius: RADIUS.control,
               border: `1px solid ${colors.pillBorder}`,
-              background: colors.pillBackground,
-              color: colors.textPrimary,
-              fontSize: 14,
+              backgroundColor: colors.pillBackground,
+              color: colors.textSecondary,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
               cursor: "pointer",
             }}
           >
-            ✕
+            <UiIcon name="close" size={14} />
           </button>
           </div>
         </div>
@@ -583,16 +590,21 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                   fontSize: 12.6,
                   fontWeight: 800,
                   cursor: "pointer",
-                  boxShadow: "0 3px 10px rgba(16, 185, 129, 0.28)",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
                 }}
               >
-                {isCurrentWordSpeaking
-                  ? isAr
-                    ? "🔊 جاري النطق..."
-                    : "🔊 Speaking..."
-                  : isAr
-                  ? "🔊 نطق الكلمة (صوت Quran.com)"
-                  : "🔊 Hear Word (Quran.com Voice)"}
+                <UiIcon name="volume" size={14} />
+                <span>
+                  {isCurrentWordSpeaking
+                    ? isAr
+                      ? "جارٍ النطق..."
+                      : "Playing..."
+                    : isAr
+                    ? "نطق الكلمة"
+                    : "Hear word"}
+                </span>
               </button>
 
               <button
@@ -627,13 +639,18 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                   cursor: "pointer",
                 }}
               >
-                {audioState.isSequencePlaying
-                  ? isAr
-                    ? "⏹ إيقاف التسلسل"
-                    : "⏹ Stop Sequence"
-                  : isAr
-                  ? "▶ الآية كلمة بكلمة"
-                  : "▶ Play Ayah WBW"}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <UiIcon name={audioState.isSequencePlaying ? "stop" : "play"} size={13} filled />
+                  <span>
+                    {audioState.isSequencePlaying
+                      ? isAr
+                        ? "إيقاف"
+                        : "Stop"
+                      : isAr
+                      ? "الآية كلمة بكلمة"
+                      : "Play word by word"}
+                  </span>
+                </span>
               </button>
 
               <button
@@ -656,8 +673,8 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
               >
                 {autoAudio
                   ? isAr
-                    ? "✓ نطق تلقائي عند اللمس"
-                    : "✓ Auto-speak on tap"
+                    ? "نطق تلقائي عند اللمس"
+                    : "Auto-speak on tap"
                   : isAr
                   ? "نطق تلقائي: متوقف"
                   : "Auto-speak: Off"}
@@ -802,7 +819,7 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                         marginBottom: 4,
                       }}
                     >
-                      📗 بيان الكلمة — السراج في بيان غريب القرآن ومفردات الراغب
+                      بيان الكلمة (السراج ومفردات الراغب)
                     </div>
                     <div
                       style={{
@@ -854,9 +871,15 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                         cursor: "pointer",
                       }}
                     >
-                      {showEnglishInAr
-                        ? "إخفاء المعنى الإنجليزي ▴"
-                        : "🌐 عرض المعنى والجذر بالإنجليزية (EN) ▾"}
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                        <UiIcon name="globe" size={13} />
+                        <span>
+                          {showEnglishInAr
+                            ? "إخفاء المعنى الإنجليزي"
+                            : "عرض المعنى بالإنجليزية"}
+                        </span>
+                        <UiIcon name={showEnglishInAr ? "chevron-up" : "chevron-down"} size={13} />
+                      </span>
                     </button>
                   </div>
                 )}
@@ -878,7 +901,7 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                         marginBottom: 3,
                       }}
                     >
-                      📘 Word-by-Word Meaning (Quran.com)
+                      Word-by-word meaning
                     </div>
                     <div
                       style={{
@@ -893,8 +916,8 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                     {verseWbw?.translit && (
                       <div
                         style={{
-                          fontSize: 12.2,
-                          fontStyle: "italic",
+                          fontSize: 12,
+                          fontFamily: FONT_FAMILIES.mono,
                           color: colors.textSubtle,
                           lineHeight: 1.55,
                         }}
@@ -1036,8 +1059,8 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                 >
                   <strong>
                     {isAr
-                      ? "⚖ الفروق اللغوية (أبو هلال العسكري): "
-                      : "⚖ Classical Synonym Distinction (Al-Askari): "}
+                      ? "الفروق اللغوية (أبو هلال العسكري): "
+                      : "Synonym distinction (Al-Askari): "}
                   </strong>
                   {wordEntry.fq}
                 </div>
@@ -1065,10 +1088,10 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                   >
                     <span>
                       {isAr
-                        ? `🔗 آيات أخرى تشترك في جذر (${spacedRoot})`
-                        : `🔗 Explore Other Verses Sharing Root (${spacedRoot})`}
+                        ? `آيات أخرى من جذر (${spacedRoot})`
+                        : `Other verses sharing root (${spacedRoot})`}
                     </span>
-                    <span>{showRootVerses ? "▴" : "▾"}</span>
+                    <UiIcon name={showRootVerses ? "chevron-up" : "chevron-down"} size={14} />
                   </button>
 
                   {showRootVerses && rootConcordancePreviews.length > 0 && (
@@ -1127,7 +1150,7 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                                 cursor: "pointer",
                               }}
                             >
-                              {isAr ? "انتقل للآية ↵" : "Jump ↵"}
+                              {isAr ? "انتقال للآية" : "Open verse"}
                             </button>
                           </div>
                           <div
@@ -1180,9 +1203,12 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                   cursor: "pointer",
                 }}
               >
-                {isAr
-                  ? "📖 فتح تفسير وتدبر الآية كاملة"
-                  : "📖 Open Full Ayah Tafsir & 3-Lens Tadabbur"}
+                <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                  <UiIcon name="book-marked" size={15} />
+                  <span>
+                    {isAr ? "فتح تفسير الآية وتدبرها" : "Open full verse Tafsir & reflection"}
+                  </span>
+                </span>
               </button>
             )}
 
@@ -1208,19 +1234,24 @@ export const WordInspectorSheet: React.FC<WordInspectorSheetProps> = ({
                   cursor: "pointer",
                 }}
               >
-                {audioState.isPrecaching
-                  ? isAr
-                    ? `⏳ جاري الحفظ أوفلاين (${strings.formatNumber(audioState.precachedCount)}/${strings.formatNumber(audioState.precacheTotal)}) — إيقاف`
-                    : `⏳ Caching Offline (${audioState.precachedCount}/${audioState.precacheTotal}) — Cancel`
-                  : isAr
-                  ? `⬇ حفظ صوتيات كلمات ${
-                      pagesToCache.length > 1 ? "صفحات الورد" : "هذه الصفحة"
-                    } أوفلاين`
-                  : `⬇ Cache Word Audio Offline (${
-                      pagesToCache.length > 1
-                        ? `${pagesToCache.length} Wird Pages`
-                        : `Page ${pagesToCache[0]}`
-                    })`}
+                <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                  <UiIcon name="download" size={14} />
+                  <span>
+                    {audioState.isPrecaching
+                      ? isAr
+                        ? `جارٍ الحفظ دون اتصال (${strings.formatNumber(audioState.precachedCount)}/${strings.formatNumber(audioState.precacheTotal)}) — إيقاف`
+                        : `Saving offline (${audioState.precachedCount}/${audioState.precacheTotal}) — Cancel`
+                      : isAr
+                      ? `حفظ نطق كلمات ${
+                          pagesToCache.length > 1 ? "صفحات الورد" : "هذه الصفحة"
+                        } دون اتصال`
+                      : `Save word audio offline (${
+                          pagesToCache.length > 1
+                            ? `${pagesToCache.length} Wird pages`
+                            : `Page ${pagesToCache[0]}`
+                        })`}
+                  </span>
+                </span>
               </button>
             )}
           </div>

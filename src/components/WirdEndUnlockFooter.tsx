@@ -3,7 +3,9 @@ import { quranRepo } from "../data/quranRepository";
 import type { AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
 import type { ReaderStudyMode } from "../data/studyRepository";
-import { CheckCircleIcon } from "./AppIcons";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { CheckCircleIcon, RubElHizbIcon } from "./AppIcons";
+import { UiIcon } from "./UiIcons";
 import {
   buildCenteredSurahLines,
   QuranAyahEndGlyph,
@@ -527,7 +529,7 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
               fontWeight: 850,
             }}
           >
-            <span>★</span>
+            <RubElHizbIcon size={13} />
             <span>
               {extraUnlockedCount > 0
                 ? isAr
@@ -575,8 +577,8 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
               }}
             >
               {isAr
-                ? `✦ قراءتك الإضافية (+${strings.formatNumber(extraUnlockedCount)} ص) تُخفّف ورد الصلاة القادمة اليوم تلقائياً`
-                : `✦ Your +${extraUnlockedCount} extra page${extraUnlockedCount > 1 ? "s" : ""} automatically reduce your next Salah quota today`}
+                ? `القراءة الإضافية (+${strings.formatNumber(extraUnlockedCount)} ص) تُخصم تلقائياً من ورد الصلاة القادمة اليوم`
+                : `Extra pages (+${extraUnlockedCount}p) automatically count toward your next prayer Wird today`}
             </div>
             {onUndoExtraPage && (
               <button
@@ -586,19 +588,25 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
                 className="qt-tap-btn tnum"
                 style={{
                   padding: "4px 10px",
-                  borderRadius: 999,
-                  backgroundColor: "rgba(239, 68, 68, 0.14)",
-                  border: "1px solid rgba(239, 68, 68, 0.48)",
-                  color: "#F87171",
-                  fontSize: 11.4,
-                  fontWeight: 800,
+                  borderRadius: RADIUS.control,
+                  backgroundColor: `${colors.semanticDanger}18`,
+                  border: `1px solid ${colors.semanticDanger}66`,
+                  color: colors.semanticDanger,
+                  fontSize: 11.5,
+                  fontWeight: FONT_WEIGHT.semibold,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
                 }}
               >
-                {isAr
-                  ? `↩ إغلاق وعدم احتساب ص ${strings.formatNumber(lastPg)}`
-                  : `↩ Close & Don't Record p. ${lastPg}`}
+                <UiIcon name="undo" size={12} />
+                <span>
+                  {isAr
+                    ? `عدم احتساب ص ${strings.formatNumber(lastPg)}`
+                    : `Undo p. ${lastPg}`}
+                </span>
               </button>
             )}
           </div>
@@ -989,8 +997,8 @@ export const WirdEndUnlockFooter: React.FC<WirdEndUnlockFooterProps> = React.mem
               >
                 {isReadyToRelease
                   ? isAr
-                    ? `✓ أفلت الآن لفتح صفحة ${strings.formatNumber(nextPeekPage)} الإضافية`
-                    : `✓ Release now to unlock extra Page ${nextPeekPage}`
+                    ? `أفلت لفتح صفحة ${strings.formatNumber(nextPeekPage)}`
+                    : `Release to open page ${nextPeekPage}`
                   : isPulling
                     ? isAr
                       ? (

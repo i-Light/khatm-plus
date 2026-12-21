@@ -11,105 +11,151 @@ export interface AppThemeInfo {
 export const APP_THEMES: AppThemeInfo[] = [
   {
     id: "oled",
-    titleArabic: "ليل المحراب (أوليد)",
-    descriptionArabic: "سواد نقي 100% بلمسات زمردية وذهبية موفرة للطاقة",
-    titleEnglish: "Mihrab Night (OLED)",
-    descriptionEnglish: "Pure 100% black with emerald & Mamluk gold accents",
+    titleArabic: "أسود داكن (OLED)",
+    descriptionArabic: "خلفية سوداء مريحة في الإضاءة المنخفضة وموفرة للطاقة",
+    titleEnglish: "Pure Black (OLED)",
+    descriptionEnglish: "True black background for low light and OLED displays",
   },
   {
     id: "dark",
-    titleArabic: "سماء السحر (داكن)",
-    descriptionArabic: "كحلي سحري عميق مريح للتلاوة والتدبر ليلاً",
-    titleEnglish: "Sahar Sky (Midnight)",
-    descriptionEnglish: "Deep celestial midnight slate for serene night study",
+    titleArabic: "داكن",
+    descriptionArabic: "درجات رمادية هادئة مريحة للقراءة الطويلة ليلاً",
+    titleEnglish: "Dark",
+    descriptionEnglish: "Calm warm-graphite surfaces for night reading",
   },
   {
     id: "sepia",
-    titleArabic: "ورق المصحف (كريمي)",
-    descriptionArabic: "رقّ مصحف المدينة الدافئ يزيل إجهاد العين في القراءة الطويلة",
-    titleEnglish: "Madinah Parchment",
-    descriptionEnglish: "Warm illuminated Mushaf vellum for long sessions",
+    titleArabic: "ورقي دافئ",
+    descriptionArabic: "لون ورق المصحف الدافئ لتخفيف إجهاد العين",
+    titleEnglish: "Warm Paper",
+    descriptionEnglish: "Tinted Mushaf paper tone for extended reading",
   },
   {
     id: "light",
-    titleArabic: "نور الفجر (نهاري)",
-    descriptionArabic: "بياض رخامي هادئ بحبر واضح وتباين نهاري نقي",
-    titleEnglish: "Fajr Alabaster (Light)",
-    descriptionEnglish: "Serene alabaster daylight surface with crisp ink",
+    titleArabic: "فاتح",
+    descriptionArabic: "خلفية فاتحة بحبر داكن واضح للقراءة النهارية",
+    titleEnglish: "Light",
+    descriptionEnglish: "Clean daylight paper surface with crisp dark ink",
   },
 ];
 
 export interface ThemeColors {
   themeId: AppThemeId;
   isDark: boolean;
+  deepSurface: string;
   background: string;
   cardSurface: string;
   cardBorder: string;
   textPrimary: string;
+  textSecondary: string;
   textSubtle: string;
   accentEmerald: string;
   accentGold: string;
+  onAccent: string;
   pillBackground: string;
   pillBorder: string;
+  semanticSuccess: string;
+  semanticWarning: string;
+  semanticDanger: string;
+  scrimBackdrop: string;
+  topHighlight: string;
 }
 
+/**
+ * Unslop neutral ramps:
+ * - Three strict text roles (primary, secondary, muted/subtle) at >= 4.5:1 contrast.
+ * - Quiet hairline borders (~8-10% primary text opacity) instead of neon borders.
+ * - Single primary accent (`accentEmerald`) and quiet warm gold (`accentGold`) for manuscript moments.
+ */
 export function getThemeColors(theme: AppThemeId): ThemeColors {
   switch (theme) {
     case "oled":
       return {
         themeId: "oled",
         isDark: true,
+        deepSurface: "#000000",
         background: "#000000",
-        cardSurface: "#080C0B",
-        cardBorder: "#192521",
-        textPrimary: "#F8FAFC",
-        textSubtle: "#96A7A1",
-        accentEmerald: "#10B981",
-        accentGold: "#E2B04A",
-        pillBackground: "#101715",
-        pillBorder: "#20302B",
+        cardSurface: "#101011",
+        cardBorder: "rgba(239, 235, 226, 0.09)",
+        textPrimary: "#EFEBE2",
+        textSecondary: "#B3ADA3",
+        textSubtle: "#8A857C",
+        accentEmerald: "#28A97B",
+        accentGold: "#C99A45",
+        onAccent: "#071711",
+        pillBackground: "#1A1A1C",
+        pillBorder: "rgba(239, 235, 226, 0.12)",
+        semanticSuccess: "#4CC38A",
+        semanticWarning: "#D99B38",
+        semanticDanger: "#E5484D",
+        scrimBackdrop: "rgba(0, 0, 0, 0.72)",
+        topHighlight: "inset 0 1px 0 rgba(255, 255, 255, 0.08)",
       };
     case "dark":
       return {
         themeId: "dark",
         isDark: true,
-        background: "#0C1118",
-        cardSurface: "#141C26",
-        cardBorder: "#233041",
-        textPrimary: "#F3F6FA",
-        textSubtle: "#94A3B8",
-        accentEmerald: "#12B886",
-        accentGold: "#E8B954",
-        pillBackground: "#1B2533",
-        pillBorder: "#2C3B4E",
+        deepSurface: "#111110",
+        background: "#151513",
+        cardSurface: "#1C1B19",
+        cardBorder: "rgba(239, 233, 222, 0.085)",
+        textPrimary: "#EFE9DE",
+        textSecondary: "#B2ABA0",
+        textSubtle: "#8C867C",
+        accentEmerald: "#2EA87D",
+        accentGold: "#CCA04E",
+        onAccent: "#081711",
+        pillBackground: "#252421",
+        pillBorder: "rgba(239, 233, 222, 0.12)",
+        semanticSuccess: "#4CC38A",
+        semanticWarning: "#D99B38",
+        semanticDanger: "#E5484D",
+        scrimBackdrop: "rgba(9, 9, 8, 0.68)",
+        topHighlight: "inset 0 1px 0 rgba(255, 255, 255, 0.08)",
       };
     case "sepia":
       return {
         themeId: "sepia",
         isDark: false,
-        background: "#F8EED6",
-        cardSurface: "#F1E3C3",
-        cardBorder: "#D9C398",
-        textPrimary: "#21170D",
-        textSubtle: "#6E5C47",
-        accentEmerald: "#0D7A5F",
-        accentGold: "#A36A0A",
-        pillBackground: "#E7D5B0",
-        pillBorder: "#CEB688",
+        deepSurface: "#EFE6D4",
+        background: "#F6EFE0",
+        cardSurface: "#FCF8EF",
+        cardBorder: "rgba(31, 26, 19, 0.095)",
+        textPrimary: "#1F1A13",
+        textSecondary: "#594F42",
+        textSubtle: "#756A5C",
+        accentEmerald: "#0E7459",
+        accentGold: "#9A6712",
+        onAccent: "#FFFFFF",
+        pillBackground: "#ECE2CE",
+        pillBorder: "rgba(31, 26, 19, 0.13)",
+        semanticSuccess: "#16804B",
+        semanticWarning: "#A8660C",
+        semanticDanger: "#C92A2A",
+        scrimBackdrop: "rgba(24, 19, 13, 0.46)",
+        topHighlight: "inset 0 1px 0 rgba(255, 255, 255, 0.5)",
       };
     case "light":
       return {
         themeId: "light",
         isDark: false,
-        background: "#F5F8F6",
+        deepSurface: "#F2F1EE",
+        background: "#F8F7F4",
         cardSurface: "#FFFFFF",
-        cardBorder: "#DAE4DF",
-        textPrimary: "#0F1C17",
-        textSubtle: "#5B6E67",
-        accentEmerald: "#059669",
-        accentGold: "#B4690E",
-        pillBackground: "#EBF1EE",
-        pillBorder: "#CBD8D2",
+        cardBorder: "rgba(23, 23, 22, 0.085)",
+        textPrimary: "#171716",
+        textSecondary: "#52514E",
+        textSubtle: "#706E6A",
+        accentEmerald: "#0D7A5C",
+        accentGold: "#9E6B14",
+        onAccent: "#FFFFFF",
+        pillBackground: "#EFECE6",
+        pillBorder: "rgba(23, 23, 22, 0.12)",
+        semanticSuccess: "#16804B",
+        semanticWarning: "#A8660C",
+        semanticDanger: "#C92A2A",
+        scrimBackdrop: "rgba(18, 18, 17, 0.42)",
+        topHighlight: "inset 0 1px 0 rgba(255, 255, 255, 0.7)",
       };
   }
 }

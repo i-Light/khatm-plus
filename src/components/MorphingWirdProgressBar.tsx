@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
+import { FONT_WEIGHT, MOTION, RADIUS } from "../styles/tokens";
 
 export interface MorphingWirdProgressBarProps {
   /** Continuous reading progress within the base Wird (or Surah in free mode), clamped 0..1 */
@@ -188,10 +189,7 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = R
   const barFillBackground = hasExtraPages
     ? `linear-gradient(${gradDir}, ${solidFillColor} 0%, ${solidFillColor} ${baseSharePct.toFixed(
         1
-      )}%, ${colors.accentGold} ${Math.min(
-        96,
-        baseSharePct + (100 - baseSharePct) * 0.48
-      ).toFixed(1)}%, #F59E0B 100%)`
+      )}%, ${colors.accentGold} ${baseSharePct.toFixed(1)}%, ${colors.accentGold} 100%)`
     : solidFillColor;
 
   const headColor = hasExtraPages ? colors.accentGold : solidFillColor;
@@ -261,15 +259,15 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = R
                   flex: isCurr ? "1.35 0 42px" : "1 0 36px",
                   minWidth: 36,
                   height: "100%",
-                  borderRadius: 999,
-                  background: isCurr
+                  borderRadius: RADIUS.tag,
+                  backgroundColor: isCurr
                     ? isExtraPill
-                      ? `linear-gradient(135deg, ${colors.accentGold}, #F59E0B)`
+                      ? colors.accentGold
                       : solidFillColor
                     : isExtraPill
-                      ? `linear-gradient(135deg, ${colors.accentGold}38, #F59E0B38)`
+                      ? `${colors.accentGold}24`
                       : isPassed
-                        ? `${solidFillColor}48`
+                        ? `${solidFillColor}28`
                         : dimTrackBg,
                   border: `1px solid ${
                     isCurr
@@ -277,31 +275,25 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = R
                         ? colors.accentGold
                         : solidFillColor
                       : isExtraPill
-                        ? `${colors.accentGold}88`
+                        ? `${colors.accentGold}66`
                         : isPassed
-                          ? `${solidFillColor}77`
+                          ? `${solidFillColor}55`
                           : "transparent"
                   }`,
                   color: isCurr
-                    ? isExtraPill
-                      ? "#111827"
-                      : "#FFFFFF"
+                    ? colors.onAccent
                     : isExtraPill
                       ? colors.accentGold
                       : colors.textPrimary,
-                  fontSize: 10.8,
-                  fontWeight: isCurr ? 900 : 750,
+                  fontSize: 11,
+                  fontWeight: isCurr
+                    ? FONT_WEIGHT.semibold
+                    : FONT_WEIGHT.regular,
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
                   gap: 3,
-                  boxShadow: isCurr
-                    ? `0 0 12px ${
-                        isExtraPill ? colors.accentGold : solidFillColor
-                      }66`
-                    : "none",
-                  transition:
-                    "flex 240ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease",
+                  transition: `transform 160ms ${MOTION.easeOut}, background-color 160ms ${MOTION.easeOut}, border-color 160ms ${MOTION.easeOut}, color 160ms ${MOTION.easeOut}`,
                 }}
               >
                 {isCurr && (
@@ -449,12 +441,11 @@ export const MorphingWirdProgressBar: React.FC<MorphingWirdProgressBarProps> = R
                 position: "absolute",
                 top: -5.5,
                 left: -5.5,
-                width: 11,
-                height: 11,
+                width: 10,
+                height: 10,
                 borderRadius: "50%",
-                backgroundColor: "#FFFFFF",
-                border: `2.4px solid ${headColor}`,
-                boxShadow: `0 0 10px ${headColor}, 0 0 4px rgba(255,255,255,0.9)`,
+                backgroundColor: colors.cardSurface,
+                border: `2px solid ${headColor}`,
               }}
             />
           </div>

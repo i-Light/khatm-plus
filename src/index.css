@@ -30,15 +30,54 @@
 }
 
 :root {
-  --bg: #0c1118;
-  --card: #141c26;
-  --border: #233041;
-  --text: #f3f6fa;
-  --subtle: #94a3b8;
-  --emerald: #12b886;
-  --gold: #e8b954;
-  --pill: #1b2533;
-  --pill-border: #2c3b4e;
+  /* Unslop Neutral Warm-Graphite Dark Ramp Defaults (dynamically synced by syncThemeCssTokens) */
+  --deep: #111110;
+  --bg: #151513;
+  --card: #1c1b19;
+  --pill: #252421;
+  --border: rgba(239, 233, 222, 0.085);
+  --pill-border: rgba(239, 233, 222, 0.12);
+  --text: #efe9de;
+  --text-secondary: #b2aba0;
+  --subtle: #8c867c;
+  --emerald: #2ea87d;
+  --gold: #cca04e;
+  --on-accent: #081711;
+  --success: #4cc38a;
+  --warning: #d99b38;
+  --danger: #e5484d;
+  --scrim: rgba(9, 9, 8, 0.68);
+  --top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  /* Spacing Scale (4px grid) */
+  --qt-space-1: 4px;
+  --qt-space-2: 8px;
+  --qt-space-3: 12px;
+  --qt-space-4: 16px;
+  --qt-space-5: 20px;
+  --qt-space-6: 24px;
+  --qt-space-8: 32px;
+  --qt-space-12: 48px;
+
+  /* Nested Radii */
+  --qt-radius-xs: 6px;
+  --qt-radius-sm: 8px;
+  --qt-radius-md: 12px;
+  --qt-radius-lg: 16px;
+  --qt-radius-xl: 20px;
+
+  /* Unified Motion Tokens */
+  --qt-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --qt-dur-fast: 140ms;
+  --qt-dur-pop: 190ms;
+  --qt-dur-sheet: 260ms;
+  --qt-dur-layout: 320ms;
+
+  /* Typography */
+  --qt-font-ui: "IBM Plex Sans Arabic", "Noto Sans Arabic", "IBM Plex Sans",
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --qt-font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono",
+    "Segoe UI Mono", monospace;
 }
 
 *,
@@ -59,14 +98,29 @@ body,
   height: 100dvh;
   background-color: var(--bg);
   color: var(--text);
-  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont,
-    "Noto Sans Arabic", "Tajawal", sans-serif;
+  font-family: var(--qt-font-ui);
+  font-weight: 400;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Arabic & RTL Type Discipline (unslop/references/rtl.md):
+   Never break joined Arabic glyphs with positive or negative tracking, and never slant Arabic glyphs with fake italics. */
+[dir="rtl"],
+:lang(ar) {
+  letter-spacing: 0 !important;
+  font-style: normal;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 button {
-  font-family: inherit;
   cursor: pointer;
   border: none;
   background: none;
@@ -78,12 +132,22 @@ button:disabled {
   cursor: default;
 }
 
-input {
-  font-family: inherit;
-}
-
 .tnum {
   font-variant-numeric: tabular-nums;
+}
+
+/* Fixed Icon Box Alignment & RTL Directional Icon Mirroring */
+.qt-icon-box {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+[dir="rtl"] .qt-icon-dir {
+  transform: scaleX(-1);
 }
 
 .qt-no-scrollbar {
@@ -95,10 +159,9 @@ input {
   display: none;
 }
 
-/* Subtle thin scrollbars */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -106,65 +169,77 @@ input {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.24);
-  border-radius: 999px;
+  background: color-mix(in srgb, var(--subtle) 26%, transparent);
+  border-radius: var(--qt-radius-xs);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.44);
+  background: color-mix(in srgb, var(--subtle) 44%, transparent);
 }
 
-/* Custom Range Sliders */
+/* Tactile Range Slider (RTL & LTR fill compatible) */
 input[type="range"].qt-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--qt-radius-xs);
   background: var(--pill-border);
   outline: none;
   cursor: pointer;
+  transition: background-color var(--qt-dur-fast) var(--qt-ease);
 }
 
 input[type="range"].qt-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: var(--emerald);
-  border: 2.5px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  background: var(--text);
+  border: 2px solid var(--emerald);
   cursor: pointer;
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--qt-dur-fast) var(--qt-ease),
+    background-color var(--qt-dur-fast) var(--qt-ease);
 }
 
 input[type="range"].qt-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.14);
+  transform: scale(1.1);
+}
+
+input[type="range"].qt-slider:active::-webkit-slider-thumb {
+  transform: scale(0.95);
+  background: var(--emerald);
 }
 
 input[type="range"].qt-slider::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: var(--emerald);
-  border: 2.5px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  background: var(--text);
+  border: 2px solid var(--emerald);
   cursor: pointer;
+  transition: transform var(--qt-dur-fast) var(--qt-ease);
 }
 
-/* Toggle Switch (LTR & RTL safe) */
+/* Tactile Toggle Switch (RTL-mirrored naturally when dir=rtl, smooth thumb glide + press stretch) */
 .qt-switch {
   position: relative;
-  width: 48px;
-  height: 28px;
-  border-radius: 999px;
-  background: var(--pill-border);
-  transition: background 0.22s ease, opacity 0.2s ease, border-color 0.22s ease;
+  width: 44px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--pill);
+  border: 1px solid var(--pill-border);
   flex-shrink: 0;
   cursor: pointer;
-  border: 1px solid var(--border);
   direction: ltr;
+  transition: background-color var(--qt-dur-fast) var(--qt-ease),
+    border-color var(--qt-dur-fast) var(--qt-ease),
+    opacity var(--qt-dur-fast) var(--qt-ease);
+}
+
+.qt-switch:hover:not(.disabled) {
+  border-color: color-mix(in srgb, var(--text) 24%, var(--pill-border));
 }
 
 .qt-switch.checked {
@@ -179,52 +254,188 @@ input[type="range"].qt-slider::-moz-range-thumb {
 
 .qt-switch-thumb {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 20px;
-  height: 20px;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--text);
+  transform-origin: left center;
+  transition: transform 180ms var(--qt-ease),
+    background-color var(--qt-dur-fast) var(--qt-ease);
 }
 
 .qt-switch.checked .qt-switch-thumb {
-  transform: translateX(20px);
+  background: var(--on-accent);
+  transform: translate3d(20px, 0, 0);
+  transform-origin: right center;
 }
 
-/* Sacred Manuscript Surface & Tactile Micro-interactions */
+.qt-switch:active:not(.disabled) .qt-switch-thumb {
+  transform: scaleX(1.12);
+}
+
+.qt-switch.checked:active:not(.disabled) .qt-switch-thumb {
+  transform: translate3d(20px, 0, 0) scaleX(1.12);
+}
+
+/* Sliding Segmented Control */
+.qt-segmented {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  padding: 2px;
+  background-color: var(--pill);
+  border: 1px solid var(--border);
+  user-select: none;
+}
+
+.qt-segmented-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  inset-inline-start: 3px;
+  border-radius: calc(var(--qt-radius-sm) - 2px);
+  background-color: var(--card);
+  border: 1px solid var(--pill-border);
+  box-shadow: var(--top-highlight);
+  transition: transform 200ms var(--qt-ease);
+  pointer-events: none;
+}
+
+.qt-segmented-btn {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: calc(var(--qt-radius-sm) - 2px);
+  color: var(--text-secondary);
+  font-size: 13px;
+  transition: color var(--qt-dur-fast) var(--qt-ease),
+    transform var(--qt-dur-fast) var(--qt-ease);
+}
+
+.qt-segmented-btn:hover {
+  color: var(--text);
+}
+
+.qt-segmented-btn.active {
+  color: var(--text);
+}
+
+.qt-segmented-btn:active {
+  transform: scale(0.98);
+}
+
+.qt-segmented-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Quiet Surface Steps & Satisfying Tactile Micro-interactions */
 .qt-sacred-card {
   position: relative;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045),
-    0 6px 20px rgba(0, 0, 0, 0.14);
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--qt-radius-md);
 }
 
 .qt-card-hover {
-  transition: border-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.18s ease, box-shadow 0.2s ease;
+  transition: border-color var(--qt-dur-fast) var(--qt-ease),
+    background-color var(--qt-dur-fast) var(--qt-ease),
+    transform var(--qt-dur-fast) var(--qt-ease);
 }
 
 .qt-card-hover:hover {
-  border-color: color-mix(in srgb, var(--emerald) 58%, var(--border));
+  border-color: color-mix(in srgb, var(--text) 18%, var(--border));
+  background-color: color-mix(in srgb, var(--pill) 34%, var(--card));
 }
 
 .qt-card-hover:active {
-  transform: scale(0.986);
+  transform: scale(0.992);
 }
 
 .qt-tap-btn {
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.14s ease, background-color 0.16s ease, border-color 0.16s ease,
-    box-shadow 0.18s ease;
+  transition: transform var(--qt-dur-fast) var(--qt-ease),
+    opacity var(--qt-dur-fast) var(--qt-ease),
+    background-color var(--qt-dur-fast) var(--qt-ease),
+    border-color var(--qt-dur-fast) var(--qt-ease),
+    color var(--qt-dur-fast) var(--qt-ease);
 }
 
-.qt-tap-btn:active {
-  transform: scale(0.955);
+.qt-tap-btn:hover:not(:disabled) {
+  filter: brightness(1.04);
 }
 
-/* Keyframes & Sacred VFX */
+.qt-tap-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Active Prayer Row Step (quiet surface + hairline, zero glow) */
+.qt-active-prayer-aura {
+  border-color: color-mix(in srgb, var(--emerald) 45%, var(--border)) !important;
+  box-shadow: var(--top-highlight);
+}
+
+/* Smooth Accordion Grid Collapse */
+.qt-collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--qt-dur-sheet) var(--qt-ease),
+    opacity var(--qt-dur-pop) var(--qt-ease);
+}
+
+.qt-collapse-grid.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.qt-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Number Roll & Checkmark Feedback */
+@keyframes qt-digit-slide {
+  from {
+    opacity: 0.35;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.qt-digit-roll {
+  animation: qt-digit-slide 170ms var(--qt-ease) both;
+}
+
+@keyframes qt-check-pop {
+  0% {
+    transform: scale(0.84);
+  }
+  60% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.qt-check-icon {
+  animation: qt-check-pop 190ms var(--qt-ease) both;
+}
+
+/* Loading Spinner */
 @keyframes qt-spin {
   to {
     transform: rotate(360deg);
@@ -232,128 +443,111 @@ input[type="range"].qt-slider::-moz-range-thumb {
 }
 
 .qt-spinner {
-  width: 34px;
-  height: 34px;
-  border: 3px solid var(--card);
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--pill-border);
   border-top-color: var(--emerald);
   border-radius: 50%;
-  animation: qt-spin 0.75s linear infinite;
+  animation: qt-spin 0.72s linear infinite;
 }
 
-@keyframes qt-pulse-ring {
+/* Live-Only Status Pulse (used strictly when microphone is actively recording) */
+@keyframes qt-live-dot {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.38);
+    opacity: 1;
+    transform: scale(1);
   }
   50% {
-    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0);
+    opacity: 0.48;
+    transform: scale(0.88);
   }
 }
 
 .qt-pulse {
-  animation: qt-pulse-ring 2.4s infinite;
+  animation: qt-live-dot 1.8s var(--qt-ease) infinite;
 }
 
-.qt-active-prayer-aura {
-  box-shadow: 0 0 0 3px rgba(232, 185, 84, 0.14),
-    0 10px 26px rgba(16, 185, 129, 0.16);
-}
-
-@keyframes qt-twinkle {
-  0%,
-  100% {
-    opacity: 0.28;
-    transform: scale(0.88);
-  }
-  50% {
-    opacity: 0.95;
-    transform: scale(1.12);
-  }
-}
-
+/* Static calm starlight (no infinite looping twinkle on idle screens) */
 .qt-star-twinkle {
   transform-box: fill-box;
   transform-origin: center;
-  animation: qt-twinkle 3.6s ease-in-out infinite;
+  opacity: 0.65;
 }
 
-@keyframes qt-fade-in {
+/* Entrances, Modals & Sheets — Single Easing Curve cubic-bezier(0.22, 1, 0.36, 1) */
+@keyframes qt-fade-rise {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes qt-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
 @keyframes qt-sheet-up {
   from {
     opacity: 0;
-    transform: translateY(26px) scale(0.985);
+    transform: translate3d(0, 16px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .qt-sheet-enter {
-  animation: qt-sheet-up 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qt-sheet-up var(--qt-dur-sheet) var(--qt-ease) both;
 }
 
-.qt-section-enter {
-  animation: qt-fade-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+.qt-section-enter,
+.qt-view-enter {
+  animation: qt-fade-rise 220ms var(--qt-ease) both;
 }
 
-/* Sacred Celebration VFX Keyframes */
+/* Calm Completion Toast / Medallion Keyframes */
 @keyframes qt-seal-bloom {
   0% {
     opacity: 0;
-    transform: scale(0.62) rotate(-18deg);
+    transform: translate3d(0, 8px, 0) scale(0.96);
   }
-  32% {
+  16% {
     opacity: 1;
-    transform: scale(1.06) rotate(0deg);
+    transform: translate3d(0, 0, 0) scale(1);
   }
-  82% {
+  84% {
     opacity: 1;
-    transform: scale(1) rotate(4deg);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: scale(0.94) translateY(-10px);
+    transform: translate3d(0, -6px, 0) scale(0.98);
   }
 }
 
 @keyframes qt-ring-ripple {
   0% {
-    opacity: 0.85;
-    transform: scale(0.45);
+    opacity: 0.45;
+    transform: scale(0.85);
   }
   100% {
     opacity: 0;
-    transform: scale(2.15);
+    transform: scale(1.35);
   }
 }
 
-@keyframes qt-mote-rise {
-  0% {
-    opacity: 0;
-    transform: translate(0, 0) scale(0.4) rotate(0deg);
-  }
-  22% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(var(--tx, 0px), var(--ty, -110px)) scale(1.05)
-      rotate(90deg);
-  }
-}
-
-/* Live Voice Equalizer Bars */
+/* Live Voice Equalizer Bars (active strictly during live audio) */
 @keyframes qt-eq-bar {
   0%,
   100% {
@@ -377,129 +571,82 @@ input[type="range"].qt-slider::-moz-range-thumb {
   animation: qt-eq-bar 0.64s ease-in-out 0.08s infinite;
 }
 
-/* Living Wird Progress Bar Shine & Non-Stopping Animated Head Beacon */
-@keyframes qt-bar-shine-rtl {
-  0% {
-    transform: translate3d(130%, 0, 0);
-  }
-  100% {
-    transform: translate3d(-230%, 0, 0);
-  }
-}
-
-@keyframes qt-bar-shine-ltr {
-  0% {
-    transform: translate3d(-130%, 0, 0);
-  }
-  100% {
-    transform: translate3d(230%, 0, 0);
-  }
-}
-
-.qt-progress-shine-rtl {
-  animation: qt-bar-shine-rtl 2.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
+/* Progress bar classes kept quiet (no looping shine sweep or idle breathing beacon) */
+.qt-progress-shine-rtl,
 .qt-progress-shine-ltr {
-  animation: qt-bar-shine-ltr 2.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-@keyframes qt-head-beacon-pulse {
-  0%,
-  100% {
-    transform: scale(0.86);
-    opacity: 0.72;
-  }
-  50% {
-    transform: scale(1.32);
-    opacity: 0.16;
-  }
-}
-
-@keyframes qt-head-core-breathe {
-  0%,
-  100% {
-    transform: scale(0.95);
-  }
-  50% {
-    transform: scale(1.12);
-  }
+  display: none;
 }
 
 .qt-progress-head-halo {
-  animation: qt-head-beacon-pulse 1.55s ease-in-out infinite;
+  opacity: 0.22;
 }
 
 .qt-progress-head-core {
-  animation: qt-head-core-breathe 1.55s ease-in-out infinite;
+  transform: scale(1);
 }
 
 .qt-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(12px + env(safe-area-inset-top, 0px))
-    calc(12px + env(safe-area-inset-right, 0px))
-    calc(12px + env(safe-area-inset-bottom, 0px))
-    calc(12px + env(safe-area-inset-left, 0px));
-  animation: qt-fade-in 0.16s ease;
+  padding: calc(16px + env(safe-area-inset-top, 0px))
+    calc(16px + env(safe-area-inset-right, 0px))
+    calc(16px + env(safe-area-inset-bottom, 0px))
+    calc(16px + env(safe-area-inset-left, 0px));
+  animation: qt-backdrop-fade 150ms var(--qt-ease) both;
 }
 
 .qt-bottom-sheet-backdrop {
   position: fixed;
   inset: 0;
   z-index: 110;
-  background: rgba(3, 7, 12, 0.68);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--scrim);
   display: flex;
   align-items: flex-end;
   justify-content: center;
   padding: 0;
-  animation: qt-fade-in 0.16s ease;
+  animation: qt-backdrop-fade 150ms var(--qt-ease) both;
 }
 
 .qt-responsive-sheet {
-  border-top-left-radius: 24px;
-  border-top-right-radius: 24px;
+  border-start-start-radius: var(--qt-radius-lg);
+  border-start-end-radius: var(--qt-radius-lg);
 }
 
 @keyframes qt-dialog-pop {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.975);
+    transform: translate3d(0, 8px, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes qt-inspector-slide-in-rtl {
   from {
     opacity: 0;
-    transform: translateX(-20px);
+    transform: translate3d(-12px, 0, 0);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes qt-inspector-slide-in-ltr {
   from {
     opacity: 0;
-    transform: translateX(20px);
+    transform: translate3d(12px, 0, 0);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -510,11 +657,10 @@ input[type="range"].qt-slider::-moz-range-thumb {
   }
 
   .qt-responsive-sheet {
-    border-radius: 24px !important;
-    border: 1.2px solid var(--border) !important;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56),
-      inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
-    animation: qt-dialog-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+    border-radius: var(--qt-radius-lg) !important;
+    border: 1px solid var(--border) !important;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34), var(--top-highlight) !important;
+    animation: qt-dialog-pop var(--qt-dur-pop) var(--qt-ease) both;
   }
 
   .qt-sheet-grabber {
@@ -522,23 +668,22 @@ input[type="range"].qt-slider::-moz-range-thumb {
   }
 }
 
-/* Desktop Keyboard Shortcut Keycap Chip (hidden on coarse touch screens) */
+/* Desktop Keyboard Shortcut Keycap */
 .qt-kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 1px 6px;
-  min-height: 19px;
-  border-radius: 6px;
-  font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", monospace;
-  font-size: 10.2px;
-  font-weight: 750;
-  letter-spacing: 0.02em;
+  padding: 2px 6px;
+  min-height: 20px;
+  border-radius: var(--qt-radius-xs);
+  font-family: var(--qt-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0 !important;
   line-height: 1;
-  background: color-mix(in srgb, var(--pill) 85%, transparent);
+  background: var(--pill);
   border: 1px solid var(--pill-border);
   color: var(--subtle);
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
   direction: ltr;
   unicode-bidi: isolate;
   flex-shrink: 0;
@@ -550,7 +695,7 @@ input[type="range"].qt-slider::-moz-range-thumb {
   }
 }
 
-/* Accessible keyboard focus ring for desktop navigation */
+/* Visible Accessible Keyboard Focus Ring */
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
@@ -560,42 +705,48 @@ select:focus-visible,
   outline-offset: 2px;
 }
 
-/* Desktop Navigation Rail Item Hover */
+/* Desktop Navigation Rail Item (36px row density, 4px grid, quiet active step) */
 .qt-nav-rail-btn {
-  transition: background-color 0.16s ease, border-color 0.16s ease,
-    color 0.16s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color var(--qt-dur-fast) var(--qt-ease),
+    border-color var(--qt-dur-fast) var(--qt-ease),
+    color var(--qt-dur-fast) var(--qt-ease),
+    transform var(--qt-dur-fast) var(--qt-ease);
 }
 
 .qt-nav-rail-btn:hover {
-  background-color: color-mix(in srgb, var(--emerald) 11%, var(--pill));
-  border-color: color-mix(in srgb, var(--emerald) 38%, var(--pill-border));
+  background-color: var(--pill);
+  color: var(--text);
+}
+
+.qt-nav-rail-btn:active {
+  transform: scale(0.985);
 }
 
 .qt-inspector-panel-rtl {
-  animation: qt-inspector-slide-in-rtl 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qt-inspector-slide-in-rtl var(--qt-dur-pop) var(--qt-ease) both;
 }
 
 .qt-inspector-panel-ltr {
-  animation: qt-inspector-slide-in-ltr 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qt-inspector-slide-in-ltr var(--qt-dur-pop) var(--qt-ease) both;
 }
 
 .qt-toast {
   position: fixed;
-  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 220;
   background: var(--card);
   color: var(--text);
-  border: 1.5px solid var(--emerald);
-  border-radius: 999px;
-  padding: 10px 20px;
-  font-size: 13.2px;
-  font-weight: 750;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48);
+  border: 1px solid var(--pill-border);
+  border-radius: var(--qt-radius-sm);
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), var(--top-highlight);
   max-width: 90vw;
   text-align: center;
-  animation: qt-fade-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: qt-fade-rise 160ms var(--qt-ease) both;
 }
 
 /* Settings & History Full-Page Layouts */
@@ -606,24 +757,24 @@ select:focus-visible,
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: qt-fade-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: qt-fade-rise 180ms var(--qt-ease) both;
 }
 
 .qt-settings-body {
   flex: 1;
   overflow-y: auto;
-  padding: 14px 14px calc(32px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 16px calc(32px + env(safe-area-inset-bottom, 0px));
   display: flex;
   justify-content: center;
 }
 
 .qt-settings-shell {
   width: 100%;
-  max-width: 1260px;
+  max-width: 1280px;
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: 22px;
+  gap: 24px;
 }
 
 .qt-settings-nav-rail {
@@ -635,18 +786,18 @@ select:focus-visible,
   max-width: 980px;
   display: grid;
   grid-template-columns: 1fr;
-  gap: 14px;
+  gap: 16px;
   align-items: start;
 }
 
 @media (min-width: 820px) {
   .qt-settings-body {
-    padding: 20px 24px 44px;
+    padding: 24px 24px 48px;
   }
 
   .qt-settings-grid {
     grid-template-columns: 1fr 1fr;
-    gap: 18px;
+    gap: 20px;
   }
 }
 
@@ -654,8 +805,8 @@ select:focus-visible,
   .qt-settings-nav-rail {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    width: 232px;
+    gap: 4px;
+    width: 240px;
     flex-shrink: 0;
     position: sticky;
     top: 4px;
@@ -669,47 +820,38 @@ select:focus-visible,
   min-width: 0;
 }
 
+/* Sentence case & zero letter-spacing (never uppercase tracked labels) */
 .qt-settings-group-title {
-  font-size: 11.5px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  padding: 6px 4px 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--subtle);
+  letter-spacing: 0;
+  padding: 16px 4px 4px;
 }
 
-/* Mobile-safe glass surfaces (blur only on desktop >= 769px) */
+/* Quiet opaque headers (no decorative glass blur) */
 .qt-glass-header,
 .qt-glass-nav {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
-@media (min-width: 769px) {
-  .qt-glass-header {
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-  }
-  .qt-glass-nav {
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-  }
-}
-
 /* Responsive Reader Header & Bottom Dock */
 .qt-reader-header-inner {
-  gap: clamp(5px, 1.6vw, 9px);
+  gap: 8px;
 }
 
 .qt-reader-surah-title {
-  font-size: clamp(13px, 3.6vw, 16px);
+  font-size: clamp(14px, 3.6vw, 16px);
+  font-weight: 500;
 }
 
 .qt-reader-surah-meta {
-  font-size: clamp(10px, 2.7vw, 11.6px);
+  font-size: 12px;
 }
 
 .qt-mode-toggle-btn {
-  padding: 0 10px;
+  padding: 0 12px;
 }
 
 @media (max-width: 390px) {
@@ -725,17 +867,16 @@ select:focus-visible,
 }
 
 .qt-dock-btn-row {
-  gap: 7px;
+  gap: 8px;
 }
 
 @media (max-width: 380px) {
   .qt-dock-btn-row {
-    gap: 5px;
+    gap: 4px;
   }
   .qt-dock-btn-row > button {
-    padding-left: 7px !important;
-    padding-right: 7px !important;
-    font-size: 11.6px !important;
+    padding-inline: 8px !important;
+    font-size: 12px !important;
   }
 }
 

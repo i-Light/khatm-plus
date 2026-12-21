@@ -4,6 +4,10 @@ import { quranRepo } from "../data/quranRepository";
 import type { SurahInfo } from "../data/quranRepository";
 import type { AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { RubElHizbIcon } from "./AppIcons";
+import { SlidingSegmentedControl } from "./MotionPrimitives";
+import { UiIcon } from "./UiIcons";
 
 interface QuickJumpModalProps {
   currentSurah: SurahInfo;
@@ -121,8 +125,8 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
           <span
             style={{
               color: colors.textPrimary,
-              fontSize: 16.5,
-              fontWeight: 850,
+              fontSize: 16,
+              fontWeight: FONT_WEIGHT.semibold,
             }}
           >
             {strings.quickJumpTitle}
@@ -135,73 +139,43 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
             style={{
               width: 32,
               height: 32,
-              borderRadius: "50%",
+              borderRadius: RADIUS.control,
               backgroundColor: colors.pillBackground,
               border: `1px solid ${colors.pillBorder}`,
-              color: colors.textPrimary,
-              fontSize: 13.5,
-              fontWeight: 800,
-              display: "flex",
+              color: colors.textSecondary,
+              display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
             }}
           >
-            ✕
+            <UiIcon name="close" size={15} />
           </button>
         </div>
 
-        {/* 3-Mode Segmented Switcher: Surah & Ayah | 30 Juz' | 604 Pages */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-            gap: 6,
-            padding: 4,
-            borderRadius: 14,
-            backgroundColor: colors.pillBackground,
-            border: `1px solid ${colors.pillBorder}`,
-          }}
-        >
-          {(
-            [
-              {
-                id: "surah",
-                label: isAr ? "📖 السورة والآية" : "📖 Surah & Ayah",
-              },
-              {
-                id: "juz",
-                label: isAr ? "۞ الأجزاء (30)" : "۞ Juz' (30)",
-              },
-              {
-                id: "page",
-                label: isAr ? "📄 الصفحات (604)" : "📄 Page (604)",
-              },
-            ] as const
-          ).map((item) => {
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className="qt-tap-btn"
-                style={{
-                  minHeight: 36,
-                  borderRadius: 10,
-                  backgroundColor: active ? colors.cardSurface : "transparent",
-                  border: `1px solid ${
-                    active ? colors.accentEmerald : "transparent"
-                  }`,
-                  color: active ? colors.accentEmerald : colors.textSubtle,
-                  fontSize: 11.8,
-                  fontWeight: active ? 850 : 700,
-                }}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* 3-Mode Sliding Segmented Switcher */}
+        <SlidingSegmentedControl
+          isRtl={isAr}
+          height={38}
+          value={tab}
+          onChange={setTab}
+          options={[
+            {
+              id: "surah",
+              icon: <UiIcon name="book" size={14} />,
+              label: isAr ? "السورة والآية" : "Surah & verse",
+            },
+            {
+              id: "juz",
+              icon: <RubElHizbIcon size={13} />,
+              label: isAr ? "الأجزاء (30)" : "Juz (30)",
+            },
+            {
+              id: "page",
+              icon: <UiIcon name="scroll" size={14} />,
+              label: isAr ? "الصفحات (604)" : "Page (604)",
+            },
+          ]}
+        />
 
         {/* MODE 1: SURAH + COMPACT AYAH KEYPAD GRID */}
         {tab === "surah" && (

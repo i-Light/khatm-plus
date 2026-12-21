@@ -3,6 +3,8 @@ import { quranRepo } from "../data/quranRepository";
 import type { AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
 import { RubElHizbIcon } from "./AppIcons";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { UiIcon } from "./UiIcons";
 
 export interface DesktopReaderNavSidebarProps {
   isOpen: boolean;
@@ -261,16 +263,17 @@ export const DesktopReaderNavSidebar: React.FC<DesktopReaderNavSidebarProps> =
               style={{
                 width: 28,
                 height: 28,
-                borderRadius: 8,
+                borderRadius: RADIUS.control,
                 backgroundColor: colors.pillBackground,
                 border: `1px solid ${colors.pillBorder}`,
-                color: colors.textSubtle,
-                fontSize: 12.5,
-                fontWeight: 800,
+                color: colors.textSecondary,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
                 flexShrink: 0,
               }}
             >
-              ✕
+              <UiIcon name="close" size={14} />
             </button>
           </div>
 

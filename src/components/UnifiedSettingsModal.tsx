@@ -59,6 +59,8 @@ import {
   SquircleBadge,
   VoiceWaveIcon,
 } from "./AppIcons";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { UiIcon, type UiIconName } from "./UiIcons";
 
 interface UnifiedSettingsModalProps {
   state: AppState;
@@ -384,36 +386,40 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const settingsNavItems = [
+  const settingsNavItems: Array<{
+    id: string;
+    label: string;
+    iconName: UiIconName;
+  }> = [
     {
       id: "settings-sec-appearance",
-      label: isAr ? "المظهر واللغة" : "Theme & Language",
-      icon: "🎨",
+      label: isAr ? "المظهر واللغة" : "Theme & language",
+      iconName: "palette",
     },
     {
       id: "settings-sec-khatm",
-      label: isAr ? "مسارا الختمة والأوراد" : "Dual Khatm Volumes",
-      icon: "📖",
+      label: isAr ? "الختمة والأوراد" : "Khatm & daily wird",
+      iconName: "book",
     },
     {
       id: "settings-sec-spacing",
-      label: isAr ? "توقيت وتنبيهات الصلاة" : "Post-Prayer Reminders",
-      icon: "🔔",
+      label: isAr ? "تذكير الصلاة" : "Prayer reminders",
+      iconName: "bell",
     },
     {
       id: "settings-sec-mushaf",
-      label: isAr ? "خط المصحف والتجويد" : "Mushaf & Tajweed",
-      icon: "✒️",
+      label: isAr ? "المصحف والتجويد" : "Mushaf & Tajweed",
+      iconName: "type",
     },
     {
       id: "settings-sec-tilawa",
-      label: isAr ? "التسميع الصوتي الذكي" : "On-Device Tilawa AI",
-      icon: "🎙️",
+      label: isAr ? "المتابعة الصوتية" : "Voice tracking",
+      iconName: "mic",
     },
     {
       id: "settings-sec-location",
-      label: isAr ? "الموقع والأوفلاين والنسخ" : "Location, Offline & Backup",
-      icon: "🌍",
+      label: isAr ? "الموقع والحفظ دون اتصال" : "Location & offline storage",
+      iconName: "globe",
     },
   ];
 
@@ -451,36 +457,32 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
             className="qt-tap-btn"
             aria-label={strings.settingsBack}
             style={{
-              width: 42,
-              height: 42,
-              borderRadius: 14,
+              width: 38,
+              height: 38,
+              borderRadius: RADIUS.control,
               backgroundColor: colors.pillBackground,
               border: `1px solid ${colors.pillBorder}`,
               color: colors.textPrimary,
-              fontSize: 18,
-              fontWeight: 800,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               flexShrink: 0,
             }}
           >
-            {isAr ? "→" : "←"}
+            <UiIcon name="arrow-back" size={18} />
           </button>
           <div style={{ minWidth: 0 }}>
             <div
               style={{
                 color: colors.textPrimary,
-                fontSize: 19,
-                fontWeight: 850,
+                fontSize: 18,
+                fontWeight: FONT_WEIGHT.semibold,
               }}
             >
-              {isAr ? "الإعدادات وتخصيص الورد" : "Settings & Wird Preferences"}
+              {strings.settingsTitle}
             </div>
-            <div style={{ color: colors.textSubtle, fontSize: 12 }}>
-              {isAr
-                ? "المظهر، مواقيت وتنبيهات القراءة، المصحف، والذكاء الاصطناعي المحلي"
-                : "Themes, post-prayer spacing, King Fahd Mushaf & local Tilawa AI"}
+            <div style={{ color: colors.textSecondary, fontSize: 12.5 }}>
+              {strings.settingsSubtitle}
             </div>
           </div>
           </div>
@@ -506,15 +508,13 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
               >
                 <div
                   style={{
-                    fontSize: 10.6,
-                    fontWeight: 850,
+                    fontSize: 11.5,
+                    fontWeight: FONT_WEIGHT.medium,
                     color: colors.textSubtle,
-                    textTransform: "uppercase",
-                    letterSpacing: "0.05em",
                     padding: "2px 8px 6px",
                   }}
                 >
-                  {isAr ? "انتقال سريع" : "Quick Sections"}
+                  {strings.ui.sectionsLabel}
                 </div>
                 {settingsNavItems.map((nav) => (
                   <button
@@ -524,21 +524,26 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     className="qt-tap-btn qt-nav-rail-btn"
                     style={{
                       width: "100%",
-                      minHeight: 37,
-                      borderRadius: 11,
+                      minHeight: 36,
+                      borderRadius: RADIUS.control,
                       padding: "0 10px",
                       backgroundColor: "transparent",
                       border: "1px solid transparent",
-                      color: colors.textPrimary,
-                      fontSize: 12.4,
-                      fontWeight: 750,
+                      color: colors.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FONT_WEIGHT.regular,
                       display: "flex",
                       alignItems: "center",
                       gap: 8,
                       textAlign: "start",
                     }}
                   >
-                    <span>{nav.icon}</span>
+                    <UiIcon
+                      name={nav.iconName}
+                      size={16}
+                      box
+                      style={{ color: colors.textSubtle }}
+                    />
                     <span>{nav.label}</span>
                   </button>
                 ))}
@@ -729,13 +734,13 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                   {([
                     {
                       id: "tilawa" as const,
-                      title: isAr ? "📖 ختمة التلاوة" : "📖 Khatm Tilawa",
+                      title: strings.ui.trackTilawa,
                       accent: colors.accentEmerald,
                       bundle: dualKhatm.tilawa,
                     },
                     {
                       id: "tadabbur" as const,
-                      title: isAr ? "🌱 ختمة التدبر" : "🌱 Khatm Tadabbur",
+                      title: strings.ui.trackTadabbur,
                       accent: colors.accentGold,
                       bundle: dualKhatm.tadabbur,
                     },
@@ -1301,20 +1306,25 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                           ? `تنبيهات الـ 48 ساعة القادمة (${strings.formatNumber(queuedAlarms.length)})`
                           : `48-Hour Alarm Queue (${queuedAlarms.length})`}
                       </span>
-                      <span style={{ fontSize: 10 }}>
-                        {showAlarmQueue ? "▲" : "▼"}
-                      </span>
+                      <UiIcon
+                        name={showAlarmQueue ? "chevron-up" : "chevron-down"}
+                        size={14}
+                      />
                     </button>
 
                     {notifPermission === "granted" ? (
                       <span
                         style={{
-                          fontSize: 11.5,
-                          fontWeight: 750,
+                          fontSize: 12,
+                          fontWeight: FONT_WEIGHT.semibold,
                           color: colors.accentEmerald,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
                         }}
                       >
-                        ✓ {isAr ? "مفعّلة" : "Enabled"}
+                        <UiIcon name="check" size={13} />
+                        <span>{isAr ? "مفعّلة" : "Enabled"}</span>
                       </span>
                     ) : (
                       <button
@@ -1644,17 +1654,17 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
               {/* CARD 4: ON-DEVICE TILAWA AI VOICE RECITATION */}
               <section id="settings-sec-tilawa" style={cardStyle}>
                 <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
-                  <SquircleBadge color="#A78BFA" size={40} radius={13}>
-                    <VoiceWaveIcon size={20} />
+                  <SquircleBadge color={colors.accentEmerald} size={40} radius={12}>
+                    <VoiceWaveIcon size={18} />
                   </SquircleBadge>
                   <div>
-                    <div style={{ fontSize: 15, fontWeight: 800 }}>
+                    <div style={{ fontSize: 15, fontWeight: FONT_WEIGHT.semibold }}>
                       {strings.voiceSectionTitle}
                     </div>
-                    <div style={{ fontSize: 12, color: colors.textSubtle }}>
+                    <div style={{ fontSize: 12.5, color: colors.textSecondary }}>
                       {isAr
-                        ? "محرك Tilawa v5: تتبع كلمة بكلمة وتصحيح الحفظ والتجويد والمخارج محلياً بدون إنترنت"
-                        : "100% on-device Tilawa v5 ONNX tracking + Pronunciation & Tajweed verifier"}
+                        ? "متابعة القراءة كلمة بكلمة وتنبيهات النطق على جهازك دون اتصال"
+                        : "Word-by-word voice tracking and pronunciation notes on your device"}
                     </div>
                   </div>
                 </div>
@@ -1673,33 +1683,31 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                 >
                   <div
                     style={{
-                      fontSize: 12.4,
-                      fontWeight: 800,
+                      fontSize: 13,
+                      fontWeight: FONT_WEIGHT.semibold,
                       color: colors.textPrimary,
                     }}
                   >
-                    {isAr
-                      ? "مصدر صوت التسميع (فردي أو حلقة ديسكورد)"
-                      : "Recitation Audio Source (Solo or Discord Group)"}
+                    {isAr ? "مصدر الصوت" : "Audio source"}
                   </div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {(
                       [
                         {
                           id: "mic",
-                          label: isAr ? "المايك فقط" : "Mic Only",
+                          label: isAr ? "الميكروفون فقط" : "Microphone only",
                           desktopOnly: false,
                         },
                         {
                           id: "mic+system",
                           label: isAr
-                            ? "المايك + صوت الويندوز"
-                            : "Mic + Windows",
+                            ? "الميكروفون + صوت النظام"
+                            : "Mic + system audio",
                           desktopOnly: true,
                         },
                         {
                           id: "system",
-                          label: isAr ? "صوت الويندوز فقط" : "Windows Only",
+                          label: isAr ? "صوت النظام فقط" : "System audio only",
                           desktopOnly: true,
                         },
                       ] as const
@@ -1762,14 +1770,14 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                         {
                           id: "full",
                           label: isAr
-                            ? "استوديو v5 • 70 ميجا (الافتراضي • دقة قصوى)"
-                            : "Studio v5 • 70 MB (Default • Max Accuracy)",
+                            ? "النموذج الكامل • 70 ميجا (أدق)"
+                            : "Full model • 70 MB (Higher accuracy)",
                         },
                         {
                           id: "lite",
                           label: isAr
-                            ? "خفيف v5 • 27 ميجا (اقتصادي)"
-                            : "Lite v5 • 27 MB (Compact)",
+                            ? "النموذج الخفيف • 27 ميجا"
+                            : "Compact model • 27 MB",
                         },
                       ] as const
                     ).map((opt) => {
@@ -1866,30 +1874,27 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                       <span
                         style={{
                           fontSize: 12.5,
-                          fontWeight: 800,
+                          fontWeight: FONT_WEIGHT.semibold,
                           color: colors.accentEmerald,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
                         }}
                       >
-                        ✓{" "}
-                        {isAr
-                          ? `نموذج Tilawa v5 جاهز بدون إنترنت (${
-                              tilawaState.cachedTier === "full"
-                                ? "استوديو STUDIO"
-                                : "LITE"
-                            }${
-                              tilawaState.isWordVerifierReady
-                                ? " + مدقّق التجويد"
-                                : ""
-                            })`
-                          : `Tilawa v5 Offline Ready (${
-                              tilawaState.cachedTier === "full"
-                                ? "STUDIO"
-                                : "LITE"
-                            }${
-                              tilawaState.isWordVerifierReady
-                                ? " + Tajweed Verifier"
-                                : ""
-                            })`}
+                        <UiIcon name="check" size={14} />
+                        <span>
+                          {isAr
+                            ? `المتابعة الصوتية جاهزة دون اتصال (${
+                                tilawaState.cachedTier === "full"
+                                  ? "النموذج الكامل"
+                                  : "النموذج الخفيف"
+                              })`
+                            : `Voice tracking ready offline (${
+                                tilawaState.cachedTier === "full"
+                                  ? "Full"
+                                  : "Compact"
+                              })`}
+                        </span>
                       </span>
                       <button
                         type="button"
@@ -1923,11 +1928,11 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     >
                       {selectedModelTier === "lite"
                         ? isAr
-                          ? "تفعيل نموذج Tilawa v5 الخفيف (27 ميجا + التجويد)"
-                          : "Activate 27 MB Tilawa v5 Lite + Tajweed"
+                          ? "تحميل النموذج الخفيف (27 ميجا)"
+                          : "Download compact model (27 MB)"
                         : isAr
-                          ? "تحميل وتفعيل استوديو Tilawa v5 (70 ميجا • دقة قصوى)"
-                          : "Download & Activate 70 MB Tilawa v5 Studio (Max Accuracy)"}
+                          ? "تحميل النموذج الكامل (70 ميجا)"
+                          : "Download full model (70 MB)"}
                     </button>
                   )}
 
@@ -2033,29 +2038,12 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     <div
                       style={{
                         fontSize: 13.5,
-                        fontWeight: 750,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
+                        fontWeight: FONT_WEIGHT.semibold,
                       }}
                     >
-                      <span>
-                        {isAr
-                          ? "تصحيح أحكام التجويد ومخارج الحروف"
-                          : "Tajweed & Pronunciation Detection"}
-                      </span>
-                      <span
-                        style={{
-                          padding: "1px 6px",
-                          borderRadius: 999,
-                          backgroundColor: "rgba(168, 85, 247, 0.2)",
-                          color: "#C084FC",
-                          fontSize: 10.5,
-                          fontWeight: 850,
-                        }}
-                      >
-                        v5
-                      </span>
+                      {isAr
+                        ? "ملاحظات أحكام التجويد ومخارج الحروف"
+                        : "Tajweed & pronunciation notes"}
                     </div>
                     <div style={{ fontSize: 11.5, color: colors.textSubtle }}>
                       {isAr
@@ -2350,15 +2338,19 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     className="qt-tap-btn"
                     style={{
                       padding: "8px 12px",
-                      borderRadius: 11,
-                      backgroundColor: `${colors.accentGold}1f`,
-                      border: `1px solid ${colors.accentGold}66`,
-                      color: colors.accentGold,
-                      fontSize: 12,
-                      fontWeight: 800,
+                      borderRadius: RADIUS.control,
+                      backgroundColor: colors.pillBackground,
+                      border: `1px solid ${colors.pillBorder}`,
+                      color: colors.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FONT_WEIGHT.medium,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
                     }}
                   >
-                    🌍 {isAr ? "بحث في كل مدن العالم" : "Search All World Cities"}
+                    <UiIcon name="globe" size={14} />
+                    <span>{isAr ? "اختيار مدينة" : "Choose city"}</span>
                   </button>
 
                   <button
@@ -2367,14 +2359,19 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     className="qt-tap-btn"
                     style={{
                       padding: "8px 12px",
-                      borderRadius: 11,
+                      borderRadius: RADIUS.control,
                       backgroundColor: colors.pillBackground,
                       border: `1px solid ${colors.pillBorder}`,
-                      fontSize: 12,
-                      fontWeight: 750,
+                      color: colors.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FONT_WEIGHT.medium,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
                     }}
                   >
-                    📍 {isAr ? "تحديد موقعي عبر GPS" : "Detect via GPS"}
+                    <UiIcon name="pin" size={14} />
+                    <span>{isAr ? "تحديد الموقع الحالي" : "Use current location"}</span>
                   </button>
 
                   <button
@@ -2512,7 +2509,10 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                         fontWeight: 800,
                       }}
                     >
-                      {isAr ? "🗑 حذف التلاوات" : "🗑 Clear Audio"}
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <UiIcon name="trash" size={13} />
+                        <span>{isAr ? "حذف التلاوات" : "Clear audio"}</span>
+                      </span>
                     </button>
                   )}
                 </div>
@@ -2546,19 +2546,23 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                       <span
                         style={{
                           fontSize: 12,
-                          fontWeight: 800,
+                          fontWeight: FONT_WEIGHT.semibold,
                           color: colors.accentEmerald,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
                         }}
                       >
-                        ✓ {isAr ? "مكتمل" : "Cached"}
+                        <UiIcon name="check" size={13} />
+                        <span>{isAr ? "محفوظ" : "Saved"}</span>
                       </span>
                     ) : offlineSnap.isDownloading ? (
                       <span
                         className="tnum"
                         style={{
                           fontSize: 12,
-                          fontWeight: 800,
-                          color: colors.accentGold,
+                          fontWeight: FONT_WEIGHT.semibold,
+                          color: colors.accentEmerald,
                         }}
                       >
                         {Math.round(offlineSnap.progress * 100)}%
@@ -2566,17 +2570,18 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     ) : (
                       <button
                         type="button"
+                        className="qt-tap-btn"
                         onClick={() => offlineManager.downloadAllForOffline()}
                         style={{
-                          padding: "5px 11px",
-                          borderRadius: 999,
+                          padding: "6px 12px",
+                          borderRadius: RADIUS.control,
                           backgroundColor: colors.accentEmerald,
-                          color: "#FFFFFF",
-                          fontSize: 11.5,
-                          fontWeight: 750,
+                          color: colors.onAccent,
+                          fontSize: 12,
+                          fontWeight: FONT_WEIGHT.semibold,
                         }}
                       >
-                        {isAr ? "حفظ للعمل أوفلاين" : "Cache All"}
+                        {isAr ? "حفظ دون اتصال" : "Save offline"}
                       </button>
                     )}
                   </div>
@@ -2590,14 +2595,19 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     style={{
                       flex: 1,
                       minHeight: 40,
-                      borderRadius: 12,
+                      borderRadius: RADIUS.control,
                       backgroundColor: colors.pillBackground,
                       border: `1px solid ${colors.pillBorder}`,
                       fontSize: 12.5,
-                      fontWeight: 750,
+                      fontWeight: FONT_WEIGHT.medium,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
                     }}
                   >
-                    ⬇ {isAr ? "تصدير نسخة XML" : "Export Backup XML"}
+                    <UiIcon name="download" size={14} />
+                    <span>{isAr ? "تصدير نسخة احتياطية" : "Export backup"}</span>
                   </button>
                   <button
                     type="button"
@@ -2606,14 +2616,19 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     style={{
                       flex: 1,
                       minHeight: 40,
-                      borderRadius: 12,
+                      borderRadius: RADIUS.control,
                       backgroundColor: colors.pillBackground,
                       border: `1px solid ${colors.pillBorder}`,
                       fontSize: 12.5,
-                      fontWeight: 750,
+                      fontWeight: FONT_WEIGHT.medium,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
                     }}
                   >
-                    ⬆ {isAr ? "استعادة XML" : "Restore XML"}
+                    <UiIcon name="refresh" size={14} />
+                    <span>{isAr ? "استعادة نسخة" : "Restore backup"}</span>
                   </button>
                 </div>
               </section>
@@ -2672,16 +2687,22 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
               </div>
               <button
                 type="button"
+                className="qt-tap-btn"
+                aria-label={strings.closeGuideButton}
                 onClick={() => setShowTajweedGuide(false)}
                 style={{
                   width: 32,
                   height: 32,
-                  borderRadius: "50%",
+                  borderRadius: RADIUS.control,
                   backgroundColor: colors.pillBackground,
-                  fontWeight: 800,
+                  border: `1px solid ${colors.pillBorder}`,
+                  color: colors.textSecondary,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
               >
-                ✕
+                <UiIcon name="close" size={15} />
               </button>
             </div>
 

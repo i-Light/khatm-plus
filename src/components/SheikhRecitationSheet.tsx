@@ -3,6 +3,7 @@ import { useViewportTier } from "../lib/useViewportTier";
 import { quranRepo } from "../data/quranRepository";
 import type { AppStrings } from "../data/strings";
 import type { ThemeColors } from "../data/themes";
+import { UiIcon } from "./UiIcons";
 import {
   formatChapterStorageKey,
   formatMegabytes,
@@ -380,7 +381,7 @@ export const SheikhRecitationMiniPlayer: React.FC<SheikhMiniPlayerProps> =
                   justifyContent: "center",
                 }}
               >
-                ✕
+                <UiIcon name="close" size={14} />
               </button>
             </div>
           </div>
@@ -726,11 +727,12 @@ export const SheikhRecitationSheet: React.FC<SheikhRecitationSheetProps> = ({
                 borderRadius: "50%",
                 backgroundColor: colors.pillBackground,
                 color: colors.textSubtle,
-                fontSize: 14,
-                fontWeight: 700,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
               }}
             >
-              ✕
+              <UiIcon name="close" size={15} />
             </button>
           </div>
         </div>
@@ -1613,11 +1615,12 @@ export const SpeedAndListeningSheet: React.FC<SpeedAndListeningSheetProps> = ({
               borderRadius: "50%",
               backgroundColor: colors.pillBackground,
               color: colors.textSubtle,
-              fontSize: 14,
-              fontWeight: 700,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
             }}
           >
-            ✕
+            <UiIcon name="close" size={15} />
           </button>
         </div>
 
@@ -2012,7 +2015,7 @@ export const SpeedAndListeningSheet: React.FC<SpeedAndListeningSheetProps> = ({
                   flexShrink: 0,
                 }}
               >
-                <span>{autoScrollActive ? "⏸" : "▶"}</span>
+                <UiIcon name={autoScrollActive ? "pause" : "play"} size={13} filled />
                 <span>
                   {autoScrollActive
                     ? isAr

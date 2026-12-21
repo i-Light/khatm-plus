@@ -45,6 +45,8 @@ import {
   SlidersGearIcon,
   VoiceWaveIcon,
 } from "./AppIcons";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { UiIcon, type UiIconName } from "./UiIcons";
 import { studyRepo, type ReaderStudyMode } from "../data/studyRepository";
 import { hasRenewedNiyyahToday } from "../data/niyyahRewardsData";
 import { NiyyahRewardsModal, NiyyahSessionPill } from "./NiyyahRewardsModal";
@@ -366,8 +368,8 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
                   gap: 4,
                 }}
               >
-                <span>✓</span>
-                <span>{isAr ? "الاكتفاء هنا" : "Finish Here"}</span>
+                <UiIcon name="check" size={12} />
+                <span>{isAr ? "الاكتفاء هنا" : "Finish here"}</span>
               </button>
             )}
 
@@ -398,7 +400,7 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
                 gap: 4,
               }}
             >
-              <span>{isPageBookmarked ? "★" : "☆"}</span>
+              <UiIcon name="bookmark" size={12} filled={isPageBookmarked} />
               <span>{isAr ? "علامة" : "Mark"}</span>
             </button>
           </div>
@@ -423,10 +425,10 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
               fontSize: 11.8,
             }}
           >
-            <span style={{ fontWeight: 800, color: colors.accentGold }}>
+            <span style={{ fontWeight: FONT_WEIGHT.semibold, color: colors.accentGold }}>
               {isAr
-                ? `✦ صفحة إضافية مفتوحة • ص ${strings.formatNumber(block.page)}`
-                : `✦ Extra Unlocked Page • p. ${block.page}`}
+                ? `صفحة إضافية • ص ${strings.formatNumber(block.page)}`
+                : `Extra page • p. ${block.page}`}
             </span>
             {onUndoExtraPage && (
               <button
@@ -434,19 +436,25 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
                 onClick={() => onUndoExtraPage(block.page)}
                 className="qt-tap-btn tnum"
                 style={{
-                  padding: "3px 9px",
-                  borderRadius: 999,
-                  backgroundColor: "rgba(239, 68, 68, 0.16)",
-                  border: "1px solid rgba(239, 68, 68, 0.48)",
-                  color: "#F87171",
-                  fontSize: 11.2,
-                  fontWeight: 800,
+                  padding: "3px 10px",
+                  borderRadius: RADIUS.control,
+                  backgroundColor: `${colors.semanticDanger}18`,
+                  border: `1px solid ${colors.semanticDanger}66`,
+                  color: colors.semanticDanger,
+                  fontSize: 11.5,
+                  fontWeight: FONT_WEIGHT.medium,
                   cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
                 }}
               >
-                {isAr
-                  ? `↩ عدم احتساب ص ${strings.formatNumber(block.page)}`
-                  : `↩ Don't Record p. ${block.page}`}
+                <UiIcon name="undo" size={12} />
+                <span>
+                  {isAr
+                    ? `عدم احتساب ص ${strings.formatNumber(block.page)}`
+                    : `Undo p. ${block.page}`}
+                </span>
               </button>
             )}
           </div>
@@ -3071,7 +3079,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 fontWeight: 800,
               }}
             >
-              {pageSaved ? (isAr ? "★ علامة" : "★ Saved") : (isAr ? "☆ علامة" : "☆ Mark")}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <UiIcon name="bookmark" size={12} filled={pageSaved} />
+                <span>{pageSaved ? (isAr ? "محفوظة" : "Saved") : (isAr ? "علامة" : "Mark")}</span>
+              </span>
             </button>
             <button
               type="button"
@@ -3336,8 +3347,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             gap: 10,
           }}
         >
-          <span style={{ fontSize: 12.6, fontWeight: 750, color: colors.textPrimary }}>
-            {isAr ? "إظهار الأخطاء أثناء التسميع" : "Show Recitation Mistakes"}
+          <span style={{ fontSize: 13, fontWeight: FONT_WEIGHT.medium, color: colors.textPrimary }}>
+            {isAr ? "إظهار ملاحظات النطق" : "Show pronunciation notes"}
           </span>
           <button
             type="button"
@@ -3362,22 +3373,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 12.6, fontWeight: 750, color: colors.textPrimary }}>
+            <span style={{ fontSize: 13, fontWeight: FONT_WEIGHT.medium, color: colors.textPrimary }}>
               {isAr
-                ? "تصحيح التجويد والحركات"
-                : "Tajweed & Pronunciation"}
-            </span>
-            <span
-              style={{
-                padding: "1px 6px",
-                borderRadius: 999,
-                backgroundColor: "rgba(168, 85, 247, 0.2)",
-                color: "#C084FC",
-                fontSize: 10,
-                fontWeight: 850,
-              }}
-            >
-              v5
+                ? "ملاحظات التجويد والحركات"
+                : "Tajweed & vowel check"}
             </span>
           </div>
           <button
@@ -3538,7 +3537,10 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             fontWeight: 800,
           }}
         >
-          ✦ {isAr ? "النية والفضائل" : "Intentions"}
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+            <RubElHizbIcon size={13} />
+            <span>{isAr ? "النية والفضائل" : "Intentions"}</span>
+          </span>
         </button>
 
         <button
@@ -3548,19 +3550,23 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           style={{
             height: 34,
             padding: "0 11px",
-            borderRadius: 10,
+            borderRadius: RADIUS.control,
             backgroundColor: isFullscreen
-              ? `${colors.accentEmerald}22`
+              ? `${colors.accentEmerald}18`
               : colors.pillBackground,
             border: `1px solid ${
               isFullscreen ? colors.accentEmerald : colors.pillBorder
             }`,
             color: isFullscreen ? colors.accentEmerald : colors.textPrimary,
-            fontSize: 11.8,
-            fontWeight: 750,
+            fontSize: 12,
+            fontWeight: FONT_WEIGHT.medium,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
           }}
         >
-          ⛶ {isAr ? "ملء الشاشة" : "Full"}
+          <UiIcon name={isFullscreen ? "minimize" : "maximize"} size={13} />
+          <span>{isAr ? "ملء الشاشة" : "Fullscreen"}</span>
         </button>
 
         <button
@@ -3664,30 +3670,30 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 setAutoScrollActive(false);
                 onBackToHome();
               }}
-              aria-label={strings.surahsBackButton}
-              title={strings.surahsBackButton}
+              aria-label={strings.ui.backHome}
+              title={strings.ui.backHome}
               className="qt-tap-btn"
               style={{
                 width: isDesktop ? "auto" : 36,
                 height: 36,
                 padding: isDesktop ? "0 12px" : 0,
                 gap: 6,
-                borderRadius: 11,
+                borderRadius: RADIUS.control,
                 backgroundColor: colors.pillBackground,
                 border: `1px solid ${colors.pillBorder}`,
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: colors.accentEmerald,
-                fontSize: isDesktop ? 12.6 : 17,
-                fontWeight: 850,
+                color: colors.textSecondary,
+                fontSize: 13,
+                fontWeight: FONT_WEIGHT.medium,
                 flexShrink: 0,
               }}
             >
-              <span>{isAr ? "→" : "←"}</span>
+              <UiIcon name="arrow-back" size={16} />
               {isDesktop && (
                 <span style={{ color: colors.textPrimary }}>
-                  {isAr ? "المحراب" : "Sanctuary"}
+                  {strings.ui.backHome}
                 </span>
               )}
             </button>
@@ -3724,8 +3730,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                   whiteSpace: "nowrap",
                 }}
               >
-                <span style={{ fontSize: 13.5 }}>☰</span>
-                <span>{isAr ? "الفهرس" : "Navigate"}</span>
+                <UiIcon name="list" size={15} />
+                <span>{isAr ? "الفهرس" : "Index"}</span>
               </button>
             )}
 
@@ -3940,8 +3946,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                     gap: 5,
                   }}
                 >
-                  <span>📖</span>
-                  <span>{isAr ? "المصحف" : "Mushaf"}</span>
+                  <UiIcon name="book" size={14} />
+                  <span>{strings.ui.mushafView}</span>
                 </button>
                 <button
                   type="button"
@@ -3974,8 +3980,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                     gap: 5,
                   }}
                 >
-                  <span>📜</span>
-                  <span>{isAr ? "التدبر" : "Tadabbur"}</span>
+                  <UiIcon name="scroll" size={14} />
+                  <span>{strings.ui.tadabburView}</span>
                 </button>
               </div>
             ) : (
@@ -4019,8 +4025,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                   cursor: "pointer",
                 }}
               >
-                <span className="qt-mode-toggle-icon" style={{ fontSize: 12.5 }}>
-                  {readerMode === "mushaf" ? "📖" : "📜"}
+                <span className="qt-mode-toggle-icon" style={{ display: "inline-flex" }}>
+                  <UiIcon name={readerMode === "mushaf" ? "scroll" : "book"} size={14} />
                 </span>
                 <span>
                   {readerMode === "mushaf"
@@ -4070,8 +4076,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                   whiteSpace: "nowrap",
                 }}
               >
-                <span>🔎</span>
-                <span>{isAr ? "التفسير" : "Tafsir"}</span>
+                <UiIcon name="book-marked" size={14} />
+                <span>{strings.ui.tafsirTab}</span>
                 <span className="qt-kbd">I</span>
               </button>
             )}
@@ -4604,13 +4610,22 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                             fontWeight: 800,
                           }}
                         >
-                          {checkPageBookmarked(surah.startPage)
-                            ? isAr
-                              ? "★ علامة"
-                              : "★ Saved"
-                            : isAr
-                              ? "☆ علامة"
-                              : "☆ Mark"}
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            <UiIcon
+                              name="bookmark"
+                              size={12}
+                              filled={checkPageBookmarked(surah.startPage)}
+                            />
+                            <span>
+                              {checkPageBookmarked(surah.startPage)
+                                ? isAr
+                                  ? "محفوظة"
+                                  : "Saved"
+                                : isAr
+                                  ? "علامة"
+                                  : "Mark"}
+                            </span>
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -4894,11 +4909,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               >
                 {(
                   [
-                    { id: "study", icon: "📖", ar: "التفسير", en: "Study" },
-                    { id: "sheikh", icon: "🎧", ar: "القارئ", en: "Sheikh" },
-                    { id: "speed", icon: "⚡", ar: "السرعة", en: "Speed" },
-                    { id: "settings", icon: "⚙️", ar: "العرض", en: "Display" },
-                    { id: "niyyah", icon: "✦", ar: "النية", en: "Niyyah" },
+                    { id: "study", iconName: "book-marked" as UiIconName, label: strings.ui.tafsirTab },
+                    { id: "sheikh", iconName: "headphones" as UiIconName, label: strings.ui.reciterTab },
+                    { id: "speed", iconName: "gauge" as UiIconName, label: strings.ui.speedTab },
+                    { id: "settings", iconName: "sliders" as UiIconName, label: strings.ui.displayTab },
+                    { id: "niyyah", iconName: "compass" as UiIconName, label: strings.ui.niyyahTab },
                   ] as const
                 ).map((item) => {
                   const active = desktopRightTab === item.id;
@@ -4923,30 +4938,36 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                       className="qt-tap-btn"
                       style={{
                         height: 30,
-                        borderRadius: 8,
+                        borderRadius: RADIUS.control,
                         backgroundColor: active
                           ? colors.cardSurface
                           : "transparent",
                         border: `1px solid ${
-                          active ? colors.accentEmerald : "transparent"
+                          active ? colors.cardBorder : "transparent"
                         }`,
                         color: active
                           ? colors.accentEmerald
                           : colors.textSubtle,
-                        fontSize: 10.8,
-                        fontWeight: active ? 850 : 700,
+                        fontSize: 11,
+                        fontWeight: active
+                          ? FONT_WEIGHT.semibold
+                          : FONT_WEIGHT.regular,
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        gap: 3,
-                        padding: "0 3px",
+                        gap: 4,
+                        padding: "0 4px",
                         whiteSpace: "nowrap",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
                       }}
                     >
-                      <span>{item.icon}</span>
-                      <span>{isAr ? item.ar : item.en}</span>
+                      {item.id === "niyyah" ? (
+                        <RubElHizbIcon size={12} />
+                      ) : (
+                        <UiIcon name={item.iconName} size={13} />
+                      )}
+                      <span>{item.label}</span>
                     </button>
                   );
                 })}
@@ -4967,16 +4988,17 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 style={{
                   width: 30,
                   height: 30,
-                  borderRadius: 8,
+                  borderRadius: RADIUS.control,
                   backgroundColor: colors.pillBackground,
                   border: `1px solid ${colors.pillBorder}`,
-                  color: colors.textSubtle,
-                  fontSize: 12.5,
-                  fontWeight: 800,
+                  color: colors.textSecondary,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                   flexShrink: 0,
                 }}
               >
-                ✕
+                <UiIcon name="close" size={14} />
               </button>
             </div>
 
@@ -5007,22 +5029,28 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                     fontWeight: 800,
                   }}
                 >
-                  {isAr ? "📜 تفسير الآية" : "📜 Ayah Tafsir"}
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <UiIcon name="scroll" size={13} />
+                    <span>{isAr ? "تفسير الآية" : "Ayah Tafsir"}</span>
+                  </span>
                 </button>
                 <button
                   type="button"
                   className="qt-tap-btn"
                   style={{
                     height: 29,
-                    borderRadius: 9,
-                    backgroundColor: `${colors.accentEmerald}22`,
+                    borderRadius: RADIUS.control,
+                    backgroundColor: `${colors.accentEmerald}18`,
                     border: `1px solid ${colors.accentEmerald}`,
                     color: colors.accentEmerald,
-                    fontSize: 11.4,
-                    fontWeight: 850,
+                    fontSize: 11.5,
+                    fontWeight: FONT_WEIGHT.semibold,
                   }}
                 >
-                  {isAr ? "🔎 معنى وجذر الكلمة" : "🔎 Word & Root"}
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <UiIcon name="search" size={13} />
+                    <span>{isAr ? "معنى الكلمة وجذرها" : "Word & root"}</span>
+                  </span>
                 </button>
               </div>
             )}
@@ -5293,7 +5321,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 }}
               >
                 <span>{strings.voiceMistakesCount(surahMistakeCount)}</span>
-                <span>✕</span>
+                <UiIcon name="close" size={13} />
               </button>
             )}
           </div>
@@ -5336,8 +5364,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 {...readerMicPressHandlers}
                 title={
                   isAr
-                    ? "اضغط للتسميع • اضغط مطولاً أو بزر الفأرة الأيمن لاختيار (المايك + صوت الويندوز)"
-                    : "Tap to recite • Long-press or right-click for Mic + Windows Audio"
+                    ? "المتابعة بالصوت • اضغط مطولاً لاختيار مصدر الصوت"
+                    : "Voice follow • Long-press to choose audio source"
                 }
                 aria-label={
                   isVoiceSessionActive ? "Stop Read-Along" : "Start Read-Along"
@@ -5389,19 +5417,19 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                             ? `إيقاف • آية ${strings.formatNumber(activeAyah)}`
                             : `Stop • Ayah ${activeAyah}`
                           : isAr
-                            ? "إيقاف التسميع"
-                            : "Stop Voice"
+                            ? "إيقاف المتابعة"
+                            : "Stop voice"
                         : tilawaState.audioInputMode === "mic+system"
                           ? isAr
-                            ? "تسميع + ويندوز"
+                            ? "مايك + النظام"
                             : "Mic + Win"
                           : tilawaState.audioInputMode === "system"
                             ? isAr
-                              ? "صوت الويندوز"
+                              ? "صوت النظام"
                               : "Win Audio"
                             : isAr
-                              ? "تسميع"
-                              : "Recite"}
+                              ? "متابعة بالصوت"
+                              : "Voice follow"}
                 </span>
               </button>
 
@@ -5409,16 +5437,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 type="button"
                 data-testid="reader-mic-settings-btn"
                 onClick={() => setShowVoiceSourceModal(true)}
-                title={
-                  isAr
-                    ? "إعدادات مصدر الصوت (المايك + صوت الويندوز للديسكورد)"
-                    : "Audio Source Settings (Mic + Windows Audio for Discord)"
-                }
-                aria-label={
-                  isAr
-                    ? "إعدادات مصدر صوت التسميع"
-                    : "Voice Audio Source Settings"
-                }
+                title={isAr ? "مصدر الصوت" : "Audio source"}
+                aria-label={isAr ? "مصدر الصوت" : "Audio source"}
                 className="qt-tap-btn"
                 style={{
                   width: 33,
@@ -5565,9 +5585,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 flexShrink: 0,
               }}
             >
-              <span>{autoScrollActive ? "⏸" : "⚡"}</span>
+              <UiIcon name={autoScrollActive ? "pause" : "gauge"} size={14} />
               <span>
-                {isAr ? `السرعة ${speedFormatted}` : speedFormatted}
+                {isAr ? `التمرير ${speedFormatted}` : speedFormatted}
               </span>
             </button>
           </div>
@@ -5621,24 +5641,27 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 flexShrink: 0,
               }}
             >
-              <strong style={{ fontSize: 15.5, color: colors.textPrimary }}>
-                {isAr ? "إعدادات القراءة والتسميع" : "Reader & Recitation Settings"}
+              <strong style={{ fontSize: 15, fontWeight: FONT_WEIGHT.semibold, color: colors.textPrimary }}>
+                {isAr ? "إعدادات العرض والقراءة" : "Display & reading settings"}
               </strong>
               <button
                 type="button"
+                aria-label={isAr ? "إغلاق" : "Close"}
                 onClick={() => setShowDisplayMenu(false)}
                 className="qt-tap-btn"
                 style={{
                   width: 30,
                   height: 30,
-                  borderRadius: "50%",
+                  borderRadius: RADIUS.control,
                   backgroundColor: colors.pillBackground,
-                  color: colors.textSubtle,
-                  fontSize: 13.5,
-                  fontWeight: 700,
+                  border: `1px solid ${colors.pillBorder}`,
+                  color: colors.textSecondary,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
               >
-                ✕
+                <UiIcon name="close" size={14} />
               </button>
             </div>
             {renderReaderSettingsPanelBody(false)}
@@ -5701,6 +5724,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           </span>
           <button
             type="button"
+            className="qt-tap-btn"
+            aria-label={isAr ? "إغلاق" : "Close"}
             onClick={() => {
               if (tilawaState.isDownloadingModel) tilawaEngine.cancelDownload();
               else if (hasVoiceError) tilawaEngine.clearEngineError();
@@ -5708,11 +5733,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             }}
             style={{
               color: colors.textSubtle,
-              fontSize: 12,
-              padding: "0 4px",
+              display: "inline-flex",
+              padding: 4,
             }}
           >
-            ✕
+            <UiIcon name="close" size={14} />
           </button>
         </div>
       )}
@@ -5852,17 +5877,18 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
               </button>
               <button
                 type="button"
+                className="qt-tap-btn"
                 aria-label={isAr ? "إغلاق التنبيه" : "Dismiss alert"}
                 onClick={() => tilawaEngine.dismissLatestAlert()}
                 style={{
                   color: colors.textSubtle,
-                  fontSize: 12,
-                  padding: "4px",
+                  display: "inline-flex",
+                  padding: 4,
                   flexShrink: 0,
                   cursor: "pointer",
                 }}
               >
-                ✕
+                <UiIcon name="close" size={14} />
               </button>
             </div>
           );
@@ -5910,28 +5936,34 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
             className="qt-tap-btn"
             style={{
               padding: "4px 10px",
-              borderRadius: 999,
-              backgroundColor: "rgba(239, 68, 68, 0.16)",
-              border: "1px solid rgba(239, 68, 68, 0.5)",
-              color: "#F87171",
+              borderRadius: RADIUS.control,
+              backgroundColor: `${colors.semanticDanger}18`,
+              border: `1px solid ${colors.semanticDanger}66`,
+              color: colors.semanticDanger,
               fontSize: 11.5,
-              fontWeight: 850,
+              fontWeight: FONT_WEIGHT.semibold,
               cursor: "pointer",
               whiteSpace: "nowrap",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
             }}
           >
-            {isAr ? "↩ عدم الاحتساب / تراجع" : "↩ Don't Record / Undo"}
+            <UiIcon name="undo" size={12} />
+            <span>{isAr ? "عدم الاحتساب" : "Undo"}</span>
           </button>
           <button
             type="button"
+            className="qt-tap-btn"
+            aria-label={isAr ? "إغلاق" : "Dismiss"}
             onClick={accidentalOpenUndo.onDismiss}
             style={{
               color: colors.textSubtle,
-              fontSize: 11.5,
-              padding: "2px 4px",
+              display: "inline-flex",
+              padding: 4,
             }}
           >
-            ✕
+            <UiIcon name="close" size={14} />
           </button>
         </div>
       )}
@@ -5981,29 +6013,37 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 whiteSpace: "nowrap",
               }}
             >
-              {(() => {
-                const originSurah = quranRepo.getSurah(returnOrigin.surahId);
-                return isAr
-                  ? `↩ العودة إلى ${strings.surahName(originSurah)} (${strings.formatNumber(returnOrigin.surahId)}:${strings.formatNumber(returnOrigin.verseNumber)})`
-                  : `↩ Return to ${strings.surahName(originSurah)} ${returnOrigin.surahId}:${returnOrigin.verseNumber}`;
-              })()}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <UiIcon name="undo" size={13} />
+                <span>
+                  {(() => {
+                    const originSurah = quranRepo.getSurah(returnOrigin.surahId);
+                    return isAr
+                      ? `العودة إلى ${strings.surahName(originSurah)} (${strings.formatNumber(returnOrigin.surahId)}:${strings.formatNumber(returnOrigin.verseNumber)})`
+                      : `Return to ${strings.surahName(originSurah)} ${returnOrigin.surahId}:${returnOrigin.verseNumber}`;
+                  })()}
+                </span>
+              </span>
             </button>
             <button
               type="button"
+              className="qt-tap-btn"
               onClick={() => setReturnOrigin(null)}
               aria-label={isAr ? "إخفاء زر العودة" : "Dismiss return pill"}
               style={{
-                width: 22,
-                height: 22,
-                borderRadius: "50%",
+                width: 24,
+                height: 24,
+                borderRadius: RADIUS.control,
                 border: `1px solid ${colors.pillBorder}`,
                 backgroundColor: colors.pillBackground,
                 color: colors.textSubtle,
-                fontSize: 11,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
                 cursor: "pointer",
               }}
             >
-              ✕
+              <UiIcon name="close" size={13} />
             </button>
           </div>
         )}

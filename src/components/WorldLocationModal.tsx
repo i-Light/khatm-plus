@@ -14,7 +14,9 @@ import {
   type PrayerCalcMethodId,
   type WorldRegionId,
 } from "../lib/worldLocations";
+import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
 import { CheckCircleIcon, PinLocationIcon } from "./AppIcons";
+import { UiIcon } from "./UiIcons";
 
 interface WorldLocationModalProps {
   isOpen: boolean;
@@ -240,15 +242,17 @@ export const WorldLocationModal: React.FC<WorldLocationModalProps> = ({
             style={{
               width: 34,
               height: 34,
-              borderRadius: 10,
+              borderRadius: RADIUS.control,
               backgroundColor: colors.pillBackground,
               border: `1px solid ${colors.pillBorder}`,
-              color: colors.textPrimary,
-              fontWeight: 850,
+              color: colors.textSecondary,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
               flexShrink: 0,
             }}
           >
-            ✕
+            <UiIcon name="close" size={15} />
           </button>
         </div>
 
@@ -276,15 +280,15 @@ export const WorldLocationModal: React.FC<WorldLocationModalProps> = ({
               gap: 6,
             }}
           >
-            <span>📍</span>
+            <UiIcon name="pin" size={15} />
             <span>
               {gpsLoading
                 ? isAr
                   ? "جارٍ التحديد..."
                   : "Locating…"
                 : isAr
-                  ? "تحديد موقعي تلقائياً (GPS)"
-                  : "Use My Current Location (GPS)"}
+                  ? "تحديد موقعي الحالي"
+                  : "Use current location"}
             </span>
           </button>
 
