@@ -1016,6 +1016,31 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
       const inPassage = (c: (typeof fitting)[number]) => lastWord(c.m) >= passage.from && firstWord(c.m) <= passage.to;
       const best = fitting.find(inPassage);
       if (best) fitting = fitting.filter((c) => inPassage(c) || Math.abs(c.score - best.score) >= required);
+    } else if (priorRange && priorRange.weight >= 0.5) {
+      const inPriorRange = (c: (typeof fitting)[number]) =>
+        priorRange.ranges.some(({ from, to }) => {
+          const w0 = index.words[firstWord(c.m)];
+          const w1 = index.words[lastWord(c.m)];
+          return ayahCompare(w1, from) >= 0 && ayahCompare(w0, to) <= 0;
+        });
+      const bestInRange = fitting.find(inPriorRange);
+      if (bestInRange) {
+        fitting = fitting.filter((c) => inPriorRange(c) || bestInRange.score - c.score >= required);
+      }
+      if (prior && prior.weight >= 0.5) {
+        const nearPrior = (c: (typeof fitting)[number]) => {
+          const w0 = index.words[firstWord(c.m)];
+          const w1 = index.words[lastWord(c.m)];
+          return (
+            (w0.surah === prior.surah && w0.ayah >= prior.ayah - 1 && w0.ayah <= prior.ayah + 3) ||
+            (w1.surah === prior.surah && w1.ayah >= prior.ayah - 1 && w1.ayah <= prior.ayah + 3)
+          );
+        };
+        const bestNear = fitting.find(nearPrior);
+        if (bestNear) {
+          fitting = fitting.filter((c) => nearPrior(c) || bestNear.score - c.score >= required);
+        }
+      }
     }
     const decide = (pool: typeof fitting, resolved = false) => {
       // How far each candidate leads the best other fitting candidate; negative when it trails.

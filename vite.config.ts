@@ -371,6 +371,9 @@ export default defineConfig({
     exclude: ["onnxruntime-web"],
   },
   assetsInclude: ["**/*.wasm"],
+  worker: {
+    format: "es",
+  },
   build: {
     chunkSizeWarningLimit: 1600,
     rollupOptions: {

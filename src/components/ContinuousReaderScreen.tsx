@@ -21,6 +21,7 @@ import {
   describeTilawaMistake,
   getMistakeHighlightPriority,
 } from "../engine/tilawaMistakeGuide";
+import { getVerseRefWordCount } from "../engine/mushafWordMapper";
 import {
   useMicLongPressHandlers,
   VoiceAudioSourceModal,
@@ -579,7 +580,9 @@ const WirdPageBlockView: React.FC<WirdPageBlockViewProps> = React.memo(
                     ).join("|")}|`;
                     const wordKeyTagList = `|${ln.tokens
                       .filter((t) => !t.isAyahEnd && t.wordIndex > 0)
-                      .map((t) => t.wordKey)
+                      .flatMap((t) =>
+                        t.extraWordKey ? [t.wordKey, t.extraWordKey] : [t.wordKey]
+                      )
                       .join("|")}|`;
                     return (
                       <div
@@ -929,13 +932,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const lastVoiceScrollIssuedAtRef = useRef<number>(0);
   const lastAutoUnlockedPageRef = useRef<number>(-1);
   const lastLockedPosRef = useRef<TilawaWordPosition | null>(null);
-  const [jumpedSkippedWords, setJumpedSkippedWords] = useState<
-    Record<string, string>
-  >({});
   const vibratedMistakeIdsRef = useRef<Set<string>>(new Set());
   const lastVibrateMsRef = useRef(0);
   const confirmedAyahsRef = useRef<Set<number>>(new Set());
-  const confirmedWordsRef = useRef<Set<string>>(new Set());
   const isFreeSurahLockedRef = useRef(false);
 
   // Fast-scroll / skimming & verified-reading Khatm guard state
@@ -1013,7 +1012,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         return {
           surahId: targetSid,
           anchorAyah: targetAy,
-          fromAyah: activeSurahRange ? Math.max(1, activeSurahRange.minAy - 1) : undefined,
+          fromAyah: activeSurahRange ? activeSurahRange.minAy : undefined,
           toAyah: activeSurahRange ? activeSurahRange.maxAy : undefined,
           allowedSurahs: preserveFreeJump ? null : Array.from(allowedSet),
           priorRanges,
@@ -1021,24 +1020,41 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         };
       }
 
-      // Single Surah mode: ALWAYS constrain to [targetSid] so startMemorization (not 114-Surah global search!) is used!
+      // Single Surah mode: bias full Surah in priorRange + exact visible ayah as prior; include next Surah when auto-next is on.
       const sInfo = quranRepo.getSurah(targetSid);
       const sVerses = quranRepo.getVersesForSurah(targetSid);
       const maxAyah =
         sVerses[sVerses.length - 1]?.verseNumber ?? sInfo.versesCount;
-      const fromAyah = Math.max(1, Math.min(maxAyah, targetAy - 2));
-      const allowedSurahs = preserveFreeJump ? null : [targetSid];
+      const includeNextSurah =
+        !preserveFreeJump &&
+        targetSid < 114 &&
+        quranRepo.isAutoNextSurahEnabled();
+      const allowedSurahs = preserveFreeJump
+        ? null
+        : includeNextSurah
+          ? [targetSid, targetSid + 1]
+          : [targetSid];
       const priorRanges: TilawaPriorAyahRange[] = [
         {
-          from: { surah: targetSid, ayah: fromAyah },
+          from: { surah: targetSid, ayah: 1 },
           to: { surah: targetSid, ayah: maxAyah },
         },
       ];
+      if (includeNextSurah) {
+        const nextInfo = quranRepo.getSurah(targetSid + 1);
+        priorRanges.push({
+          from: { surah: targetSid + 1, ayah: 1 },
+          to: {
+            surah: targetSid + 1,
+            ayah: Math.min(6, Math.max(1, nextInfo.versesCount)),
+          },
+        });
+      }
 
       return {
         surahId: targetSid,
-        anchorAyah: targetAy,
-        fromAyah,
+        anchorAyah: Math.max(1, Math.min(maxAyah, targetAy)),
+        fromAyah: Math.max(1, Math.min(maxAyah, targetAy)),
         toAyah: maxAyah,
         allowedSurahs,
         priorRanges,
@@ -1073,10 +1089,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     lastVoiceScrolledLineRef.current = -1;
     lastVoiceTargetScrollYRef.current = -1;
     lastLockedPosRef.current = null;
-    setJumpedSkippedWords({});
     vibratedMistakeIdsRef.current.clear();
     confirmedAyahsRef.current.clear();
-    confirmedWordsRef.current.clear();
     isFreeSurahLockedRef.current = false;
 
     if (tilawaState.isListening || tilawaState.isInitializing) {
@@ -1700,15 +1714,12 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     if (!tilawaState.isListening) {
       lastLockedPosRef.current = null;
       confirmedAyahsRef.current.clear();
-      confirmedWordsRef.current.clear();
       isFreeSurahLockedRef.current = false;
     }
     if (!voiceMistakesEnabled) {
-      setJumpedSkippedWords({});
       vibratedMistakeIdsRef.current.clear();
       tilawaEngine.clearMistakes();
     } else if (tilawaState.mistakes.length === 0 && !tilawaState.isListening) {
-      setJumpedSkippedWords({});
       vibratedMistakeIdsRef.current.clear();
     }
   }, [
@@ -1997,7 +2008,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         (t) =>
           !t.isAyahEnd &&
           t.verse.verseNumber === pos.ayah &&
-          t.wordIndex === pos.word
+          pos.word >= t.wordIndex &&
+          pos.word <= t.endWordIndex
       )
     );
     if (targetLineIdx < 0) {
@@ -2276,7 +2288,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
   const mistakeWordMap = useMemo(() => {
     if (!voiceMistakesEnabled) return {};
-    const map: Record<string, string> = { ...jumpedSkippedWords };
+    const map: Record<string, string> = {};
     const putWithPriority = (wKey: string, cls: string) => {
       const existing = map[wKey];
       if (
@@ -2287,6 +2299,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       }
     };
     for (const m of tilawaState.mistakes) {
+      if (!m.isConfirmed) continue;
       if (!isWirdStream && m.surah !== surahId) continue;
       if (
         m.errorClass === "skipped_passage" &&
@@ -2295,11 +2308,16 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         for (const v of activeStreamVerses) {
           if (v.surahId !== m.surah) continue;
           if (v.verseNumber < m.ayah || v.verseNumber > m.endAyah) continue;
+          const totalRefWords = getVerseRefWordCount(
+            v.surahId,
+            v.verseNumber,
+            v.words.length
+          );
           const wStart = v.verseNumber === m.ayah ? m.word : 1;
           const wEnd =
             v.verseNumber === m.endAyah
-              ? Math.min(m.endWord, v.words.length)
-              : v.words.length;
+              ? Math.min(m.endWord, totalRefWords)
+              : totalRefWords;
           for (let wIdx = wStart; wIdx <= wEnd; wIdx++) {
             putWithPriority(`${v.surahId}:${v.verseNumber}:${wIdx}`, "skipped_passage");
           }
@@ -2311,7 +2329,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     return map;
   }, [
     voiceMistakesEnabled,
-    jumpedSkippedWords,
     tilawaState.mistakes,
     isWirdStream,
     surahId,
@@ -2737,6 +2754,71 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       ? `${inspectedWord.surahId}:${inspectedWord.verseNumber}:${inspectedWord.wordIndex}`
       : null);
 
+  const resolveTopVisibleAnchor = useCallback((): {
+    surahId: number;
+    verseNumber: number;
+  } => {
+    if (readerMode === "tadabbur" && tadabburScrollRef.current) {
+      const c = tadabburScrollRef.current;
+      const cTop = c.getBoundingClientRect().top + 56;
+      const cards = c.querySelectorAll<HTMLElement>("article[data-ayah][data-surah]");
+      for (let i = 0; i < cards.length; i++) {
+        const r = cards[i]!.getBoundingClientRect();
+        if (r.bottom >= cTop) {
+          const s = Number(cards[i]!.dataset.surah) || currentReadingSurahId;
+          const a = Number(cards[i]!.dataset.ayah) || currentReadingVerseNumber;
+          return { surahId: s, verseNumber: a };
+        }
+      }
+    } else if (scrollContainerRef.current) {
+      const el = scrollContainerRef.current;
+      if (isWirdStream) {
+        const cTop = el.getBoundingClientRect().top + 56;
+        const rows = el.querySelectorAll<HTMLElement>("[data-mushaf-line='1']");
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i]!.getBoundingClientRect();
+          if (r.bottom >= cTop) {
+            const s = Number(rows[i]!.dataset.surahId) || currentReadingSurahId;
+            const a = Number(rows[i]!.dataset.firstAyah) || currentReadingVerseNumber;
+            return { surahId: s, verseNumber: a };
+          }
+        }
+      } else if (centeredLines.length > 0) {
+        const topY = el.scrollTop + Math.min(72, el.clientHeight * 0.14);
+        if (topY <= headerHeightPx) {
+          return { surahId, verseNumber: centeredLines[0]?.firstVerseNumber ?? 1 };
+        }
+        const topIdx = findLineIndexAtY(
+          streamData.lineTopOffsets,
+          lineHeightPx,
+          topY - headerHeightPx
+        );
+        const topLine = centeredLines[topIdx];
+        if (topLine) {
+          return {
+            surahId,
+            verseNumber:
+              topLine.tokens[0]?.verse.verseNumber ?? topLine.firstVerseNumber ?? 1,
+          };
+        }
+      }
+    }
+    return {
+      surahId: currentReadingSurahId,
+      verseNumber: currentReadingVerseNumber,
+    };
+  }, [
+    readerMode,
+    isWirdStream,
+    centeredLines,
+    headerHeightPx,
+    streamData.lineTopOffsets,
+    lineHeightPx,
+    surahId,
+    currentReadingSurahId,
+    currentReadingVerseNumber,
+  ]);
+
   const startReaderVoiceWithMode = async (
     explicitMode?: TilawaAudioInputMode
   ) => {
@@ -2745,10 +2827,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     }
     setAutoScrollActive(false);
     setShowDisplayMenu(false);
+    const anchor = resolveTopVisibleAnchor();
     await tilawaEngine.startListeningWithContext(
       buildListeningContext(
-        currentReadingSurahId,
-        currentReadingVerseNumber,
+        anchor.surahId,
+        anchor.verseNumber,
         false
       ),
       explicitMode
@@ -2815,10 +2898,9 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       : autoScrollSpeed;
   const speedFormatted = formatFineRate(effectiveDisplayRate);
 
-  const surahMistakeCount =
-    tilawaState.mistakes.filter((m) =>
-      isWirdStream ? true : m.surah === surahId
-    ).length + Object.keys(jumpedSkippedWords).length;
+  const surahMistakeCount = tilawaState.mistakes.filter((m) =>
+    m.isConfirmed && (isWirdStream ? true : m.surah === surahId)
+  ).length;
 
   const toggleDesktopNavSidebar = useCallback((next?: boolean) => {
     setDesktopNavOpen((prev) => {
@@ -5304,7 +5386,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 type="button"
                 onClick={() => {
                   tilawaEngine.clearMistakes();
-                  setJumpedSkippedWords({});
                 }}
                 style={{
                   borderRadius: 999,

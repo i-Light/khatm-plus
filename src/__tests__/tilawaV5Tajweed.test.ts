@@ -19,6 +19,11 @@ import {
 } from "../engine/tilawa-core/index";
 import { RecitationGuard } from "../engine/recitation-guard";
 import {
+  getVerseRefWordCount,
+  mushafGlyphWordRange,
+  refWordToMushafGlyphIndex,
+} from "../engine/mushafWordMapper";
+import {
   ALL_V5_ERROR_CLASSES,
   classifyTilawaMistake,
   describeTilawaMistake,
@@ -576,5 +581,150 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
         e.location.word === 3
     );
     expect(skipAlerts.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("aligns QCF V4 Mushaf glyph tokens 1:1 with Tilawa ref-v3 word counts across all 6,236 ayahs", () => {
+    const index = getRefIndex();
+    const refCountByAyah = new Map<string, number>();
+    for (const w of index.words) {
+      if (w.end <= w.start) continue;
+      const key = `${w.surah}:${w.ayah}`;
+      refCountByAyah.set(key, (refCountByAyah.get(key) ?? 0) + 1);
+    }
+
+    const versesTsv = fs
+      .readFileSync(path.join(process.cwd(), "public/assets/data/verses.tsv"), "utf-8")
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0);
+
+    expect(versesTsv.length).toBe(6236);
+    for (const line of versesTsv) {
+      const parts = line.split("\t");
+      const surahId = Number(parts[0]);
+      const verseNumber = Number(parts[1]);
+      const glyphs = parts[5] ? parts[5].split("|") : [];
+      const expectedRefWords = refCountByAyah.get(`${surahId}:${verseNumber}`) ?? 0;
+      expect(getVerseRefWordCount(surahId, verseNumber, glyphs.length)).toBe(expectedRefWords);
+      const [lastStart, lastEnd] = mushafGlyphWordRange(surahId, verseNumber, glyphs.length);
+      expect(lastEnd).toBe(expectedRefWords);
+      expect(lastStart).toBeLessThanOrEqual(lastEnd);
+      expect(refWordToMushafGlyphIndex(surahId, verseNumber, expectedRefWords)).toBe(glyphs.length);
+    }
+  });
+
+  it("locks immediately on mid-Surah mutashabihat (2:255 vs 3:2) with zero false missing words above the starting ayah", () => {
+    const index = getRefIndex();
+    const words255 = index.words.filter(
+      (w) => w.surah === 2 && w.ayah === 255 && w.end > w.start
+    );
+
+    const tracker = createTracker(index, {
+      mode: "free",
+      acquireMs: 200,
+      prior: { surah: 2, ayah: 255, weight: 1 },
+      priorRange: {
+        ranges: [{ from: { surah: 2, ayah: 1 }, to: { surah: 2, ayah: 286 } }],
+        weight: 0.92,
+      },
+    });
+    const checker = createChecker(index, {
+      mode: "pronunciation",
+      externalPronunciationVerifier: true,
+      policy: {
+        confirm: { after: "next-word" },
+        minConfidence: 0.6,
+      },
+    });
+    const guard = new RecitationGuard(index.words, { surah: new Set([2]) });
+
+    let frame = 0;
+    const lockedKeys: string[] = [];
+    const guardedMistakes: CheckerEvent[] = [];
+
+    // Recite the first 6 words of 2:255 (identical to 3:2: الله لا إله إلا هو الحي)
+    for (let i = 0; i < 6; i++) {
+      const w = words255[i]!;
+      const phones = index.phonemes.slice(w.start, w.end);
+      const built = makeWordChunk(index, phones, frame);
+      frame = built.nextFrame;
+      const posOut = tracker.push(trackerInput(built.evidence));
+      const chkOut = checker.push(built.evidence, posOut);
+      for (const ev of [...posOut, ...chkOut].flatMap((e) => guard.push(e))) {
+        if (ev.type === "position" && ev.state === "locked" && ev.observed[0]?.word) {
+          const lw = ev.observed[0].word;
+          lockedKeys.push(`${lw.surah}:${lw.ayah}:${lw.word}`);
+        } else if (ev.type === "checker" && ev.state === "confirmed") {
+          guardedMistakes.push(ev);
+        }
+      }
+    }
+
+    // Must lock inside 2:255 by word 3 without waiting 8 words for 3:2 disambiguation!
+    expect(lockedKeys).toContain("2:255:3");
+    expect(lockedKeys).toContain("2:255:6");
+    // Zero false missing words for 2:1..2:254!
+    expect(guardedMistakes).toEqual([]);
+  });
+
+  it("never promotes unverified suspected skips or uncertain downgrades into shown mistakes in RecitationGuard", () => {
+    const words = [
+      { surah: 2, ayah: 255, word: 1, start: 0, end: 5 },
+      { surah: 2, ayah: 255, word: 2, start: 5, end: 8 },
+      { surah: 2, ayah: 255, word: 3, start: 8, end: 13 },
+      { surah: 2, ayah: 255, word: 4, start: 13, end: 17 },
+      { surah: 2, ayah: 255, word: 5, start: 17, end: 20 },
+      { surah: 2, ayah: 255, word: 6, start: 20, end: 25 },
+    ];
+    const guard = new RecitationGuard(words, { surah: new Set([2]) });
+    const lock = (word: number): PositionEvent => ({
+      type: "position",
+      v: 1,
+      timeMs: word * 300,
+      referenceVersion: "ref-v3",
+      state: "locked",
+      expected: { surah: 2, ayah: 255, word },
+      observed: [
+        {
+          word: { surah: 2, ayah: 255, word },
+          span: {
+            start: { surah: 2, ayah: 255, word: 1 },
+            end: { surah: 2, ayah: 255, word },
+          },
+          confidence: 0.9,
+          cost: 0,
+          per: 0,
+        },
+      ],
+    });
+
+    guard.push(lock(1));
+    // Raw unverified `suspected` omission (due is undefined/false)
+    const rawSuspect: CheckerEvent = {
+      type: "checker",
+      v: 1,
+      id: "2:255:2#1",
+      timeMs: 400,
+      state: "suspected",
+      errorClass: "omitted_word",
+      location: { surah: 2, ayah: 255, word: 2 },
+      confidence: 0.5,
+    };
+    expect(guard.push(rawSuspect)).toEqual([]);
+
+    // Even after advancing 4 words past word 2, un-due suspicion must NOT be promoted!
+    for (const w of [3, 4, 5, 6]) {
+      const emitted = guard.push(lock(w)).filter((e) => e.type === "checker");
+      expect(emitted).toEqual([]);
+    }
+
+    // Posterior-certified `due: true` omission DOES surface, and immediately resolves if later downgraded to `uncertain`
+    const dueSuspect: CheckerEvent = { ...rawSuspect, id: "2:255:3#2", location: { surah: 2, ayah: 255, word: 3 }, due: true };
+    const dueOut = guard.push(dueSuspect);
+    expect(dueOut).toHaveLength(1);
+    expect((dueOut[0] as CheckerEvent).state).toBe("confirmed");
+
+    const uncertainOut = guard.push({ ...dueSuspect, state: "uncertain" });
+    expect(uncertainOut).toHaveLength(1);
+    expect((uncertainOut[0] as CheckerEvent).state).toBe("resolved");
   });
 });

@@ -10,7 +10,9 @@ import {
 import {
   classifyTilawaMistake,
   getMistakeCategoryPalette,
+  getMistakeHighlightPriority,
 } from "../engine/tilawaMistakeGuide";
+import { mushafGlyphWordRange } from "../engine/mushafWordMapper";
 
 export interface CenteredLineToken {
   verse: VerseData;
@@ -18,8 +20,10 @@ export interface CenteredLineToken {
   isAyahEnd: boolean;
   offsetFromLineRight: number;
   widthPx: number;
-  wordIndex: number; // 1-based word index in verse, 0 for ayah end marker
+  wordIndex: number; // 1-based canonical reference word index in verse, 0 for ayah end marker
+  endWordIndex: number; // 1-based end reference word index (equals wordIndex except on 4 merged QCF compounds)
   wordKey: string;
+  extraWordKey?: string;
 }
 
 export interface CenteredSurahLine {
@@ -241,6 +245,7 @@ export function buildCenteredSurahLines(
     isAyahEnd: boolean;
     widthPx: number;
     wordIndex: number;
+    endWordIndex: number;
   }
 
   const rawTokens: RawToken[] = [];
@@ -250,11 +255,26 @@ export function buildCenteredSurahLines(
     for (let wIdx = 0; wIdx < v.words.length; wIdx++) {
       const w = v.words[wIdx];
       const tw = getTokenWidthPx(ctx, v.page, w, textSizePx, fontPageRef);
-      rawTokens.push({ verse: v, text: w, isAyahEnd: false, widthPx: tw, wordIndex: wIdx + 1 });
+      const [wStart, wEnd] = mushafGlyphWordRange(v.surahId, v.verseNumber, wIdx + 1);
+      rawTokens.push({
+        verse: v,
+        text: w,
+        isAyahEnd: false,
+        widthPx: tw,
+        wordIndex: wStart,
+        endWordIndex: wEnd,
+      });
     }
     if (v.endGlyph.length > 0) {
       const ew = getTokenWidthPx(ctx, v.page, v.endGlyph, textSizePx, fontPageRef);
-      rawTokens.push({ verse: v, text: v.endGlyph, isAyahEnd: true, widthPx: ew, wordIndex: 0 });
+      rawTokens.push({
+        verse: v,
+        text: v.endGlyph,
+        isAyahEnd: true,
+        widthPx: ew,
+        wordIndex: 0,
+        endWordIndex: 0,
+      });
     }
   }
 
@@ -294,6 +314,11 @@ export function buildCenteredSurahLines(
     let currentOffset = 0;
     for (let i = firstIdx; i <= lastIdx; i++) {
       const rt = rawTokens[i];
+      const wordKey = `${rt.verse.surahId}:${rt.verse.verseNumber}:${rt.wordIndex}`;
+      const extraWordKey =
+        rt.endWordIndex > rt.wordIndex
+          ? `${rt.verse.surahId}:${rt.verse.verseNumber}:${rt.endWordIndex}`
+          : undefined;
       placedTokens.push({
         verse: rt.verse,
         text: rt.text,
@@ -301,7 +326,9 @@ export function buildCenteredSurahLines(
         offsetFromLineRight: currentOffset,
         widthPx: rt.widthPx,
         wordIndex: rt.wordIndex,
-        wordKey: `${rt.verse.surahId}:${rt.verse.verseNumber}:${rt.wordIndex}`,
+        endWordIndex: rt.endWordIndex,
+        wordKey,
+        ...(extraWordKey ? { extraWordKey } : {}),
       });
       currentOffset += rt.widthPx + effectiveWordGap;
     }
@@ -481,7 +508,24 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
 
         // Voice highlights (green reading / yellow skipped / red mistake)
         if (!t.isAyahEnd && t.wordIndex > 0) {
-          const mistakeClass = mistakeWordKeys[t.wordKey];
+          let mistakeClass = mistakeWordKeys[t.wordKey];
+          if (t.extraWordKey) {
+            const extraCls = mistakeWordKeys[t.extraWordKey];
+            if (
+              extraCls &&
+              (!mistakeClass ||
+                getMistakeHighlightPriority(extraCls) >
+                  getMistakeHighlightPriority(mistakeClass))
+            ) {
+              mistakeClass = extraCls;
+            }
+          }
+          const isVoiceMatch =
+            activeVoiceWordKey === t.wordKey ||
+            (t.extraWordKey !== undefined && activeVoiceWordKey === t.extraWordKey);
+          const isInspectedMatch =
+            activeInspectedWordKey === t.wordKey ||
+            (t.extraWordKey !== undefined && activeInspectedWordKey === t.extraWordKey);
           const opacity = Math.max(0.15, Math.min(1.0, voiceHighlightOpacity));
           const fillAlpha = Math.max(0.1, Math.min(0.92, 0.82 * opacity));
           const strokeAlpha = Math.max(0.24, Math.min(1.0, opacity + 0.25));
@@ -501,14 +545,14 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
             ctx.lineWidth = isTajweedOrPron ? 1.85 : 1.6;
             ctx.stroke();
             ctx.restore();
-          } else if (activeVoiceWordKey === t.wordKey) {
+          } else if (isVoiceMatch) {
             drawRoundedRect(ctx, tLeft - 6, boxTop, t.widthPx + 12, boxHeight, 10);
             ctx.fillStyle = `rgba(16, 185, 129, ${fillAlpha})`;
             ctx.fill();
             ctx.strokeStyle = `rgba(16, 185, 129, ${strokeAlpha})`;
             ctx.lineWidth = 2;
             ctx.stroke();
-          } else if (activeInspectedWordKey === t.wordKey) {
+          } else if (isInspectedMatch) {
             drawRoundedRect(ctx, tLeft - 6, boxTop, t.widthPx + 12, boxHeight, 10);
             ctx.fillStyle = "rgba(217, 164, 65, 0.28)";
             ctx.fill();

@@ -2829,7 +2829,7 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
       // word was recited right; otherwise it ends uncertain.
       else if (final) decide(o, out, "uncertain");
       // refinements.omissionDue: the reciter has read on past it; say so now, ahead of the two-ayah confirmation.
-      else if (omission && omissionDue && !o.due && declared && !latched && judged && readOnPast(o, judged.visits)) {
+      else if (omission && omissionDue && !o.due && declared && (!latched || !copyText.has(o.issue.word)) && judged && readOnPast(o, judged.visits)) {
         o.due = true;
         out.push(event(o, "suspected"));
       }
@@ -3023,8 +3023,8 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
   const reanchorBackwardRepeat = (start: number, end: number, out: CheckerEvent[]) => {
     if (anchor !== null && obs.length) {
       const preWindow = obs;
-      const preMeasured = measureDurations(preWindow, true);
-      if (pronunciationCfg) judgePronunciation(out, preMeasured, true, preWindow);
+      const preMeasured = measureDurations(preWindow, false);
+      if (pronunciationCfg) judgePronunciation(out, preMeasured, false, preWindow);
     }
     for (const [wi, o] of [...open]) {
       if (o.issue.last < start) {
@@ -3298,10 +3298,11 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
       } else if (s.op === "del") broken.add(index.wordAt(s.ref));
       else if (s.op === "ins" && s.at < ref.length && words[index.wordAt(s.at)].start < s.at) broken.add(index.wordAt(s.at));
     }
+    const maxPronWord = cursor >= 0 ? Math.max(cursor, passReadUpTo) + 3 : Infinity;
     if (externalPronVerifier) {
       const { wordSpans } = stepWordSpans(alignedObs);
       for (const [wi, at] of heardAt) {
-        if (!at.length || open.has(wi) || decided.has(wi)) continue;
+        if (!at.length || wi > maxPronWord || open.has(wi) || decided.has(wi)) continue;
         const qk = `${occurrence}:wv:${wi}`;
         if (queuedPronWords.has(qk)) continue;
         const span = wordSpans.get(wi);
@@ -3317,11 +3318,14 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
         const currentEnd40 = frames && frames.startFrame >= 0 ? frames.endFrame : (heads.hasAny ? (heads.auxEnd >> 1) : 0);
         const trailingGapMs = frameMs > 0 && currentEnd40 > lastEnd40 ? (currentEnd40 - lastEnd40) * frameMs : 0;
         const trailingSilMs = currentEnd40 > lastEnd40 ? heads.maxSilenceSpanMs(lastEnd40, currentEnd40) : null;
+        const endsWithLongVowel = "AIU".includes(ref[span.lastRef] ?? "");
+        const minTrailingGapMs = isAyahLast ? (endsWithLongVowel ? 440 : 320) : 720;
+        const minTrailingSilMs = isAyahLast ? 200 : 480;
         const trailingPaused =
           span.nextFirstObs < 0 &&
           wordEndReached &&
-          trailingGapMs >= (isAyahLast ? 240 : 320) &&
-          (trailingSilMs === null || trailingSilMs >= (isAyahLast ? 160 : 220));
+          trailingGapMs >= minTrailingGapMs &&
+          (trailingSilMs === null || trailingSilMs >= minTrailingSilMs);
         // Wait until the next word has landed, a clear waqf/pause follows the completed word, or the session ends.
         const nextWordReady = wi + 1 < words.length && words[wi + 1].surah === words[wi].surah && heardAt.has(wi + 1) && reached >= words[wi + 1].end - 1;
         if (!final && !nextWordReady && !trailingPaused && reached < words[wi].end + 2) continue;
@@ -3338,7 +3342,10 @@ export function createChecker(index: ReferenceIndex, options: CheckerOptions = {
         const firstObsIdx = prevAt?.length ? prevAt[0] : at[0];
         const lastObsIdx = nextAt?.length ? nextAt[nextAt.length - 1] : at[at.length - 1];
         const cropStartFrame40 = alignedObs[firstObsIdx].start;
-        const cropEndFrame40 = alignedObs[lastObsIdx + 1]?.start ?? alignedObs[lastObsIdx].end + 1;
+        const baseCropEnd40 = alignedObs[lastObsIdx + 1]?.start ?? alignedObs[lastObsIdx].end + 1;
+        const cropEndFrame40 = nextAt?.length
+          ? baseCropEnd40
+          : Math.max(baseCropEnd40, Math.min(baseCropEnd40 + 4, currentEnd40));
         const f0 = alignedObs[at[0]].start, f1 = alignedObs[at.at(-1)! + 1]?.start ?? alignedObs[at.at(-1)!].end + 1;
         const confidence = heads.stats(f0, f1).confMean ?? at.reduce((a, k) => a + alignedObs[k].conf, 0) / at.length;
         queuedPronWords.add(qk);

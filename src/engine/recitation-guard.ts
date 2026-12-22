@@ -1,15 +1,17 @@
 import type { CheckerEvent, EngineEvent, PositionEvent, WordRef } from "./tilawa-core/engine/index";
 
 /**
- * Low-friction v5 recitation guard between Tilawa's streaming engine and the Mushaf UI:
+ * Calibrated v5 recitation guard between Tilawa's streaming engine and the Mushaf UI:
  *
- * - Enforces `allowedSurahs` when scoped to a Surah or multi-Surah Wird.
+ * - Enforces `allowedSurahs` when scoped to a Surah or multi-Surah Wird (dynamically updatable via `setAllowedSurahs`
+ *   without resetting the live session or Zipformer states).
  * - Snaps backward immediately on any locked repeat/review pass within the current Surah or already-visited range
  *   (mid-ayah or ayah-start) with zero extra confirmation delay.
- * - Only gates distant cross-Surah / far-forward relocations (`FAR_CONFIRM = 2` words) against stray speech.
- * - Never poisons or drops memorization / V5 Tajweed & Pronunciation findings after pauses or backward jumps.
+ * - Gates distant cross-Surah / far-forward relocations (`FAR_CONFIRM = 2` words) against stray speech.
+ * - NEVER fabricates unconfirmed `suspected` or `uncertain` findings: only posterior-verified `state === "confirmed"`
+ *   findings and posterior-certified `due === true` omissions (`readOnPast` + `sureOf(o)`) are shown.
  * - Resolves a shown mistake when the reciter rewinds to (or before) it and reads cleanly past it, while immediately
- *   superseding and re-alerting if the reciter makes the same or another mistake on the repeat attempt.
+ *   superseding and re-alerting if the reciter makes a confirmed mistake on the repeat attempt.
  */
 
 export type WordInfo = WordRef & { start: number; end: number };
@@ -21,15 +23,8 @@ const NEAR_BACK_WORDS = 40;
 const NEAR_BACK_AYAHS = 12;
 /** Ayah starts this many ayahs ahead are ordinary skips reported by the checker. */
 const AYAH_AHEAD = 3;
-/** Consecutive in-order locked words needed before a truly distant cross-Surah / far-forward move is shown. */
+/** Consecutive in-order locked words needed before a distant cross-Surah / far-forward move is shown. */
 const FAR_CONFIRM = 2;
-/** Plausibility window around the shown cursor for newly raised issues. */
-const ISSUE_BEHIND = 4;
-const ISSUE_AHEAD = 3;
-/** Pronunciation & Tajweed judgments (V5 word verifier + delayed madd duration calibration) can arrive several words or during a waqf pause after the word was spoken. */
-const PRONUNCIATION_ISSUE_BEHIND = 12;
-/** In-order words past a skip that make it a mistake even before the engine confirms it. */
-const SHOW_AFTER_WORDS = 3;
 /** Words past a shown mark, after going back to it cleanly without a new mistake, that confirm self-correction. */
 const CORRECTED_AFTER_WORDS = 2;
 
@@ -50,13 +45,10 @@ interface Tracked {
   to: number;
   last: CheckerEvent;
   engineState: string;
+  due: boolean;
   shown: boolean;
-  /** Position step counter at the time the issue was raised / last re-raised. */
-  raisedSeq: number;
   /** After it was shown, the reciter went back to (or before) the word. */
   wentBack: boolean;
-  /** Open when the tracker lost lock: requires engine confirmation before showing. */
-  needsConfirm: boolean;
 }
 
 export class RecitationGuard {
@@ -71,25 +63,15 @@ export class RecitationGuard {
   private far: { at: number; count: number } | null = null;
   /** True only while the tracker explicitly reported `state === "lost"` and has not re-locked yet. */
   private lostLock = false;
-  /** Increases with every accepted forward step: lets an issue know how far reading went since it was raised. */
-  private seq = 0;
   private readonly tracked = new Map<string, Tracked>();
   private readonly blockedSurahIds = new Set<string>();
-  /** The last forward jump of more than two words: where reading left off and where it landed. */
-  private lastJump: { from: number; to: number } | null = null;
   private readonly words: WordInfo[];
   /** Allowed surahs on screen; places outside `allowedSurahs` are ignored unless free-jump (`null`). */
-  private allowedSurahs: ReadonlySet<number> | null;
+  private allowedSurahs: ReadonlySet<number> | null = null;
 
   constructor(words: WordInfo[], options: { surah?: number | ReadonlySet<number> | null } = {}) {
     this.words = words;
-    if (typeof options.surah === "number") {
-      this.allowedSurahs = new Set([options.surah]);
-    } else if (options.surah instanceof Set) {
-      this.allowedSurahs = options.surah;
-    } else {
-      this.allowedSurahs = null;
-    }
+    this.setAllowedSurahs(options.surah);
     let a = -1;
     words.forEach((w, i) => {
       this.wordIdx.set(`${w.surah}:${w.ayah}:${w.word}`, i);
@@ -102,6 +84,17 @@ export class RecitationGuard {
     });
   }
 
+  setAllowedSurahs(surah?: number | ReadonlySet<number> | null): void {
+    if (typeof surah === "number") {
+      this.allowedSurahs = new Set([surah]);
+    } else if (surah instanceof Set) {
+      this.allowedSurahs = new Set(surah);
+    } else {
+      this.allowedSurahs = null;
+    }
+    this.blockedSurahIds.clear();
+  }
+
   private idx(w: WordRef | null | undefined): number | undefined {
     return w ? this.wordIdx.get(`${w.surah}:${w.ayah}:${w.word}`) : undefined;
   }
@@ -111,10 +104,8 @@ export class RecitationGuard {
     this.maxShown = -1;
     this.far = null;
     this.lostLock = false;
-    this.seq = 0;
     this.tracked.clear();
     this.blockedSurahIds.clear();
-    this.lastJump = null;
   }
 
   push(ev: EngineEvent): EngineEvent[] {
@@ -145,13 +136,6 @@ export class RecitationGuard {
     return false;
   }
 
-  private markLost(): void {
-    for (const t of this.tracked.values()) {
-      if (!t.shown) t.needsConfirm = true;
-    }
-    this.lostLock = true;
-  }
-
   /** Supersede any existing shown mistake overlapping `[from, to]` when a new confirmed mistake lands on the same word(s). */
   private supersedeOverlappingShown(from: number, to: number, excludeId?: string): EngineEvent[] {
     const resolvedOut: EngineEvent[] = [];
@@ -167,10 +151,24 @@ export class RecitationGuard {
     return resolvedOut;
   }
 
+  private isReadyToShow(t: Tracked, at: number): boolean {
+    if (this.lostLock) return false;
+    if (isPronunciationOrTajweedErrorClass(t.last.errorClass)) {
+      return t.engineState === "confirmed" && t.from <= at + 2 && t.to >= at - 14;
+    }
+    if (t.engineState === "confirmed") {
+      return at >= t.to || t.from <= at + 1;
+    }
+    // Omissions may only surface ahead of two-ayah confirmation when `checker.ts` explicitly certified `due: true`
+    // (`readOnPast` + posterior `sureOf(o)`). Raw unverified `suspected` events never surface.
+    const isSkip = t.last.errorClass === "omitted_word" || t.last.errorClass === "skipped_passage";
+    return isSkip && t.due && t.engineState === "suspected" && at > t.to;
+  }
+
   private position(ev: PositionEvent): EngineEvent[] {
     if (ev.state !== "locked") {
       if (ev.state === "lost" && this.shown !== null) {
-        this.markLost();
+        this.lostLock = true;
       }
       return [ev];
     }
@@ -189,17 +187,17 @@ export class RecitationGuard {
     if (this.shown === null) {
       this.shown = at;
       if (at > this.maxShown) this.maxShown = at;
-      return [ev];
+      const out: EngineEvent[] = [ev];
+      out.push(...this.review(at, at, this.idx(ev.observed[0]?.span?.start)));
+      return out;
     }
 
     if (at === this.shown) {
-      // Even when repeating the exact currently shown word (`span.start` restarted on `at`), mark `wentBack` on any shown mistake at `at`.
       const runStart = this.idx(ev.observed[0]?.span?.start);
       if (ev.hold !== "start" && runStart !== undefined && runStart <= at) {
         for (const t of this.tracked.values()) {
-          if (t.shown && runStart <= t.to && at >= t.from) {
-            // Only arm wentBack on same-word repeat if `span.start` explicitly restarted at `at`.
-            if (runStart === at) t.wentBack = true;
+          if (t.shown && runStart <= t.to && at >= t.from && runStart === at) {
+            t.wentBack = true;
           }
         }
       }
@@ -229,20 +227,12 @@ export class RecitationGuard {
     this.shown = at;
     if (at > this.maxShown) this.maxShown = at;
 
-    const forward = at > prev && at - prev <= 3;
-    if (at - prev > 2) {
-      this.lastJump = { from: prev, to: at };
-    }
-    if (forward && ev.hold !== "start") {
-      this.seq++;
-    }
-
     const out: EngineEvent[] = [ev];
     out.push(...this.review(prev, at, this.idx(ev.observed[0]?.span?.start)));
     return out;
   }
 
-  /** After the position moved from `prev` to `at`: show issues reading has passed, or resolve self-corrected ones. */
+  /** After the position moved from `prev` to `at`: show posterior-verified issues, or resolve self-corrected ones. */
   private review(prev: number, at: number, runStart: number | undefined): EngineEvent[] {
     const out: EngineEvent[] = [];
     for (const t of [...this.tracked.values()]) {
@@ -251,14 +241,7 @@ export class RecitationGuard {
           this.tracked.delete(t.id);
           continue;
         }
-        const past = this.seq - t.raisedSeq;
-        const skip = t.last.errorClass === "omitted_word" || t.last.errorClass === "skipped_passage";
-        const skipThreshold = t.last.due ? 2 : SHOW_AFTER_WORDS;
-        const ready =
-          t.engineState === "confirmed"
-            ? past >= 1 || at > t.to
-            : skip && !t.needsConfirm && past >= skipThreshold;
-        if (!this.lostLock && at > t.to && ready) {
+        if (this.isReadyToShow(t, at)) {
           out.push(...this.supersedeOverlappingShown(t.from, t.to, t.id));
           t.shown = true;
           t.wentBack = false;
@@ -295,29 +278,24 @@ export class RecitationGuard {
     const existing = this.tracked.get(ev.id);
     if (existing) {
       existing.engineState = ev.state;
-      if (ev.state === "resolved") {
+      if (ev.due) existing.due = true;
+
+      if (ev.state === "resolved" || ev.state === "uncertain") {
         this.tracked.delete(ev.id);
-        return existing.shown ? [{ ...ev, state: "resolved" }] : [];
+        return existing.shown ? [{ ...existing.last, ...ev, state: "resolved" }] : [];
       }
-      if (ev.state === "uncertain") {
-        if (!existing.shown) this.tracked.delete(ev.id);
-        return [];
-      }
-      // Refresh `[from, to]` if the checker refined a suspected `skipped_passage` into a single-word `wrong_word` / `omitted_word`!
-      if (ev.errorClass !== "skipped_passage") {
-        const updatedRange = this.range(ev);
-        if (updatedRange) {
-          existing.from = updatedRange[0];
-          existing.to = updatedRange[1];
-        }
+
+      const updatedRange = this.range(ev);
+      if (updatedRange) {
+        existing.from = updatedRange[0];
+        existing.to = updatedRange[1];
       }
       existing.last = { ...ev, state: existing.shown ? "confirmed" : ev.state };
       if (existing.shown) {
         existing.wentBack = false;
         return [];
       }
-      // If a tracked memorization suspicion just became confirmed and the reciter is already past (or on/past) the word, show it immediately!
-      if (ev.state === "confirmed" && !this.lostLock && this.shown !== null && this.shown >= existing.to) {
+      if (this.shown !== null && this.isReadyToShow(existing, this.shown)) {
         const out: EngineEvent[] = this.supersedeOverlappingShown(existing.from, existing.to, existing.id);
         existing.shown = true;
         existing.wentBack = false;
@@ -338,92 +316,48 @@ export class RecitationGuard {
       return [];
     }
 
-    let [from, to] = r;
-    const here = this.shown;
+    const [from, to] = r;
     const isPronOrTajweed = isPronunciationOrTajweedErrorClass(ev.errorClass);
-
     if (isPronOrTajweed) {
       if (ev.state !== "confirmed") return [];
-      const pronPlausible =
-        !this.lostLock &&
-        here !== null &&
-        to >= here - PRONUNCIATION_ISSUE_BEHIND &&
-        from <= here + ISSUE_AHEAD;
-      if (!pronPlausible) return [];
-
-      const out: EngineEvent[] = this.supersedeOverlappingShown(from, to);
-      const confirmedEv: CheckerEvent = { ...ev, state: "confirmed" };
-      this.tracked.set(ev.id, {
-        id: ev.id,
-        from,
-        to,
-        last: confirmedEv,
-        engineState: "confirmed",
-        shown: true,
-        raisedSeq: this.seq,
-        wentBack: false,
-        needsConfirm: false,
-      });
-      out.push(confirmedEv);
-      return out;
-    }
-
-    // Memorization mistakes (`wrong_word`, `omitted_word`, `added_word`, `skipped_passage`)
-    const skip = ev.errorClass === "omitted_word" || ev.errorClass === "skipped_passage";
-    const jump = this.lastJump;
-    const skipOfJump =
-      skip &&
-      here !== null &&
-      jump !== null &&
-      from >= jump.from - 1 &&
-      from <= jump.from + 2 &&
-      jump.to <= here;
-    if (skipOfJump && ev.errorClass === "skipped_passage" && to < jump!.to - 1) {
-      to = jump!.to - 1;
-      const a = this.words[from];
-      const b = this.words[to];
-      ev = {
-        ...ev,
-        location: {
-          surah: a.surah,
-          ayah: a.ayah,
-          word: a.word,
-          from: { surah: a.surah, ayah: a.ayah, word: a.word },
-          to: { surah: b.surah, ayah: b.ayah, word: b.word },
-        } as unknown as WordRef,
-      };
-    }
-
-    const plausible =
-      !this.lostLock &&
-      here !== null &&
-      (skipOfJump || (to >= here - ISSUE_BEHIND && from <= here + ISSUE_AHEAD));
-    if (!plausible) return [];
-
-    // Cancel pending self-correction on any overlapping shown mark while a new suspicion/confirmation is active there.
-    for (const o of this.tracked.values()) {
-      if (o.shown && o.from <= to && from <= o.to) {
-        o.wentBack = false;
+      if (this.shown !== null && (from > this.shown + 2 || to < this.shown - 14)) {
+        return [];
       }
     }
 
-    const showImmediately = ev.state === "confirmed" && here !== null && here >= to;
-    const out: EngineEvent[] = showImmediately ? this.supersedeOverlappingShown(from, to) : [];
-    const trackedEv: CheckerEvent = showImmediately ? { ...ev, state: "confirmed" } : ev;
-    this.tracked.set(ev.id, {
+    // Only cancel pending self-correction on an overlapping shown mark when a new confirmed/due issue arrives there.
+    if (ev.state === "confirmed" || ev.due) {
+      for (const o of this.tracked.values()) {
+        if (o.shown && o.from <= to && from <= o.to) {
+          o.wentBack = false;
+        }
+      }
+    }
+
+    const entry: Tracked = {
       id: ev.id,
       from,
       to,
-      last: trackedEv,
+      last: ev,
       engineState: ev.state,
-      shown: showImmediately,
-      raisedSeq: this.seq,
+      due: Boolean(ev.due),
+      shown: false,
       wentBack: false,
-      needsConfirm: false,
-    });
-    if (showImmediately) {
-      out.push(trackedEv);
+    };
+
+    const showNow =
+      !this.lostLock &&
+      this.shown !== null &&
+      this.isReadyToShow(entry, this.shown);
+
+    const out: EngineEvent[] = showNow ? this.supersedeOverlappingShown(from, to) : [];
+    if (showNow) {
+      const confirmedEv: CheckerEvent = { ...ev, state: "confirmed" };
+      entry.last = confirmedEv;
+      entry.shown = true;
+      out.push(confirmedEv);
     }
+    this.tracked.set(ev.id, entry);
     return out;
   }
 }

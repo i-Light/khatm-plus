@@ -55,6 +55,11 @@ export interface SessionPolicy {
     }[];
     weight: number;
   };
+  /**
+   * Run Tilawa v5 LocalWordMicroscope ONNX verification asynchronously outside `pushAudio`'s serial audio queue
+   * so live word tracking never waits on per-word acoustic verification (`end()` still flushes all queued words).
+   */
+  asyncWordVerification?: boolean;
 }
 
 export type { PronunciationConfig };
@@ -84,6 +89,8 @@ export interface EngineOptions {
   listener?: ListenerOptions;
   /** Keep every evidence chunk the listener produced, for `Session.evidence()` (benchmarks, bug reports). */
   recordEvidence?: boolean;
+  /** Default async word verification setting for live streaming sessions. */
+  asyncWordVerification?: boolean;
 }
 
 export interface Session {
@@ -224,16 +231,22 @@ export function createEngine(options: EngineOptions): Engine {
       if (recordLegacyGaps) noteLocks(out);
       return emit([...out, ...checker.end(out)]);
     };
-    const verifyQueuedWords = async (): Promise<EngineEvent[]> => {
-      if (!useWordVerifier || !model.wordVerifier) return [];
-      const words = checker.drainPronunciationWords();
-      if (!words.length) return [];
+    const asyncVerify = policy.asyncWordVerification ?? options.asyncWordVerification ?? false;
+    let verifierQueue: Promise<EngineEvent[]> = Promise.resolve([]);
+    const runWordVerificationBatch = async (
+      batch: readonly {
+        site: ReturnType<typeof checker.drainPronunciationWords>[number];
+        totalFrames: number;
+        snapshotSlice: (start10: number, end10: number) => Float32Array | null;
+      }[],
+    ): Promise<EngineEvent[]> => {
+      if (!useWordVerifier || !model.wordVerifier || !batch.length) return [];
       const emittedVerified: EngineEvent[] = [];
-      for (const site of words) {
+      for (const item of batch) {
         const judgments = await model.wordVerifier.verifyWord(
-          site,
-          listener.fbankSlice,
-          listener.frames,
+          item.site,
+          item.snapshotSlice,
+          item.totalFrames,
           index,
           pronCfg,
         );
@@ -242,6 +255,38 @@ export function createEngine(options: EngineOptions): Engine {
         }
       }
       return emittedVerified;
+    };
+    const drainForVerifier = () => {
+      if (!useWordVerifier || !model.wordVerifier) return [];
+      const words = checker.drainPronunciationWords();
+      if (!words.length) return [];
+      const totalFrames = listener.frames;
+      const shift10 = model.wordVerifier.spec.streamShift10ms ?? 8;
+      return words.map((site) => {
+        const s10 = Math.max(0, site.cropStartFrame40 * 4 - shift10 - 6);
+        const e10 = Math.min(totalFrames, site.cropEndFrame40 * 4 - shift10 + 6);
+        const snap = e10 > s10 ? listener.fbankSlice(s10, e10) : null;
+        const snapshotSlice = (a: number, b: number) => {
+          if (snap && a === s10 && b === e10) return snap;
+          return listener.fbankSlice(a, b);
+        };
+        return { site, totalFrames, snapshotSlice };
+      });
+    };
+    const scheduleOrAwaitVerification = (wait: boolean): Promise<EngineEvent[]> => {
+      const batch = drainForVerifier();
+      if (!batch.length) {
+        return wait ? verifierQueue.then(() => []) : Promise.resolve([]);
+      }
+      const nextRun = verifierQueue.then(
+        () => runWordVerificationBatch(batch),
+        () => runWordVerificationBatch(batch),
+      );
+      verifierQueue = nextRun.then(() => [], () => []);
+      if (!wait) {
+        return Promise.resolve([]);
+      }
+      return nextRun;
     };
     /** Audio calls run one at a time even when the caller doesn't await them (an AudioWorklet callback won't). */
     const serial = <T>(f: () => Promise<T>) => {
@@ -264,7 +309,7 @@ export function createEngine(options: EngineOptions): Engine {
           const e = await listener.push(samples, sampleRate);
           if (e) cells.add(e);
           const out = feed(cells.ready(listener.decoded));
-          const verified = await verifyQueuedWords();
+          const verified = await scheduleOrAwaitVerification(!asyncVerify);
           return verified.length ? [...out, ...verified] : out;
         }),
       end: () =>
@@ -276,7 +321,7 @@ export function createEngine(options: EngineOptions): Engine {
           const e = await listener.end();
           if (e) cells.add(e);
           const events = [...feed(cells.rest()), ...finish()];
-          const verified = await verifyQueuedWords();
+          const verified = await scheduleOrAwaitVerification(true);
           if (verified.length) events.push(...verified);
           if (pcmParts.length) {
             const n = pcmParts.reduce((s, p) => s + p.length, 0);
