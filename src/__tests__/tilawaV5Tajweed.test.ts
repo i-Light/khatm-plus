@@ -257,20 +257,21 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
     );
   });
 
-  it("enables Tajweed & Pronunciation checking and defaults to Studio ('full') tier on TilawaWebEngine and storage", () => {
+  it("defaults to Studio ('full') tier and completely stops Tajweed/mistake checking on TilawaWebEngine", () => {
     expect(DEFAULT_TILAWA_MODEL_TIER).toBe("full");
     expect(DEFAULT_STATE.tilawa.tier).toBe("full");
     expect(sanitizeState({}).tilawa.tier).toBe("full");
 
     const engine = new TilawaWebEngine();
     expect(engine.getState().preferredTier).toBe("full");
-    expect(engine.getState().tajweedMistakesEnabled).toBe(true);
-
-    engine.setTajweedMistakesEnabled(false);
     expect(engine.getState().tajweedMistakesEnabled).toBe(false);
+    expect(engine.getState().isWordVerifierReady).toBe(false);
+    expect(engine.getState().mistakes).toEqual([]);
+    expect(engine.getState().latestAlert).toBeNull();
 
     engine.setTajweedMistakesEnabled(true);
-    expect(engine.getState().tajweedMistakesEnabled).toBe(true);
+    expect(engine.getState().tajweedMistakesEnabled).toBe(false);
+    expect(engine.getState().mistakes).toEqual([]);
   });
 
   it("snaps backward immediately on mid-ayah repeats (even after a stumble/pause) and detects both memorization & V5 Tajweed mistakes on the repeat pass", () => {
@@ -726,5 +727,136 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
     const uncertainOut = guard.push({ ...dueSuspect, state: "uncertain" });
     expect(uncertainOut).toHaveLength(1);
     expect((uncertainOut[0] as CheckerEvent).state).toBe("resolved");
+  });
+
+  it("pure fastFollow mode locks on Word 1, advances on the 1st phoneme via peek(), jumps +/-6 ayahs locally, disambiguates Ar-Rahman refrains by viewport, and suppresses all checker events", () => {
+    const index = getRefIndex();
+    const tracker = createTracker(index, {
+      mode: "free",
+      fastFollow: true,
+      acquireMs: 0,
+      allowedSurahs: new Set([2]),
+      prior: { surah: 2, ayah: 255, weight: 1 },
+      priorRange: {
+        ranges: [{ from: { surah: 2, ayah: 1 }, to: { surah: 2, ayah: 286 } }],
+        weight: 0.92,
+      },
+    });
+    const guard = new RecitationGuard(index.words, {
+      surah: new Set([2]),
+      pureFollowing: true,
+      viewportAnchor: { surah: 2, ayah: 255 },
+    });
+
+    const wordsOfAyah = (surah: number, ayah: number) =>
+      index.words.filter((w) => w.surah === surah && w.ayah === ayah && w.end > w.start);
+
+    let frame = 0;
+    const toEvidence = (phones: string, startAt = frame): PhonemeEvidence => {
+      let f = startAt;
+      const phonemes = [...phones].map((p) => {
+        const item = { p, start: f, end: f + 1, conf: 0.94 };
+        f += 2;
+        return item;
+      });
+      return { inventory: index.inventoryId, frameMs: 40, phonemes };
+    };
+    const pushPhones = (phones: string): PositionEvent[] => {
+      const ev = toEvidence(phones, frame);
+      frame += phones.length * 2;
+      return tracker
+        .push(ev)
+        .flatMap((e) => guard.push(e))
+        .filter((e): e is PositionEvent => e.type === "position" && e.state === "locked");
+    };
+
+    // 1a. Unique opening word on viewport (`67:1:1` تَبَارَكَ) locks authoritatively right inside Word 1!
+    const mulkTracker = createTracker(index, {
+      mode: "free",
+      fastFollow: true,
+      acquireMs: 0,
+      allowedSurahs: new Set([67]),
+      prior: { surah: 67, ayah: 1, weight: 1 },
+      priorRange: {
+        ranges: [{ from: { surah: 67, ayah: 1 }, to: { surah: 67, ayah: 30 } }],
+        weight: 0.92,
+      },
+    });
+    const mulk1 = wordsOfAyah(67, 1);
+    const mulkLock1 = mulkTracker
+      .push(toEvidence(index.phonemes.slice(mulk1[0]!.start, mulk1[0]!.end), 0))
+      .filter((e): e is PositionEvent => e.type === "position" && e.state === "locked");
+    expect(mulkLock1.length).toBeGreaterThan(0);
+    expect(mulkLock1.at(-1)!.observed[0]!.word).toEqual({ surah: 67, ayah: 1, word: 1 });
+
+    // 1b. Same-page shared Word 1 (`2:255:1` الله vs `2:257:1` الله): ranks 2:255:1 #1 on Word 1 and locks authoritatively on Word 2 (`لا`)!
+    const kursi = wordsOfAyah(2, 255);
+    const w1Phones = index.phonemes.slice(kursi[0]!.start, kursi[0]!.end);
+    const w1Raw = tracker.push(toEvidence(w1Phones, frame));
+    frame += w1Phones.length * 2;
+    const w1Pos = w1Raw.find((e): e is PositionEvent => e.type === "position");
+    expect(w1Pos?.observed[0]?.word).toEqual({ surah: 2, ayah: 255, word: 1 });
+
+    const w2Phones = index.phonemes.slice(kursi[1]!.start, kursi[1]!.end);
+    const lock2 = pushPhones(w2Phones);
+    expect(lock2.length).toBeGreaterThan(0);
+    expect(lock2.at(-1)!.observed[0]!.word).toEqual({ surah: 2, ayah: 255, word: 2 });
+
+    // 2. Sub-window non-mutating `tracker.peek()` advances to Word 3 on its very first phoneme without mutating tracker state!
+    const w3Phones = index.phonemes.slice(kursi[2]!.start, kursi[2]!.end);
+    const previewEvents = tracker.peek!(toEvidence(w3Phones.slice(0, 1), frame));
+    expect(previewEvents).toHaveLength(1);
+    expect(previewEvents[0]!.observed[0]!.word).toEqual({ surah: 2, ayah: 255, word: 3 });
+
+    // Pushing full Word 3 still commits cleanly from untouched state
+    const lock3 = pushPhones(w3Phones);
+    expect(lock3.at(-1)!.observed[0]!.word).toEqual({ surah: 2, ayah: 255, word: 3 });
+
+    // 3. Multi-ayah forward skip (+5 ayahs to 2:260) snaps locally inside wideWindow without FAR_CONFIRM stall
+    const a260 = wordsOfAyah(2, 260);
+    const skipAheadOut = pushPhones(
+      index.phonemes.slice(a260[0]!.start, a260[1]!.end)
+    );
+    expect(skipAheadOut.some((e) => e.observed[0]?.word.ayah === 260)).toBe(true);
+
+    // 4. Multi-ayah backward repeat (-5 ayahs back to 2:255) snaps backward immediately
+    const repeatBackOut = pushPhones(
+      index.phonemes.slice(kursi[0]!.start, kursi[1]!.end)
+    );
+    expect(repeatBackOut.some((e) => e.observed[0]?.word.ayah === 255)).toBe(true);
+
+    // 5. Pure following guard drops 100% of checker events
+    const suppressed = guard.push({
+      type: "checker",
+      v: 1,
+      id: "2:255:2#99",
+      timeMs: 1200,
+      state: "confirmed",
+      errorClass: "wrong_word",
+      location: { surah: 2, ayah: 255, word: 2 },
+      confidence: 0.99,
+    });
+    expect(suppressed).toEqual([]);
+
+    // 6. Same-Surah identical refrain disambiguation (Surah Ar-Rahman 55:55 vs 55:13) locks onto the visible viewport ayah (55:55)!
+    const rahmanTracker = createTracker(index, {
+      mode: "free",
+      fastFollow: true,
+      acquireMs: 0,
+      allowedSurahs: new Set([55]),
+      prior: { surah: 55, ayah: 55, weight: 1 },
+      priorRange: {
+        ranges: [{ from: { surah: 55, ayah: 1 }, to: { surah: 55, ayah: 78 } }],
+        weight: 0.92,
+      },
+    });
+    const r55 = wordsOfAyah(55, 55);
+    const refrainEv = toEvidence(index.phonemes.slice(r55[0]!.start, r55[2]!.end), 0);
+    const rahmanOut = rahmanTracker
+      .push(refrainEv)
+      .filter((e): e is PositionEvent => e.type === "position" && e.state === "locked");
+    expect(rahmanOut.length).toBeGreaterThan(0);
+    expect(rahmanOut.at(-1)!.observed[0]!.word.surah).toBe(55);
+    expect(rahmanOut.at(-1)!.observed[0]!.word.ayah).toBe(55);
   });
 });

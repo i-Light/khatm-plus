@@ -101,6 +101,12 @@ export interface TilawaSession {
   mistakes(): CheckerEvent[];
   /** The evidence so far when the engine records it (`recordEvidence`); otherwise empty. */
   evidence(): PhonemeEvidence[];
+  /** Update viewport prior and allowed Surahs in-place on the live tracker without resetting Zipformer states. */
+  updateTrackingContext?(ctx: {
+    allowedSurahs?: ReadonlySet<number> | null;
+    prior?: SessionPolicy["prior"];
+    priorRange?: SessionPolicy["priorRange"];
+  }): void;
 }
 
 /** Alias of `TilawaSession`. */
@@ -370,6 +376,9 @@ function wrap(
     },
     mistakes: () => inner?.mistakes() ?? [],
     evidence: () => inner?.evidence() ?? [],
+    updateTrackingContext(ctx) {
+      inner?.updateTrackingContext?.(ctx);
+    },
   };
   internals.set(session, {
     setVad: (on) => void (vad = on),

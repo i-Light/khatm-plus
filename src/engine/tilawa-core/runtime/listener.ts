@@ -22,6 +22,11 @@ export interface ListenerOptions {
   keepFbank?: boolean;
   /** Maximum 10 ms fbank frames retained when `keepFbank` is true. Default 2000 (20 s). */
   fbankHistoryFrames?: number;
+  /**
+   * Enable non-mutating sub-window lookahead (`peek()`) between 320 ms shift boundaries so live word following
+   * updates every ~110-160 ms instead of waiting for a full 450 ms window. Self-throttles automatically on slower CPUs.
+   */
+  subWindowPreview?: boolean;
 }
 
 /** Tilawa-v2 head names in one streaming graph (`modal/v2_student_export.py`). */
@@ -46,6 +51,11 @@ export interface Listener {
    * if unavailable or evicted from the rolling history.
    */
   fbankSlice(startFrame10ms: number, endFrame10ms: number): Float32Array | null;
+  /**
+   * Non-mutating sub-window preview decode over real fbank frames accumulated since the last committed shift.
+   * Never mutates recurrent encoder states or emitted frame counters.
+   */
+  peek?(): Promise<PhonemeEvidence | null>;
 }
 
 const round4 = (x: number) => Math.round(x * 1e4) / 1e4;
@@ -94,6 +104,9 @@ export function createListener(model: LoadedModel, options: ListenerOptions = {}
   let ids: number[] = [];
   let probs: number[] = [];
   const wantHeads = options.heads ?? !!options.posteriors;
+  const subWindowPreview = !!options.subWindowPreview;
+  let lastStepMs = 0;
+  let lastPeekAvail = 0;
   /** Set at the first window whose outputs carry a v2 head. */
   let multi = false;
   const heads = new HeadsBuffer();
@@ -149,18 +162,35 @@ export function createListener(model: LoadedModel, options: ListenerOptions = {}
   async function step(window: Float32Array[], keep: number) {
     const x = new Float32Array(m.window * m.fbank.mels);
     window.forEach((f, i) => x.set(f, i * m.fbank.mels));
+    const t0 = performance.now();
     const out = await model.backend.run({ x: { type: "float32", data: x, dims: [1, m.window, m.fbank.mels] }, ...states });
+    lastStepMs = performance.now() - t0;
     states = Object.fromEntries(m.states.map((s) => [s.name, out[`new_${s.name}`]]));
     const lp = out.log_probs.data as Float32Array;
     const n = Math.min(keep, lp.length / vocab);
-    multi ||= isMultiHead(out);
-    if (multi && wantHeads) collectHeads(out, n, outFrames);
-    else snrFrames = [];
+    if (wantHeads) {
+      multi ||= isMultiHead(out);
+      if (multi) collectHeads(out, n, outFrames);
+      else snrFrames = [];
+    }
     for (let t = 0; t < n; t++) {
       const row = lp.subarray(t * vocab, (t + 1) * vocab);
-      const top = topK(row, k);
-      if (options.posteriors) for (const [id, p] of top) ids.push(id), probs.push(round4(p));
-      const [id, p] = top[0];
+      let id = 0;
+      let p = 1;
+      if (options.posteriors) {
+        const top = topK(row, k);
+        for (const [tid, tp] of top) ids.push(tid), probs.push(round4(tp));
+        [id, p] = top[0];
+      } else {
+        let bestVal = row[0];
+        for (let j = 1; j < vocab; j++) {
+          if (row[j] > bestVal) {
+            bestVal = row[j];
+            id = j;
+          }
+        }
+        p = Math.exp(bestVal);
+      }
       const frame = outFrames + t;
       if (id !== 0 && id === prev && open) {
         open.end = frame;
@@ -211,11 +241,82 @@ export function createListener(model: LoadedModel, options: ListenerOptions = {}
     while (feats.length - consumed >= m.window) {
       await step(feats.slice(consumed, consumed + m.window), Infinity);
       consumed += m.shift;
+      lastPeekAvail = 0;
     }
     if (consumed > 4 * m.window) {
       feats = feats.slice(consumed);
       consumed = 0;
     }
+  }
+
+  async function peek(): Promise<PhonemeEvidence | null> {
+    if (!subWindowPreview) return null;
+    const avail = feats.length - consumed;
+    if (avail >= m.window || avail < 23) return null;
+    if (lastStepMs > 130) return null;
+    if (lastStepMs > 75) {
+      if (avail < 29 || lastPeekAvail >= 25) return null;
+    } else {
+      if (avail < 25 || avail - lastPeekAvail < 10) return null;
+    }
+
+    const nKeep = Math.min(8, Math.max(0, outputsFor(avail) - 1));
+    if (nKeep <= 0) return null;
+    lastPeekAvail = avail;
+
+    const mels = m.fbank.mels;
+    const x = new Float32Array(m.window * mels);
+    for (let i = 0; i < avail; i++) {
+      x.set(feats[consumed + i], i * mels);
+    }
+    if (avail < m.window) {
+      x.fill(m.fbank.padValue, avail * mels);
+    }
+
+    const t0 = performance.now();
+    const out = await model.backend.run({ x: { type: "float32", data: x, dims: [1, m.window, mels] }, ...states });
+    lastStepMs = performance.now() - t0;
+
+    const lp = out.log_probs.data as Float32Array;
+    const n = Math.min(nKeep, lp.length / vocab);
+    let pPrev = prev;
+    let pOpen: DecodedPhoneme | null = open ? { ...open } : null;
+    let pCarried = carried;
+    const pDone: DecodedPhoneme[] = [];
+
+    for (let t = 0; t < n; t++) {
+      const row = lp.subarray(t * vocab, (t + 1) * vocab);
+      let bestId = 0;
+      let bestVal = row[0];
+      for (let j = 1; j < vocab; j++) {
+        if (row[j] > bestVal) {
+          bestVal = row[j];
+          bestId = j;
+        }
+      }
+      const p = Math.exp(bestVal);
+      const frame = outFrames + t;
+      if (bestId !== 0 && bestId === pPrev && pOpen) {
+        pOpen.end = frame;
+        pOpen.conf = Math.max(pOpen.conf, round4(p));
+      } else if (!(bestId !== 0 && bestId === pPrev && pCarried)) {
+        if (pOpen) pDone.push(pOpen);
+        pOpen = bestId !== 0 ? { p: m.tokens[bestId - 1], start: frame, end: frame, conf: round4(p) } : null;
+        pCarried = false;
+      }
+      if (bestId !== pPrev) pCarried = false;
+      pPrev = bestId;
+    }
+    if (pOpen) {
+      pDone.push(pOpen);
+    }
+    if (!pDone.length) return null;
+    return {
+      inventory: m.inventory,
+      frameMs: m.frameMs,
+      phonemes: pDone,
+      decodedTo: outFrames + n,
+    };
   }
 
   return {
@@ -249,6 +350,7 @@ export function createListener(model: LoadedModel, options: ListenerOptions = {}
       await drain();
       return flush(false);
     },
+    peek,
     async end() {
       if (resampler) {
         const f = fbank.push(resampler.flush());

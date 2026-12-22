@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { OrtModule } from "./tilawa-core/runtime/ort";
 import type { InferenceBackend, LoadedModel } from "./tilawa-core/runtime/model";
-import type { WordVerifier, WordVerifierSpec } from "./tilawa-core/runtime/word-verifier";
+import type { WordVerifier } from "./tilawa-core/runtime/word-verifier";
 import type { TilawaSession } from "./tilawa-core/session";
 import type {
   createEngine as CreateEngineFn,
@@ -187,7 +187,6 @@ export const DEFAULT_TILAWA_MODEL_TIER: TilawaModelTierId = "full";
 
 const AUDIO_INPUT_MODE_STORAGE_KEY = "khatm_tilawa_audio_input_mode_v1";
 const MIC_DEVICE_ID_STORAGE_KEY = "khatm_tilawa_mic_device_id_v1";
-const TAJWEED_MISTAKES_STORAGE_KEY = "voice_tajweed_enabled";
 const PREFERRED_MODEL_TIER_STORAGE_KEY = "khatm_tilawa_preferred_tier_v1";
 
 function loadSavedPreferredModelTier(): TilawaModelTierId {
@@ -201,11 +200,7 @@ function loadSavedPreferredModelTier(): TilawaModelTierId {
 }
 
 function loadSavedTajweedMistakesEnabled(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(TAJWEED_MISTAKES_STORAGE_KEY) !== "false";
-  } catch {
-    return true;
-  }
+  return false;
 }
 
 function loadSavedAudioInputMode(): TilawaAudioInputMode {
@@ -327,8 +322,6 @@ const TARGET_SAMPLE_RATE = 16000;
 const CHUNK_SAMPLES = 320; // 20 ms at 16 kHz (2 fbank frames) — triggers Zipformer windows immediately with zero 80 ms buffering delay
 const MAX_DRAIN_SAMPLES = 6400; // Coalesce up to 400 ms in one worker transfer while an inference window is in flight
 const MAX_BACKLOG_SAMPLES = 32000; // Cap backlog at 2.0 s so latency never snowballs on slower phones
-const LIVE_ACQUIRE_MS = 200;
-const CALIBRATED_MIN_CONFIDENCE = 0.6;
 
 export function isLoopbackHost(hostname?: string): boolean {
   const h =
@@ -353,24 +346,49 @@ function getSameOriginCacheUrl(tierId: TilawaModelTierId): string {
 
 const WORKLET_CODE = `
 registerProcessor("tilawa-tap", class extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this._buf = new Float32Array(512);
+    this._len = 0;
+  }
   process(inputs) {
     const input = inputs[0];
     if (!input || input.length === 0 || !input[0]) return true;
-    if (input.length === 1) {
-      this.port.postMessage(input[0].slice(0));
+    const chCount = input.length;
+    const n = input[0].length;
+    if (chCount === 1) {
+      const ch0 = input[0];
+      let offset = 0;
+      while (offset < n) {
+        const space = 512 - this._len;
+        const take = Math.min(space, n - offset);
+        this._buf.set(ch0.subarray(offset, offset + take), this._len);
+        this._len += take;
+        offset += take;
+        if (this._len >= 512) {
+          const out = this._buf;
+          this._buf = new Float32Array(512);
+          this._len = 0;
+          this.port.postMessage(out, [out.buffer]);
+        }
+      }
       return true;
     }
-    const len = input[0].length;
-    const mono = new Float32Array(len);
-    const scale = 1 / input.length;
-    for (let c = 0; c < input.length; c++) {
-      const ch = input[c];
-      if (!ch) continue;
-      for (let i = 0; i < len; i++) {
-        mono[i] += ch[i] * scale;
+    const scale = 1 / chCount;
+    for (let i = 0; i < n; i++) {
+      let sample = 0;
+      for (let c = 0; c < chCount; c++) {
+        const ch = input[c];
+        if (ch) sample += ch[i] * scale;
+      }
+      this._buf[this._len++] = sample;
+      if (this._len >= 512) {
+        const out = this._buf;
+        this._buf = new Float32Array(512);
+        this._len = 0;
+        this.port.postMessage(out, [out.buffer]);
       }
     }
-    this.port.postMessage(mono);
     return true;
   }
 });
@@ -642,21 +660,6 @@ async function warmupBackend(
   await backend.run(feeds);
 }
 
-async function warmupWordVerifierBackend(backend: InferenceBackend) {
-  await backend.run({
-    fbank: {
-      type: "float32",
-      data: new Float32Array(20 * 80),
-      dims: [1, 20, 80],
-    },
-    lengths: {
-      type: "int64",
-      data: BigInt64Array.from([20n]),
-      dims: [1],
-    },
-  });
-}
-
 let purgedObsoleteV2Once = false;
 async function purgeObsoleteV2StorageOnce(): Promise<void> {
   if (purgedObsoleteV2Once) return;
@@ -885,10 +888,6 @@ export class TilawaWebEngine {
     return this.hasStoredBinary(MODEL_SPECS[tierId], tierId);
   }
 
-  private async hasStoredVerifier(): Promise<boolean> {
-    return this.hasStoredBinary(VERIFIER_SPEC, "verifier");
-  }
-
   private savePreferredTier(tierId: TilawaModelTierId): void {
     try {
       globalThis.localStorage?.setItem(PREFERRED_MODEL_TIER_STORAGE_KEY, tierId);
@@ -918,10 +917,9 @@ export class TilawaWebEngine {
   async refreshModelStatus(): Promise<boolean> {
     try {
       void purgeObsoleteV2StorageOnce();
-      const [hasFull, hasLite, hasVerifier] = await Promise.all([
+      const [hasFull, hasLite] = await Promise.all([
         this.hasStoredTier("full"),
         this.hasStoredTier("lite"),
-        this.hasStoredVerifier(),
       ]);
       const preferred = this._state.preferredTier;
       const cachedTier: TilawaModelTierId | null =
@@ -941,10 +939,7 @@ export class TilawaWebEngine {
         ...s,
         isModelDownloaded: preferredReady,
         cachedTier,
-        isWordVerifierReady:
-          this.workerWordVerifierReady ||
-          Boolean(this.wordVerifier) ||
-          hasVerifier,
+        isWordVerifierReady: false,
         isWarmReady: Boolean(
           (this.workerReady || (this.engine && this.referenceIndex)) &&
             this.loadedEngineTier === preferred
@@ -1228,27 +1223,6 @@ export class TilawaWebEngine {
     return { bytes: fullBytes, loadedFromLocalOrigin };
   }
 
-  private async ensureWordVerifierBytes(): Promise<Uint8Array | null> {
-    const cached = await this.readCachedBinaryBytes(VERIFIER_SPEC, "verifier");
-    if (cached) {
-      this.memoryVerifierBytes = cached;
-      return cached;
-    }
-    try {
-      const { bytes, loadedFromLocalOrigin } =
-        await this.fetchVerifiedBinary(VERIFIER_SPEC);
-      await this.persistBinaryBytes(
-        VERIFIER_SPEC,
-        "verifier",
-        bytes,
-        !loadedFromLocalOrigin
-      );
-      return bytes;
-    } catch {
-      return null;
-    }
-  }
-
   async downloadFullModel(onComplete?: (ok: boolean) => void): Promise<boolean> {
     return this.downloadModel("full", onComplete);
   }
@@ -1261,12 +1235,8 @@ export class TilawaWebEngine {
     this.savePreferredTier(tierId);
     const spec = MODEL_SPECS[tierId];
 
-    // Check if BOTH this tracker tier and the V5 Tajweed word verifier are already stored
-    const [alreadyStoredTier, alreadyStoredVerifier] = await Promise.all([
-      this.hasStoredTier(tierId),
-      this.hasStoredVerifier(),
-    ]);
-    if (alreadyStoredTier && alreadyStoredVerifier) {
+    const alreadyStoredTier = await this.hasStoredTier(tierId);
+    if (alreadyStoredTier) {
       if (this.memoryModel && this.memoryModel.tierId !== tierId) {
         this.memoryModel = null;
       }
@@ -1281,7 +1251,7 @@ export class TilawaWebEngine {
         ...s,
         preferredTier: tierId,
         isModelDownloaded: true,
-        isWordVerifierReady: true,
+        isWordVerifierReady: false,
         cachedTier: tierId,
         downloadProgress: 1,
         downloadError: null,
@@ -1304,18 +1274,12 @@ export class TilawaWebEngine {
     }));
 
     try {
-      const totalPlannedBytes =
-        (alreadyStoredTier ? 0 : spec.bytes) +
-        (alreadyStoredVerifier ? 0 : VERIFIER_SPEC.bytes);
-      let completedStageBytes = 0;
+      const totalPlannedBytes = spec.bytes;
       let lastReportedPct = -1;
 
-      const reportCombinedProgress = (stageReceived: number, stageTotal: number) => {
+      const reportProgress = (stageReceived: number, stageTotal: number) => {
         const denom = Math.max(1, totalPlannedBytes || stageTotal);
-        const fraction = Math.max(
-          0,
-          Math.min(1, (completedStageBytes + stageReceived) / denom)
-        );
+        const fraction = Math.max(0, Math.min(1, stageReceived / denom));
         const pct = Math.round(fraction * 100);
         if (pct !== lastReportedPct) {
           lastReportedPct = pct;
@@ -1326,56 +1290,25 @@ export class TilawaWebEngine {
         }
       };
 
-      if (!alreadyStoredTier) {
-        const { bytes: trackerBytes, loadedFromLocalOrigin } =
-          await this.fetchVerifiedBinary(
-            spec,
-            abort.signal,
-            reportCombinedProgress
-          );
-        completedStageBytes += trackerBytes.byteLength;
-
-        if (this.backend && this.loadedEngineTier !== tierId) {
-          await this.backend.release().catch(() => {});
-          this.backend = null;
-          this.engine = null;
-          this.loadedEngineTier = null;
-          this.initPromise = null;
-        }
-        await this.persistModelBytes(
-          tierId,
-          trackerBytes,
-          !loadedFromLocalOrigin
+      const { bytes: trackerBytes, loadedFromLocalOrigin } =
+        await this.fetchVerifiedBinary(
+          spec,
+          abort.signal,
+          reportProgress
         );
-      }
 
-      let verifierReady = alreadyStoredVerifier;
-      if (!alreadyStoredVerifier) {
-        try {
-          const { bytes: vBytes, loadedFromLocalOrigin: vLocal } =
-            await this.fetchVerifiedBinary(
-              VERIFIER_SPEC,
-              abort.signal,
-              reportCombinedProgress
-            );
-          await this.persistBinaryBytes(
-            VERIFIER_SPEC,
-            "verifier",
-            vBytes,
-            !vLocal
-          );
-          verifierReady = true;
-          // Force engine rebuild if it was previously initialized without wordVerifier
-          if (this.engine && !this.wordVerifier) {
-            this.engine = null;
-            this.initPromise = null;
-          }
-        } catch (vErr) {
-          if (vErr instanceof DOMException && vErr.name === "AbortError") {
-            throw vErr;
-          }
-        }
+      if (this.backend && this.loadedEngineTier !== tierId) {
+        await this.backend.release().catch(() => {});
+        this.backend = null;
+        this.engine = null;
+        this.loadedEngineTier = null;
+        this.initPromise = null;
       }
+      await this.persistModelBytes(
+        tierId,
+        trackerBytes,
+        !loadedFromLocalOrigin
+      );
 
       this.downloadAbort = null;
       this.updateState((s) => ({
@@ -1383,7 +1316,7 @@ export class TilawaWebEngine {
         preferredTier: tierId,
         isModelDownloaded: true,
         cachedTier: tierId,
-        isWordVerifierReady: verifierReady,
+        isWordVerifierReady: false,
         isDownloadingModel: false,
         downloadingTier: null,
         downloadProgress: 1,
@@ -1506,6 +1439,17 @@ export class TilawaWebEngine {
     });
   }
 
+  private postWorkerAudioFast(sessionId: string, pcmBuffer: ArrayBuffer): void {
+    const w = this.ensureWorkerInstance();
+    const msg: Extract<TilawaWorkerRequest, { type: "pushAudioFast" }> = {
+      type: "pushAudioFast",
+      sessionId,
+      pcmBuffer,
+      sampleRate: TARGET_SAMPLE_RATE,
+    };
+    w.postMessage(msg, [pcmBuffer]);
+  }
+
   private async releaseLoadedRuntime(): Promise<void> {
     if (this.worker) {
       await this.sendWorkerRequest({ type: "releaseEngine" }).catch(() => {});
@@ -1559,37 +1503,14 @@ export class TilawaWebEngine {
     await this.refreshModelStatus();
   }
 
-  setTajweedMistakesEnabled(enabled: boolean): void {
-    const next = Boolean(enabled);
-    try {
-      globalThis.localStorage?.setItem(
-        TAJWEED_MISTAKES_STORAGE_KEY,
-        String(next)
-      );
-    } catch {
-      // ignore
-    }
-    const prev = this._state.tajweedMistakesEnabled;
+  setTajweedMistakesEnabled(_enabled: boolean): void {
+    // Mistake and Tajweed checking is completely stopped; pure recitation following only.
     this.updateState((s) => ({
       ...s,
-      tajweedMistakesEnabled: next,
-      mistakes: next
-        ? s.mistakes
-        : s.mistakes.filter(
-            (m) => !isTajweedOrPronunciationMistake(m.errorClass)
-          ),
-      latestAlert:
-        !next &&
-        s.latestAlert &&
-        isTajweedOrPronunciationMistake(s.latestAlert.errorClass)
-          ? null
-          : s.latestAlert,
+      tajweedMistakesEnabled: false,
+      mistakes: [],
+      latestAlert: null,
     }));
-
-    // Hot-swap active live recitation session policy without closing the microphone
-    if (prev !== next && this._state.isListening && this.activeContext) {
-      this.swapActiveSession(this.activeContext);
-    }
   }
 
   dismissLatestAlert(): void {
@@ -1709,7 +1630,7 @@ export class TilawaWebEngine {
       );
     }
 
-    const ctx = new AudioContext();
+    const ctx = new AudioContext({ latencyHint: "interactive" });
     if (ctx.state === "suspended") {
       void ctx.resume().catch(() => {});
     }
@@ -1859,10 +1780,7 @@ export class TilawaWebEngine {
     }
 
     this.initPromise = (async () => {
-      const [cached, verifierBytes] = await Promise.all([
-        this.readCachedModelBytes(),
-        this.ensureWordVerifierBytes(),
-      ]);
+      const cached = await this.readCachedModelBytes();
 
       if (!cached) {
         throw new Error("Model not downloaded");
@@ -1870,7 +1788,7 @@ export class TilawaWebEngine {
 
       const baseUrl = import.meta.env.BASE_URL;
 
-      // 1. Primary path: Dedicated Web Worker (0 ms main-thread WASM/JSON blocking + multi-thread SIMD)
+      // 1. Primary path: Dedicated Web Worker (0 ms main-thread WASM/JSON blocking + pure recitation following)
       if (this.shouldUseWorker()) {
         try {
           await loadAudioResampler();
@@ -1879,38 +1797,30 @@ export class TilawaWebEngine {
             cached.bytes.byteLength === cached.bytes.buffer.byteLength
               ? (cached.bytes.buffer as ArrayBuffer)
               : cached.bytes.slice().buffer;
-          const verBuf = verifierBytes
-            ? verifierBytes.byteOffset === 0 &&
-              verifierBytes.byteLength === verifierBytes.buffer.byteLength
-              ? (verifierBytes.buffer as ArrayBuffer)
-              : verifierBytes.slice().buffer
-            : null;
           // Clear main-thread byte copies before transferring ownership to the worker (saves ~70 MB RAM)
           this.memoryModel = null;
           this.memoryVerifierBytes = null;
-          const transfers: Transferable[] = [modelBuf];
-          if (verBuf && verBuf !== modelBuf) transfers.push(verBuf);
 
           const res = await this.sendWorkerRequest<TilawaWorkerInitResult>(
             {
               type: "init",
               tierId: cached.tierId,
               modelBuffer: modelBuf,
-              verifierBuffer: verBuf,
+              verifierBuffer: null,
               origin: window.location.origin,
               baseUrl,
             },
-            transfers
+            [modelBuf]
           );
 
           this.workerReady = true;
-          this.workerWordVerifierReady = res.isWordVerifierReady;
+          this.workerWordVerifierReady = false;
           this.loadedEngineTier = res.loadedTier;
           this.updateState((s) => ({
             ...s,
             isModelDownloaded: res.loadedTier === s.preferredTier,
             cachedTier: res.loadedTier,
-            isWordVerifierReady: res.isWordVerifierReady,
+            isWordVerifierReady: false,
             isWarmReady: res.loadedTier === s.preferredTier,
           }));
           return;
@@ -1929,10 +1839,9 @@ export class TilawaWebEngine {
       }
 
       // 2. Fallback path (Node/Vitest or environments without module Web Workers)
-      const [rt, fallbackCached, fallbackVerifier] = await Promise.all([
+      const [rt, fallbackCached] = await Promise.all([
         loadTilawaRuntime(),
         this.readCachedModelBytes(),
-        this.ensureWordVerifierBytes(),
       ]);
       this.runtime = rt;
       if (!fallbackCached) {
@@ -1952,9 +1861,7 @@ export class TilawaWebEngine {
       }
       rt.ort.env.wasm.numThreads = 1;
 
-      const vSpec: WordVerifierSpec | undefined = rt.MODEL_REGISTRY.verifier;
-
-      const [backend, loadedVerifier, reference] = await Promise.all([
+      const [backend, reference] = await Promise.all([
         (async () => {
           const b = await rt.ortBackend(
             rt.ort as unknown as OrtModule,
@@ -1965,58 +1872,29 @@ export class TilawaWebEngine {
           await warmupBackend(b, tier.manifest);
           return b;
         })(),
-        (async (): Promise<{
-          vBackend: InferenceBackend;
-          verifier: WordVerifier;
-        } | null> => {
-          if (
-            !fallbackVerifier ||
-            !vSpec ||
-            vSpec.inventory !== tier.manifest.inventory
-          ) {
-            return null;
-          }
-          try {
-            const vb = await rt.ortBackend(
-              rt.ort as unknown as OrtModule,
-              fallbackVerifier,
-              "onnxruntime-web/wasm",
-              { executionProviders: ["wasm"], intraOpNumThreads: 1 }
-            );
-            await warmupWordVerifierBackend(vb);
-            return {
-              vBackend: vb,
-              verifier: rt.createWordVerifier(vSpec, vb),
-            };
-          } catch {
-            return null;
-          }
-        })(),
         refPromise,
       ]);
 
       this.backend = backend;
-      this.verifierBackend = loadedVerifier?.vBackend ?? null;
-      this.wordVerifier = loadedVerifier?.verifier ?? null;
+      this.verifierBackend = null;
+      this.wordVerifier = null;
       this.loadedEngineTier = fallbackCached.tierId;
 
       const model: LoadedModel = {
         manifest: tier.manifest,
         backend,
         supported: tier.supported,
-        ...(this.wordVerifier ? { wordVerifier: this.wordVerifier } : {}),
       };
 
       this.engine = rt.createEngine({
         reference,
         phrases: rt.BUNDLED_PHRASES,
         model,
-        asyncWordVerification: true,
         info: {
           modelRelease: tier.version,
           modelSha256: tier.sha256,
           tier: tier.tier,
-          backend: "onnxruntime-web/wasm",
+          backend: "onnxruntime-web/wasm-follow",
         },
       });
 
@@ -2024,7 +1902,7 @@ export class TilawaWebEngine {
         ...s,
         isModelDownloaded: fallbackCached.tierId === s.preferredTier,
         cachedTier: fallbackCached.tierId,
-        isWordVerifierReady: Boolean(this.wordVerifier),
+        isWordVerifierReady: false,
         isWarmReady: fallbackCached.tierId === s.preferredTier,
       }));
     })().catch((err) => {
@@ -2037,8 +1915,7 @@ export class TilawaWebEngine {
 
   private buildSessionForContext(
     rt: TilawaRuntimeModules,
-    ctx: TilawaListeningContext,
-    options?: { disablePronunciation?: boolean }
+    ctx: TilawaListeningContext
   ): { sess: TilawaSession; guard: RecitationGuardType } {
     if (!this.engine || !this.referenceIndex) {
       throw new Error("Engine not ready");
@@ -2053,14 +1930,6 @@ export class TilawaWebEngine {
     const anchorAyah = Math.max(
       1,
       Math.min(maxSurahAyah, ctx.anchorAyah || ctx.fromAyah || 1)
-    );
-    const fromAyah = Math.max(
-      1,
-      Math.min(maxSurahAyah, ctx.fromAyah ?? anchorAyah)
-    );
-    const toAyah = Math.max(
-      fromAyah,
-      Math.min(maxSurahAyah, ctx.toAyah ?? maxSurahAyah)
     );
 
     const prior = { surah: surahId, ayah: anchorAyah, weight: 1 };
@@ -2084,31 +1953,22 @@ export class TilawaWebEngine {
               : [surahId]
           );
 
-    const enablePronunciation = options?.disablePronunciation
-      ? false
-      : this._state.tajweedMistakesEnabled;
-
-    const policy = {
-      confirm: { after: "next-word" as const },
-      minConfidence: CALIBRATED_MIN_CONFIDENCE,
-      countSelfCorrections: false,
-      pronunciation: enablePronunciation,
-      asyncWordVerification: true,
-      acquireMs: LIVE_ACQUIRE_MS,
+    const sess = this.engine.startFreeRecitation({
+      trackingOnly: true,
+      fastFollow: true,
+      pronunciation: false,
+      acquireMs: 0,
+      allowedSurahs: allowedSet,
       prior,
       priorRange: { ranges, weight: 0.92 },
-    };
-
-    // Latched `startFreeRecitation` locks onto whichever visible ayah the reader actually begins reciting
-    // and latches from that exact starting word—preventing false missing-word bursts above the starting line.
-    const sess = ctx.strictDeclaredPassage
-      ? this.engine.startMemorization({ surah: surahId, fromAyah, toAyah }, policy)
-      : this.engine.startFreeRecitation(policy);
+    });
 
     this.sessionAllowedSurahs = allowedSet;
 
     const guard = new rt.RecitationGuard(this.referenceIndex.words, {
       surah: allowedSet,
+      pureFollowing: true,
+      viewportAnchor: { surah: surahId, ayah: anchorAyah },
     });
 
     return { sess, guard };
@@ -2125,17 +1985,38 @@ export class TilawaWebEngine {
     return new Set<number>(list);
   }
 
-  private updateAllowedSurahsInPlace(ctx: TilawaListeningContext): void {
+  private updateContextInPlace(ctx: TilawaListeningContext): void {
     const nextSet = this.computeAllowedSet(ctx);
     this.sessionAllowedSurahs = nextSet;
+    const surahId = Math.max(1, Math.min(114, ctx.surahId || 1));
+    const anchorAyah = Math.max(1, ctx.anchorAyah || ctx.fromAyah || 1);
     if (this.workerReady && this.workerMicActive) {
       void this.sendWorkerRequest({
         type: "updateContext",
         sessionId: "mic",
-        allowedSurahs: nextSet ? Array.from(nextSet) : null,
+        ctx,
       }).catch(() => {});
-    } else if (this.activeGuard) {
-      this.activeGuard.setAllowedSurahs(nextSet);
+    } else {
+      if (this.activeGuard) {
+        this.activeGuard.setAllowedSurahs(nextSet);
+        this.activeGuard.setViewportAnchor({ surah: surahId, ayah: anchorAyah });
+      }
+      if (this.session) {
+        const ranges: TilawaPriorAyahRange[] =
+          ctx.priorRanges && ctx.priorRanges.length > 0
+            ? ctx.priorRanges
+            : [
+                {
+                  from: { surah: surahId, ayah: 1 },
+                  to: { surah: surahId, ayah: 286 },
+                },
+              ];
+        this.session.updateTrackingContext?.({
+          allowedSurahs: nextSet,
+          prior: { surah: surahId, ayah: anchorAyah, weight: 1 },
+          priorRange: { ranges, weight: 0.92 },
+        });
+      }
     }
   }
 
@@ -2162,7 +2043,6 @@ export class TilawaWebEngine {
         type: "startSession",
         sessionId: "mic",
         ctx,
-        tajweedMistakesEnabled: this._state.tajweedMistakesEnabled,
       });
     } else {
       if (!this.runtime || !this.engine || !this.referenceIndex) return;
@@ -2192,6 +2072,8 @@ export class TilawaWebEngine {
       isFreeMode: Boolean(ctx.allowFreeJump),
       trackingState: preserved ? "locked" : "acquiring",
       activeWord: preserved,
+      mistakes: [],
+      latestAlert: null,
       engineError: null,
     }));
   }
@@ -2205,7 +2087,7 @@ export class TilawaWebEngine {
 
   /**
    * Seamlessly retargets an ALREADY ACTIVE microphone session to a new Surah, Ayah,
-   * page range, or Tadabbur/Mushaf view WITHOUT closing the microphone or re-calling getUserMedia!
+   * page range, or Tadabbur/Mushaf view WITHOUT closing the microphone or resetting Zipformer states!
    */
   retargetListening(ctx: TilawaListeningContext): boolean {
     if (this._state.isInitializing && !this._state.isListening) {
@@ -2218,27 +2100,20 @@ export class TilawaWebEngine {
     }
     const prev = this.activeContext;
 
-    // Keep live Zipformer encoder & lock completely intact when scrolling or unlocking Wird pages!
+    // Update live prior, priorRange, and allowedSurahs in-place whenever possible so scrolling,
+    // Wird page unlocks, and consecutive Surah transitions keep the hot Zipformer encoder intact!
     if (prev && Boolean(prev.allowFreeJump) === Boolean(ctx.allowFreeJump)) {
-      if (this.hasLockedInSession && this.lastLockedWord) {
-        const lw = this.lastLockedWord;
-        const surahStillCovered =
-          ctx.allowFreeJump ||
-          ctx.allowedSurahs === null ||
-          (ctx.allowedSurahs && ctx.allowedSurahs.length > 0
-            ? ctx.allowedSurahs.includes(lw.surah)
-            : lw.surah === ctx.surahId);
-        if (surahStillCovered) {
-          this.activeContext = ctx;
-          this.updateAllowedSurahsInPlace(ctx);
-          return true;
-        }
-      } else if (
-        prev.surahId === ctx.surahId &&
-        Math.abs(prev.anchorAyah - ctx.anchorAyah) <= 2
-      ) {
+      const lw = this.lastLockedWord;
+      const surahStillCovered =
+        !lw ||
+        ctx.allowFreeJump ||
+        ctx.allowedSurahs === null ||
+        (ctx.allowedSurahs && ctx.allowedSurahs.length > 0
+          ? ctx.allowedSurahs.includes(lw.surah)
+          : lw.surah === ctx.surahId);
+      if (surahStillCovered || !this.hasLockedInSession) {
         this.activeContext = ctx;
-        this.updateAllowedSurahsInPlace(ctx);
+        this.updateContextInPlace(ctx);
         return true;
       }
     }
@@ -2460,15 +2335,7 @@ export class TilawaWebEngine {
 
           if (this.workerReady && this.workerMicActive) {
             const buf = chunk.buffer as ArrayBuffer;
-            await this.sendWorkerRequest(
-              {
-                type: "pushAudio",
-                sessionId: "mic",
-                pcmBuffer: buf,
-                sampleRate: TARGET_SAMPLE_RATE,
-              },
-              [buf]
-            ).catch(() => {});
+            this.postWorkerAudioFast("mic", buf);
           } else {
             const targetSess = this.session;
             if (!targetSess) break;
@@ -2762,12 +2629,13 @@ export class TilawaWebEngine {
         const nearVisibleAnchor =
           ctx !== null &&
           w.surah === ctx.surahId &&
-          Math.abs(w.ayah - ctx.anchorAyah) <= 2;
+          w.ayah >= ctx.anchorAyah - 2 &&
+          w.ayah <= ctx.anchorAyah + 8;
         if (
           allowedMatch &&
           nearVisibleAnchor &&
-          (top.per ?? 1) <= 0.15 &&
-          (top.confidence ?? 0) >= 0.45
+          (top.per ?? 1) <= 0.22 &&
+          (top.confidence ?? 0) >= 0.35
         ) {
           pos = {
             surah: w.surah,
@@ -2803,79 +2671,8 @@ export class TilawaWebEngine {
           activeWord: nextWord,
         };
       });
-    } else if (ev.type === "checker") {
-      const id = ev.id ?? "";
-      const stateStr = ev.state ?? "";
-      const errorClass = ev.errorClass ?? "wrong_word";
-      if (!id) return;
-
-      // Strictly clear resolved or uncertain issues; NEVER surface unconfirmed suspicions as mistakes.
-      if (stateStr === "resolved" || stateStr === "uncertain") {
-        this.updateState((current) => {
-          if (!current.mistakes.some((m) => m.id === id) && current.latestAlert?.id !== id) {
-            return current;
-          }
-          return {
-            ...current,
-            mistakes: current.mistakes.filter((m) => m.id !== id),
-            latestAlert:
-              current.latestAlert?.id === id ? null : current.latestAlert,
-          };
-        });
-      } else if (stateStr === "confirmed") {
-        const loc = ev.location as unknown as {
-          surah?: number;
-          ayah?: number;
-          word?: number;
-          from?: { surah: number; ayah: number; word: number };
-          to?: { surah: number; ayah: number; word: number };
-        };
-        const ref = loc?.from ?? loc;
-        const toObj = loc?.to;
-        const surah = ref?.surah ?? 0;
-        const ayah = ref?.ayah ?? 0;
-        const word = Math.max(1, ref?.word ?? 1);
-        const endAyah = Math.max(ayah, toObj?.ayah ?? ayah);
-        const endWord = Math.max(1, toObj?.word ?? word);
-
-        if (surah >= 1 && surah <= 114 && ayah > 0) {
-          if (
-            !this._state.tajweedMistakesEnabled &&
-            isTajweedOrPronunciationMistake(errorClass)
-          ) {
-            return;
-          }
-          const category = classifyTilawaMistake(errorClass);
-          const mistake: TilawaMistake = {
-            id,
-            errorClass,
-            category,
-            surah,
-            ayah,
-            word,
-            endAyah,
-            endWord,
-            isConfirmed: true,
-            timestampMs: Date.now(),
-            wordKey: `${surah}:${ayah}:${word}`,
-            isSkip:
-              errorClass === "omitted_word" || errorClass === "skipped_passage",
-            ...(ev.expected !== undefined ? { expected: ev.expected } : {}),
-            ...(ev.observed !== undefined ? { observed: ev.observed } : {}),
-            ...(ev.madd !== undefined ? { madd: ev.madd } : {}),
-          };
-
-          this.updateState((current) => {
-            const filtered = current.mistakes.filter((m) => m.id !== id);
-            return {
-              ...current,
-              mistakes: [...filtered, mistake],
-              latestAlert: mistake,
-            };
-          });
-        }
-      }
     }
+    // Note: Checker events are completely suppressed — pure recitation following only.
   }
 
   /**
@@ -2944,8 +2741,6 @@ export class TilawaWebEngine {
           type: "startSession",
           sessionId: mediaSessionId,
           ctx: nextCtx,
-          tajweedMistakesEnabled: false,
-          disablePronunciation: true,
         }).catch(() => {});
         return;
       }
@@ -2965,9 +2760,7 @@ export class TilawaWebEngine {
           // ignore
         }
       }
-      const { sess, guard } = this.buildSessionForContext(this.runtime, nextCtx, {
-        disablePronunciation: true,
-      });
+      const { sess, guard } = this.buildSessionForContext(this.runtime, nextCtx);
       activeSess = sess;
       unsub = sess.subscribe((rawEv) => {
         if (disposed || activeSess !== sess) return;
@@ -3041,28 +2834,20 @@ export class TilawaWebEngine {
       const drainLen = Math.min(pendingPcm.length, MAX_DRAIN_SAMPLES);
       const chunk = pendingPcm.slice(0, drainLen);
       pendingPcm = pendingPcm.slice(drainLen);
-      const pushPromise = useWorker
-        ? (() => {
-            const buf = chunk.buffer as ArrayBuffer;
-            return this.sendWorkerRequest(
-              {
-                type: "pushAudio",
-                sessionId: mediaSessionId,
-                pcmBuffer: buf,
-                sampleRate: TARGET_SAMPLE_RATE,
-              },
-              [buf]
-            );
-          })()
-        : (() => {
-            const targetSess = activeSess;
-            return Promise.resolve(
-              !disposed && targetSess && activeSess === targetSess
-                ? targetSess.pushAudio(chunk, TARGET_SAMPLE_RATE)
-                : undefined
-            );
-          })();
-      pushPromise
+      if (useWorker) {
+        this.postWorkerAudioFast(mediaSessionId, chunk.buffer as ArrayBuffer);
+        localBusy = false;
+        if (!disposed && pendingPcm.length >= CHUNK_SAMPLES) {
+          drainLocalPending();
+        }
+        return;
+      }
+      const targetSess = activeSess;
+      Promise.resolve(
+        !disposed && targetSess && activeSess === targetSess
+          ? targetSess.pushAudio(chunk, TARGET_SAMPLE_RATE)
+          : undefined
+      )
         .catch(() => {})
         .finally(() => {
           localBusy = false;

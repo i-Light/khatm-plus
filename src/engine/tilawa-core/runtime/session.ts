@@ -60,6 +60,15 @@ export interface SessionPolicy {
    * so live word tracking never waits on per-word acoustic verification (`end()` still flushes all queued words).
    */
   asyncWordVerification?: boolean;
+  /**
+   * Pure recitation following mode: completely disables `checker`, `wordVerifier`, multi-head posterior/SNR extraction,
+   * and `fbank` retention, running only low-latency Zipformer CTC argmax + `Tracker` with sub-window `peek()`.
+   */
+  trackingOnly?: boolean;
+  /** Enable page-wide `LocalSearch`, Word-1 viewport lock, and zero holdback in `Tracker`. */
+  fastFollow?: boolean;
+  /** Allowed Surah IDs (`null` allows all 114 Surahs) enforced directly inside `Tracker`. */
+  allowedSurahs?: ReadonlySet<number> | null;
 }
 
 export type { PronunciationConfig };
@@ -111,6 +120,12 @@ export interface Session {
   mistakes(): CheckerEvent[];
   /** The evidence so far, when the engine records it; otherwise empty. */
   evidence(): PhonemeEvidence[];
+  /** Update viewport prior and allowed Surahs in-place on the live tracker without resetting Zipformer states. */
+  updateTrackingContext?(ctx: {
+    allowedSurahs?: ReadonlySet<number> | null;
+    prior?: SessionPolicy["prior"];
+    priorRange?: SessionPolicy["priorRange"];
+  }): void;
 }
 
 export interface Engine {
@@ -158,18 +173,21 @@ export function createEngine(options: EngineOptions): Engine {
             weight: 0.85,
           }
         : undefined);
+    const trackingOnly = policy.trackingOnly === true;
     const trackerOptions = {
       mode,
       phrases,
-      acquireMs: policy.acquireMs ?? TRACKER_ACQUIRE_MS,
+      acquireMs: policy.acquireMs !== undefined ? policy.acquireMs : trackingOnly ? 0 : TRACKER_ACQUIRE_MS,
       refinements: policy.refinements,
+      ...(trackingOnly || policy.fastFollow ? { fastFollow: policy.fastFollow ?? true } : {}),
+      ...(policy.allowedSurahs !== undefined ? { allowedSurahs: policy.allowedSurahs } : {}),
       ...(passage && { passage }),
       ...(effectivePrior && { prior: effectivePrior }),
       ...(effectivePriorRange && { priorRange: effectivePriorRange }),
     };
     const tracker = createTracker(index, trackerOptions);
-    const recordLegacyGaps = options.recordEvidence && !index.boundary;
-    const useWordVerifier = !!(policy.pronunciation && model.wordVerifier && model.wordVerifier.spec.inventory === index.inventoryId);
+    const recordLegacyGaps = !trackingOnly && options.recordEvidence && !index.boundary;
+    const useWordVerifier = !trackingOnly && !!(policy.pronunciation && model.wordVerifier && model.wordVerifier.spec.inventory === index.inventoryId);
     const pronCfg: PronunciationConfig = typeof policy.pronunciation === "object" ? policy.pronunciation : {};
     const checkerOptions = {
       phrases,
@@ -185,8 +203,13 @@ export function createEngine(options: EngineOptions): Engine {
           }
         : {}),
     };
-    const checker = createChecker(index, checkerOptions);
-    const listener = createListener(model, { posteriors: true, ...(useWordVerifier && { keepFbank: true }), ...options.listener });
+    const checker = trackingOnly ? null : createChecker(index, checkerOptions);
+    const listener = createListener(
+      model,
+      trackingOnly
+        ? { posteriors: false, heads: false, keepFbank: false, subWindowPreview: true, ...options.listener }
+        : { posteriors: true, ...(useWordVerifier && { keepFbank: true }), ...options.listener },
+    );
     const wordIndex = recordLegacyGaps ? new Map(index.words.map((w, i) => [`${w.surah}:${w.ayah}:${w.word}`, i])) : null;
     const locks: { wi: number; timeMs: number }[] = [];
     const noteLocks = (events: EngineEvent[]) => {
@@ -220,14 +243,16 @@ export function createEngine(options: EngineOptions): Engine {
     const cells = evidenceGrid(policy.evidenceMs ?? model.manifest.frameMs);
     const feed = (ready: PhonemeEvidence[]) => ready.flatMap(step);
     const step = (e: PhonemeEvidence) => {
-      if (options.recordEvidence || model.insertionTeacher) recorded.push(e);
+      if (!trackingOnly && (options.recordEvidence || model.insertionTeacher)) recorded.push(e);
       // Posteriors feed the checker's local-window check only; the tracker runs on the decode.
       const out = tracker.push(trackerInput(e));
+      if (!checker) return emit(out);
       if (recordLegacyGaps) noteLocks(out);
       return emit([...out, ...checker.push(e, out)]);
     };
     const finish = () => {
       const out = tracker.end();
+      if (!checker) return emit(out);
       if (recordLegacyGaps) noteLocks(out);
       return emit([...out, ...checker.end(out)]);
     };
@@ -235,12 +260,12 @@ export function createEngine(options: EngineOptions): Engine {
     let verifierQueue: Promise<EngineEvent[]> = Promise.resolve([]);
     const runWordVerificationBatch = async (
       batch: readonly {
-        site: ReturnType<typeof checker.drainPronunciationWords>[number];
+        site: ReturnType<NonNullable<typeof checker>["drainPronunciationWords"]>[number];
         totalFrames: number;
         snapshotSlice: (start10: number, end10: number) => Float32Array | null;
       }[],
     ): Promise<EngineEvent[]> => {
-      if (!useWordVerifier || !model.wordVerifier || !batch.length) return [];
+      if (!checker || !useWordVerifier || !model.wordVerifier || !batch.length) return [];
       const emittedVerified: EngineEvent[] = [];
       for (const item of batch) {
         const judgments = await model.wordVerifier.verifyWord(
@@ -257,7 +282,7 @@ export function createEngine(options: EngineOptions): Engine {
       return emittedVerified;
     };
     const drainForVerifier = () => {
-      if (!useWordVerifier || !model.wordVerifier) return [];
+      if (!checker || !useWordVerifier || !model.wordVerifier) return [];
       const words = checker.drainPronunciationWords();
       if (!words.length) return [];
       const totalFrames = listener.frames;
@@ -288,6 +313,7 @@ export function createEngine(options: EngineOptions): Engine {
       }
       return nextRun;
     };
+    let pendingPushes = 0;
     /** Audio calls run one at a time even when the caller doesn't await them (an AudioWorklet callback won't). */
     const serial = <T>(f: () => Promise<T>) => {
       const run = queue.then(f);
@@ -303,17 +329,41 @@ export function createEngine(options: EngineOptions): Engine {
         fn(caps);
         return () => subscribers.delete(fn);
       },
-      pushAudio: (samples, sampleRate) =>
-        serial(async () => {
+      pushAudio: (samples, sampleRate) => {
+        pendingPushes++;
+        return serial(async () => {
+          pendingPushes = Math.max(0, pendingPushes - 1);
+          if (trackingOnly) {
+            const e = await listener.push(samples, sampleRate);
+            if (e) {
+              return emit(tracker.push(e));
+            }
+            if (pendingPushes === 0 && samples.length <= 2400 && listener.peek && tracker.peek) {
+              const preview = await listener.peek();
+              if (preview) {
+                const previewOut = tracker.peek(preview);
+                if (previewOut.length) return emit(previewOut);
+              }
+            }
+            return [];
+          }
           keepAudio(samples, sampleRate);
           const e = await listener.push(samples, sampleRate);
           if (e) cells.add(e);
           const out = feed(cells.ready(listener.decoded));
           const verified = await scheduleOrAwaitVerification(!asyncVerify);
           return verified.length ? [...out, ...verified] : out;
-        }),
+        });
+      },
       end: () =>
         serial(async () => {
+          if (trackingOnly) {
+            const e = await listener.end();
+            const out: EngineEvent[] = [];
+            if (e) out.push(...emit(tracker.push(e)));
+            out.push(...finish());
+            return out;
+          }
           if (pcmResampler) {
             const tail = pcmResampler.flush();
             if (tail.length) pcmParts.push(Float32Array.from(tail));
@@ -323,7 +373,7 @@ export function createEngine(options: EngineOptions): Engine {
           const events = [...feed(cells.rest()), ...finish()];
           const verified = await scheduleOrAwaitVerification(true);
           if (verified.length) events.push(...verified);
-          if (pcmParts.length) {
+          if (pcmParts.length && checker) {
             const n = pcmParts.reduce((s, p) => s + p.length, 0);
             const audio = new Float32Array(n);
             let o = 0;
@@ -358,13 +408,17 @@ export function createEngine(options: EngineOptions): Engine {
           return events;
         }),
       pushEvidence: (e) => {
+        if (trackingOnly) return emit(tracker.push(trackerInput(e)));
         cells.add(e);
         const decoded = e.posteriors && e.posteriors.startFrame + e.posteriors.nFrames;
         return feed(cells.ready(decoded));
       },
-      endEvidence: () => [...feed(cells.rest()), ...finish()],
-      mistakes: () => [...checker.mistakes(), ...auxiliaryMistakes],
+      endEvidence: () => (trackingOnly ? finish() : [...feed(cells.rest()), ...finish()]),
+      mistakes: () => (checker ? [...checker.mistakes(), ...auxiliaryMistakes] : []),
       evidence: () => options.recordEvidence ? recorded : [],
+      updateTrackingContext(ctx) {
+        tracker.updateContext?.(ctx);
+      },
     };
   }
 

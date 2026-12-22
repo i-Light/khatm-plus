@@ -15,8 +15,6 @@ export interface WorkerListeningContext {
   allowedSurahs?: number[] | null;
   priorRanges?: WorkerPriorAyahRange[];
   allowFreeJump?: boolean;
-  /** Only true when caller explicitly demands rigid start-at-fromAyah memorization grading. */
-  strictDeclaredPassage?: boolean;
 }
 
 export type TilawaWorkerRequest =
@@ -25,7 +23,7 @@ export type TilawaWorkerRequest =
       type: "init";
       tierId: WorkerModelTierId;
       modelBuffer: ArrayBuffer;
-      verifierBuffer: ArrayBuffer | null;
+      verifierBuffer?: ArrayBuffer | null;
       origin: string;
       baseUrl: string;
     }
@@ -34,18 +32,22 @@ export type TilawaWorkerRequest =
       type: "startSession";
       sessionId: string;
       ctx: WorkerListeningContext;
-      tajweedMistakesEnabled: boolean;
-      disablePronunciation?: boolean;
     }
   | {
       id: number;
       type: "updateContext";
       sessionId: string;
-      allowedSurahs: number[] | null;
+      ctx: WorkerListeningContext;
     }
   | {
       id: number;
       type: "pushAudio";
+      sessionId: string;
+      pcmBuffer: ArrayBuffer;
+      sampleRate: number;
+    }
+  | {
+      type: "pushAudioFast";
       sessionId: string;
       pcmBuffer: ArrayBuffer;
       sampleRate: number;

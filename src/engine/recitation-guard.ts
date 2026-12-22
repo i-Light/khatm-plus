@@ -68,9 +68,22 @@ export class RecitationGuard {
   private readonly words: WordInfo[];
   /** Allowed surahs on screen; places outside `allowedSurahs` are ignored unless free-jump (`null`). */
   private allowedSurahs: ReadonlySet<number> | null = null;
+  /** Pure recitation following mode: suppresses all checker events and enables full-page instant navigation. */
+  private readonly pureFollowing: boolean;
+  /** Live visible viewport anchor ayah for instant scroll-and-recite relocks. */
+  private viewportAnchor: { surah: number; ayah: number } | null = null;
 
-  constructor(words: WordInfo[], options: { surah?: number | ReadonlySet<number> | null } = {}) {
+  constructor(
+    words: WordInfo[],
+    options: {
+      surah?: number | ReadonlySet<number> | null;
+      pureFollowing?: boolean;
+      viewportAnchor?: { surah: number; ayah: number } | null;
+    } = {},
+  ) {
     this.words = words;
+    this.pureFollowing = options.pureFollowing === true;
+    this.viewportAnchor = options.viewportAnchor ?? null;
     this.setAllowedSurahs(options.surah);
     let a = -1;
     words.forEach((w, i) => {
@@ -95,6 +108,10 @@ export class RecitationGuard {
     this.blockedSurahIds.clear();
   }
 
+  setViewportAnchor(anchor?: { surah: number; ayah: number } | null): void {
+    this.viewportAnchor = anchor ?? null;
+  }
+
   private idx(w: WordRef | null | undefined): number | undefined {
     return w ? this.wordIdx.get(`${w.surah}:${w.ayah}:${w.word}`) : undefined;
   }
@@ -110,13 +127,46 @@ export class RecitationGuard {
 
   push(ev: EngineEvent): EngineEvent[] {
     if (ev.type === "position") return this.position(ev);
-    if (ev.type === "checker") return this.checker(ev);
+    if (ev.type === "checker") return this.pureFollowing ? [] : this.checker(ev);
     return [ev];
   }
 
-  private isNear(from: number, to: number): boolean {
+  private isNear(from: number, to: number, runStart?: number): boolean {
     const d = to - from;
-    const sameSurah = this.words[from]?.surah === this.words[to]?.surah;
+    const fromW = this.words[from];
+    const toW = this.words[to];
+    const sameSurah = fromW?.surah === toW?.surah;
+
+    if (this.pureFollowing && toW) {
+      const da = this.ayahOf[to] - this.ayahOf[from];
+      // Immediate 1-word snap for repeats within the same or previous ayah (<= 24 words back).
+      if (d < 0 && sameSurah && d >= -24 && da >= -1) return true;
+      // Immediate 1-word snap for forward reading/skips within 8 words or starting nearby ayahs.
+      if (d >= 0 && sameSurah) {
+        if (d <= 8) return true;
+        if (this.ayahFirst.has(to) && da <= 10) return true;
+      }
+      // Immediate snap onto an earlier ayah's opening word (intentional verse-start review).
+      if (d < 0 && sameSurah && this.ayahFirst.has(to) && da >= -12) return true;
+      // Tracker already verified >= 2 contiguous words at the new destination inside the same Surah — no double FAR_CONFIRM delay!
+      if (sameSurah && runStart !== undefined && to - runStart >= 1 && Math.abs(da) <= 15) {
+        return true;
+      }
+      // Smooth consecutive Surah transition (e.g. finishing a Surah into the next Surah's opening).
+      if (fromW && toW.surah === fromW.surah + 1 && toW.ayah <= 2 && toW.word <= 2) {
+        return true;
+      }
+      // Landing on an ayah start (or >=2-word run) right where the reader manually scrolled the viewport.
+      if (
+        this.viewportAnchor &&
+        (this.ayahFirst.has(to) || (runStart !== undefined && to - runStart >= 1)) &&
+        toW.surah === this.viewportAnchor.surah &&
+        Math.abs(toW.ayah - this.viewportAnchor.ayah) <= 8
+      ) {
+        return true;
+      }
+      return false;
+    }
 
     // Any backward review/repeat within the same Surah (mid-ayah or earlier ayah) or onto already-shown text is immediate.
     if (d < 0 && sameSurah) {
@@ -204,7 +254,8 @@ export class RecitationGuard {
       return [ev];
     }
 
-    if (!this.isNear(this.shown, at)) {
+    const runStart = this.idx(ev.observed[0]?.span?.start);
+    if (!this.isNear(this.shown, at, runStart)) {
       // Distant move (e.g., cross-Surah free jump): confirm over 2 consecutive locked words.
       if (this.far && at > this.far.at && at - this.far.at <= 3) {
         this.far = { at, count: this.far.count + 1 };

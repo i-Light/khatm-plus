@@ -17,16 +17,15 @@ import type {
   TilawaPriorAyahRange,
   TilawaWordPosition,
 } from "../engine/tilawaWebEngine";
-import {
-  describeTilawaMistake,
-  getMistakeHighlightPriority,
-} from "../engine/tilawaMistakeGuide";
-import { getVerseRefWordCount } from "../engine/mushafWordMapper";
+import type { TilawaMistake } from "../engine/tilawaWebEngine";
 import {
   useMicLongPressHandlers,
   VoiceAudioSourceModal,
   VoiceModeIcon,
 } from "./VoiceAudioSourceModal";
+
+const EMPTY_MISTAKE_WORD_MAP: Record<string, string> = Object.freeze({});
+const EMPTY_WORD_MISTAKES: TilawaMistake[] = [];
 import { wrapMushafPage } from "../lib/prayers";
 import {
   BismillahOrnamentBanner,
@@ -705,13 +704,13 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   onOpenSettings,
   voiceFollowEnabled,
   onVoiceFollowChange,
-  voiceMistakesEnabled,
-  onVoiceMistakesChange,
+  voiceMistakesEnabled: _voiceMistakesEnabled,
+  onVoiceMistakesChange: _onVoiceMistakesChange,
   voiceHighlightOpacity,
-  voiceVibrateEnabled,
-  onVoiceVibrateChange,
-  voiceVibrateStrength,
-  onVibrateAlert,
+  voiceVibrateEnabled: _voiceVibrateEnabled,
+  onVoiceVibrateChange: _onVoiceVibrateChange,
+  voiceVibrateStrength: _voiceVibrateStrength,
+  onVibrateAlert: _onVibrateAlert,
   onShowToast,
   activeWirdSlot,
   pagesReadToday,
@@ -932,8 +931,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   const lastVoiceScrollIssuedAtRef = useRef<number>(0);
   const lastAutoUnlockedPageRef = useRef<number>(-1);
   const lastLockedPosRef = useRef<TilawaWordPosition | null>(null);
-  const vibratedMistakeIdsRef = useRef<Set<string>>(new Set());
-  const lastVibrateMsRef = useRef(0);
   const confirmedAyahsRef = useRef<Set<number>>(new Set());
   const isFreeSurahLockedRef = useRef(false);
 
@@ -1089,7 +1086,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     lastVoiceScrolledLineRef.current = -1;
     lastVoiceTargetScrollYRef.current = -1;
     lastLockedPosRef.current = null;
-    vibratedMistakeIdsRef.current.clear();
     confirmedAyahsRef.current.clear();
     isFreeSurahLockedRef.current = false;
 
@@ -1696,60 +1692,13 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [autoScrollActive, autoScrollSpeed, readerMode]);
 
-  const triggerAlertVibrationIfEnabled = useCallback(() => {
-    if (!voiceMistakesEnabled || !voiceVibrateEnabled) return;
-    const now = Date.now();
-    if (now - lastVibrateMsRef.current >= 600) {
-      lastVibrateMsRef.current = now;
-      onVibrateAlert(voiceVibrateStrength);
-    }
-  }, [
-    voiceMistakesEnabled,
-    voiceVibrateEnabled,
-    voiceVibrateStrength,
-    onVibrateAlert,
-  ]);
-
   useEffect(() => {
     if (!tilawaState.isListening) {
       lastLockedPosRef.current = null;
       confirmedAyahsRef.current.clear();
       isFreeSurahLockedRef.current = false;
     }
-    if (!voiceMistakesEnabled) {
-      vibratedMistakeIdsRef.current.clear();
-      tilawaEngine.clearMistakes();
-    } else if (tilawaState.mistakes.length === 0 && !tilawaState.isListening) {
-      vibratedMistakeIdsRef.current.clear();
-    }
-  }, [
-    tilawaState.isListening,
-    voiceMistakesEnabled,
-    tilawaState.mistakes.length,
-  ]);
-
-  useEffect(() => {
-    if (!voiceMistakesEnabled || !voiceVibrateEnabled) return;
-    let hasNew = false;
-    for (const m of tilawaState.mistakes) {
-      if (
-        m.surah === currentReadingSurahId &&
-        !vibratedMistakeIdsRef.current.has(m.id)
-      ) {
-        vibratedMistakeIdsRef.current.add(m.id);
-        hasNew = true;
-      }
-    }
-    if (hasNew) {
-      triggerAlertVibrationIfEnabled();
-    }
-  }, [
-    tilawaState.mistakes,
-    currentReadingSurahId,
-    voiceMistakesEnabled,
-    voiceVibrateEnabled,
-    triggerAlertVibrationIfEnabled,
-  ]);
+  }, [tilawaState.isListening]);
 
   const issueDedupedVoiceScroll = useCallback(
     (container: HTMLElement, desiredTop: number) => {
@@ -1764,16 +1713,19 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         lastVoiceTargetScrollYRef.current >= 0 &&
         deltaFromCurrent * prevDelta < -100;
       if (
-        Math.abs(deltaFromCurrent) < 16 ||
+        Math.abs(deltaFromCurrent) < 14 ||
         (!reversedDirection &&
-          Math.abs(clamped - lastVoiceTargetScrollYRef.current) < 26 &&
-          now - lastVoiceScrollIssuedAtRef.current < 260)
+          Math.abs(clamped - lastVoiceTargetScrollYRef.current) < 22 &&
+          now - lastVoiceScrollIssuedAtRef.current < 170)
       ) {
         return;
       }
       lastVoiceTargetScrollYRef.current = clamped;
       lastVoiceScrollIssuedAtRef.current = now;
-      container.scrollTo({ top: clamped, behavior: "smooth" });
+      container.scrollTo({
+        top: clamped,
+        behavior: Math.abs(deltaFromCurrent) > container.clientHeight * 1.4 ? "auto" : "smooth",
+      });
     },
     []
   );
@@ -2286,65 +2238,8 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     ? liveFollowWord?.wordKey ?? null
     : null;
 
-  const mistakeWordMap = useMemo(() => {
-    if (!voiceMistakesEnabled) return {};
-    const map: Record<string, string> = {};
-    const putWithPriority = (wKey: string, cls: string) => {
-      const existing = map[wKey];
-      if (
-        !existing ||
-        getMistakeHighlightPriority(cls) >= getMistakeHighlightPriority(existing)
-      ) {
-        map[wKey] = cls;
-      }
-    };
-    for (const m of tilawaState.mistakes) {
-      if (!m.isConfirmed) continue;
-      if (!isWirdStream && m.surah !== surahId) continue;
-      if (
-        m.errorClass === "skipped_passage" &&
-        (m.endAyah > m.ayah || m.endWord > m.word)
-      ) {
-        for (const v of activeStreamVerses) {
-          if (v.surahId !== m.surah) continue;
-          if (v.verseNumber < m.ayah || v.verseNumber > m.endAyah) continue;
-          const totalRefWords = getVerseRefWordCount(
-            v.surahId,
-            v.verseNumber,
-            v.words.length
-          );
-          const wStart = v.verseNumber === m.ayah ? m.word : 1;
-          const wEnd =
-            v.verseNumber === m.endAyah
-              ? Math.min(m.endWord, totalRefWords)
-              : totalRefWords;
-          for (let wIdx = wStart; wIdx <= wEnd; wIdx++) {
-            putWithPriority(`${v.surahId}:${v.verseNumber}:${wIdx}`, "skipped_passage");
-          }
-        }
-      } else {
-        putWithPriority(m.wordKey, m.errorClass);
-      }
-    }
-    return map;
-  }, [
-    voiceMistakesEnabled,
-    tilawaState.mistakes,
-    isWirdStream,
-    surahId,
-    activeStreamVerses,
-  ]);
-
-  const inspectedWordMistakes = useMemo(() => {
-    if (!voiceMistakesEnabled || !inspectedWord) return [];
-    return tilawaState.mistakes.filter(
-      (m) =>
-        m.surah === inspectedWord.surahId &&
-        m.ayah === inspectedWord.verseNumber &&
-        m.word <= inspectedWord.wordIndex &&
-        m.endWord >= inspectedWord.wordIndex
-    );
-  }, [voiceMistakesEnabled, inspectedWord, tilawaState.mistakes]);
+  const mistakeWordMap = EMPTY_MISTAKE_WORD_MAP;
+  const inspectedWordMistakes = EMPTY_WORD_MISTAKES;
 
   const activeDisplaySurah = useMemo(
     () => quranRepo.getSurah(currentReadingSurahId),
@@ -2892,15 +2787,45 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     tilawaState.isDownloadingModel ||
     hasVoiceError;
 
+  // Keep live voice tracker's viewport prior synchronized when the reader manually scrolls to a new page/verse while listening
+  useEffect(() => {
+    if (!tilawaState.isListening) return;
+    if (performance.now() - lastVoiceScrollIssuedAtRef.current < 450) return;
+    const activeW = tilawaState.activeWord;
+    if (
+      activeW &&
+      Date.now() - activeW.timestampMs < 950 &&
+      activeW.surah === currentReadingSurahId &&
+      Math.abs(activeW.ayah - currentReadingVerseNumber) <= 3
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (!tilawaEngine.getState().isListening) return;
+      const anchor = resolveTopVisibleAnchor();
+      tilawaEngine.retargetListening(
+        buildListeningContext(
+          anchor.surahId,
+          anchor.verseNumber,
+          tilawaEngine.getState().isFreeMode
+        )
+      );
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [
+    tilawaState.isListening,
+    tilawaState.activeWord,
+    currentReadingSurahId,
+    currentReadingVerseNumber,
+    resolveTopVisibleAnchor,
+    buildListeningContext,
+  ]);
+
   const effectiveDisplayRate =
     sheikhState.isPlaying || sheikhState.isPaused
       ? sheikhState.playbackRate
       : autoScrollSpeed;
   const speedFormatted = formatFineRate(effectiveDisplayRate);
-
-  const surahMistakeCount = tilawaState.mistakes.filter((m) =>
-    m.isConfirmed && (isWirdStream ? true : m.surah === surahId)
-  ).length;
 
   const toggleDesktopNavSidebar = useCallback((next?: boolean) => {
     setDesktopNavOpen((prev) => {
@@ -3409,145 +3334,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
         </div>
       </div>
 
-      {/* 3. Recitation Alerts: Show Mistakes + Tilawa v5 Tajweed Toggle + Mute Vibration */}
-      <div
-        style={{
-          borderRadius: 15,
-          backgroundColor: colors.pillBackground,
-          border: `1px solid ${colors.pillBorder}`,
-          padding: "11px 12px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 10,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-          }}
-        >
-          <span style={{ fontSize: 13, fontWeight: FONT_WEIGHT.medium, color: colors.textPrimary }}>
-            {isAr ? "إظهار ملاحظات النطق" : "Show pronunciation notes"}
-          </span>
-          <button
-            type="button"
-            role="switch"
-            data-testid="toggle-show-mistakes-switch"
-            aria-checked={voiceMistakesEnabled}
-            onClick={() => onVoiceMistakesChange(!voiceMistakesEnabled)}
-            className={`qt-switch ${voiceMistakesEnabled ? "checked" : ""}`}
-          >
-            <span className="qt-switch-thumb" />
-          </button>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            paddingTop: 8,
-            borderTop: `1px solid ${colors.cardBorder}`,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 13, fontWeight: FONT_WEIGHT.medium, color: colors.textPrimary }}>
-              {isAr
-                ? "ملاحظات التجويد والحركات"
-                : "Tajweed & vowel check"}
-            </span>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            data-testid="toggle-tajweed-v5-switch"
-            disabled={!voiceMistakesEnabled}
-            aria-checked={tilawaState.tajweedMistakesEnabled}
-            onClick={() => {
-              const next = !tilawaState.tajweedMistakesEnabled;
-              tilawaEngine.setTajweedMistakesEnabled(next);
-              quranRepo.saveVoiceTajweedEnabled(next);
-            }}
-            className={`qt-switch ${
-              voiceMistakesEnabled && tilawaState.tajweedMistakesEnabled
-                ? "checked"
-                : ""
-            }`}
-            style={{ opacity: voiceMistakesEnabled ? 1 : 0.45 }}
-          >
-            <span className="qt-switch-thumb" />
-          </button>
-        </div>
-
-        {voiceMistakesEnabled && (
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: "5px 10px",
-              fontSize: 10.6,
-              fontWeight: 750,
-              color: colors.textSubtle,
-              paddingTop: 2,
-            }}
-          >
-            {(
-              [
-                { color: "#EF4444", label: isAr ? "حفظ" : "Word" },
-                { color: "#A855F7", label: isAr ? "تجويد" : "Tajweed" },
-                { color: "#F97316", label: isAr ? "مخارج/حركات" : "Harakah/Makhraj" },
-                { color: "#FACC15", label: isAr ? "تجاوز" : "Skip" },
-              ] as const
-            ).map((leg) => (
-              <span
-                key={leg.label}
-                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-              >
-                <span
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: "50%",
-                    backgroundColor: leg.color,
-                  }}
-                />
-                <span>{leg.label}</span>
-              </span>
-            ))}
-          </div>
-        )}
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            paddingTop: 8,
-            borderTop: `1px solid ${colors.cardBorder}`,
-          }}
-        >
-          <span style={{ fontSize: 12.6, fontWeight: 750, color: colors.textPrimary }}>
-            {isAr ? "كتم الاهتزاز عند الخطأ" : "Mute Vibration on Mistake"}
-          </span>
-          <button
-            type="button"
-            role="switch"
-            data-testid="toggle-mute-vibration-switch"
-            aria-checked={!voiceVibrateEnabled}
-            onClick={() => onVoiceVibrateChange(!voiceVibrateEnabled)}
-            className={`qt-switch ${!voiceVibrateEnabled ? "checked" : ""}`}
-          >
-            <span className="qt-switch-thumb" />
-          </button>
-        </div>
-      </div>
-
-      {/* 4. Tajweed Colors Toggle + Low-Text Visual Guide */}
+      {/* 3. Tajweed Colors Toggle + Low-Text Visual Guide */}
       <div
         style={{
           borderRadius: 15,
@@ -5380,31 +5167,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
                 onJumpToPage={scrollToWirdPageInStream}
               />
             </div>
-
-            {voiceMistakesEnabled && surahMistakeCount > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  tilawaEngine.clearMistakes();
-                }}
-                style={{
-                  borderRadius: 999,
-                  backgroundColor: "rgba(239, 68, 68, 0.16)",
-                  border: "1px solid rgba(239, 68, 68, 0.45)",
-                  color: "#F87171",
-                  fontSize: 11.2,
-                  fontWeight: 800,
-                  padding: "2px 9px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
-                  flexShrink: 0,
-                }}
-              >
-                <span>{strings.voiceMistakesCount(surahMistakeCount)}</span>
-                <UiIcon name="close" size={13} />
-              </button>
-            )}
           </div>
 
           {/* Primary Thumb / Studio Action Row: 1) Read-Along Mic | 2) Sheikh Reciter | 3) Fine Speed */}
@@ -5822,158 +5584,6 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           </button>
         </div>
       )}
-
-      {/* Live Tilawa v5 Tajweed & Memorization Coaching Pill */}
-      {voiceMistakesEnabled &&
-        tilawaState.latestAlert &&
-        (isWirdStream || tilawaState.latestAlert.surah === currentReadingSurahId) &&
-        (() => {
-          const alert = tilawaState.latestAlert!;
-          const desc = describeTilawaMistake(alert, isAr);
-          const alertVerse = quranRepo
-            .getVersesForSurah(alert.surah)
-            .find((v) => v.verseNumber === alert.ayah);
-          const uthmaniWords = alertVerse?.uthmaniText
-            ? alertVerse.uthmaniText.trim().split(/\s+/)
-            : [];
-          const wordSnippet =
-            uthmaniWords[Math.max(0, alert.word - 1)] ?? "";
-
-          return (
-            <div
-              dir={isAr ? "rtl" : "ltr"}
-              data-testid="tilawa-v5-live-alert-pill"
-              style={{
-                position: "fixed",
-                bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
-                left: 12,
-                right: 12,
-                margin: "0 auto",
-                width: "fit-content",
-                maxWidth: "min(520px, calc(100vw - 24px))",
-                zIndex: 48,
-                borderRadius: 16,
-                backgroundColor: `${colors.cardSurface}f7`,
-                border: `1.5px solid rgba(${desc.accentRgb}, 0.72)`,
-                padding: "8px 12px",
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                boxShadow: "0 10px 28px rgba(0, 0, 0, 0.44)",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setInspectedWord({
-                    surahId: alert.surah,
-                    verseNumber: alert.ayah,
-                    wordIndex: alert.word,
-                    uthmaniText: wordSnippet || undefined,
-                  });
-                  if (isDesktop) {
-                    setDesktopRightTab("study");
-                  }
-                  tilawaEngine.dismissLatestAlert();
-                }}
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  padding: 0,
-                  margin: 0,
-                  flex: 1,
-                  minWidth: 0,
-                  textAlign: isAr ? "right" : "left",
-                  cursor: "pointer",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 3,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <span
-                    style={{
-                      padding: "1.5px 7px",
-                      borderRadius: 999,
-                      backgroundColor: desc.accentHex,
-                      color: desc.category === "skip" ? "#111827" : "#FFFFFF",
-                      fontSize: 10.4,
-                      fontWeight: 850,
-                    }}
-                  >
-                    {desc.categoryBadge}
-                  </span>
-                  <strong
-                    style={{
-                      fontSize: 12.2,
-                      fontWeight: 850,
-                      color: colors.textPrimary,
-                    }}
-                  >
-                    {desc.label}
-                  </strong>
-                  {wordSnippet && (
-                    <span
-                      dir="rtl"
-                      lang="ar"
-                      style={{
-                        fontFamily:
-                          '"UthmanicHafs", "QuranUthmani", "Amiri Quran", serif',
-                        fontSize: 16.5,
-                        lineHeight: 1.25,
-                        color: desc.accentHex,
-                        padding: "0 4px",
-                      }}
-                    >
-                      ﴿{wordSnippet}﴾
-                    </span>
-                  )}
-                  <span
-                    className="tnum"
-                    style={{
-                      fontSize: 10.8,
-                      fontWeight: 700,
-                      color: colors.textSubtle,
-                    }}
-                  >
-                    {alert.surah}:{alert.ayah}
-                  </span>
-                </div>
-                <div
-                  style={{
-                    fontSize: 11.6,
-                    lineHeight: 1.4,
-                    color: colors.textSubtle,
-                  }}
-                >
-                  {desc.hint}
-                </div>
-              </button>
-              <button
-                type="button"
-                className="qt-tap-btn"
-                aria-label={isAr ? "إغلاق التنبيه" : "Dismiss alert"}
-                onClick={() => tilawaEngine.dismissLatestAlert()}
-                style={{
-                  color: colors.textSubtle,
-                  display: "inline-flex",
-                  padding: 4,
-                  flexShrink: 0,
-                  cursor: "pointer",
-                }}
-              >
-                <UiIcon name="close" size={14} />
-              </button>
-            </div>
-          );
-        })()}
 
       {/* Accidental Page-Open Undo Pill */}
       {accidentalOpenUndo && (

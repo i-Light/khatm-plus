@@ -181,10 +181,10 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
   maxFontSize,
   autoScrollSpeed,
   voiceFollowEnabled,
-  voiceMistakesEnabled,
+  voiceMistakesEnabled: _voiceMistakesEnabled,
   voiceHighlightOpacity,
-  voiceVibrateEnabled,
-  voiceVibrateStrength,
+  voiceVibrateEnabled: _voiceVibrateEnabled,
+  voiceVibrateStrength: _voiceVibrateStrength,
   strings,
   colors,
   onThemeSelect,
@@ -193,11 +193,11 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
   onFontSizeChange,
   onAutoScrollSpeedChange,
   onVoiceFollowChange,
-  onVoiceMistakesChange,
+  onVoiceMistakesChange: _onVoiceMistakesChange,
   onVoiceHighlightOpacityChange,
-  onVoiceVibrateChange,
-  onVoiceVibrateStrengthChange,
-  onPreviewVibration,
+  onVoiceVibrateChange: _onVoiceVibrateChange,
+  onVoiceVibrateStrengthChange: _onVoiceVibrateStrengthChange,
+  onPreviewVibration: _onPreviewVibration,
   onUpdateSpacing,
   onApplySpacingToAll,
   onUpdateExtraSlot,
@@ -272,10 +272,6 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
   const pctOpacity = Math.max(
     15,
     Math.min(100, Math.round(voiceHighlightOpacity * 100))
-  );
-  const pctVib = Math.max(
-    15,
-    Math.min(100, Math.round(voiceVibrateStrength * 100))
   );
 
   const handleEnableNotifs = async () => {
@@ -1928,11 +1924,11 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     >
                       {selectedModelTier === "lite"
                         ? isAr
-                          ? "تحميل النموذج الخفيف (27 ميجا)"
-                          : "Download compact model (27 MB)"
+                          ? "تحميل النموذج الخفيف (25 ميجا)"
+                          : "Download compact model (25 MB)"
                         : isAr
-                          ? "تحميل النموذج الكامل (70 ميجا)"
-                          : "Download full model (70 MB)"}
+                          ? "تحميل النموذج الكامل (68 ميجا)"
+                          : "Download full model (68 MB)"}
                     </button>
                   )}
 
@@ -2000,73 +1996,7 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                   />
                 </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 13.5, fontWeight: 750 }}>
-                      {strings.voiceMistakesTitle}
-                    </div>
-                    <div style={{ fontSize: 11.5, color: colors.textSubtle }}>
-                      {strings.voiceMistakesDesc}
-                    </div>
-                  </div>
-                  <SwitchControl
-                    checked={voiceMistakesEnabled}
-                    disabled={
-                      !tilawaState.isModelDownloaded || !voiceFollowEnabled
-                    }
-                    onChange={onVoiceMistakesChange}
-                    ariaLabel={strings.voiceMistakesTitle}
-                  />
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                  }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        fontSize: 13.5,
-                        fontWeight: FONT_WEIGHT.semibold,
-                      }}
-                    >
-                      {isAr
-                        ? "ملاحظات أحكام التجويد ومخارج الحروف"
-                        : "Tajweed & pronunciation notes"}
-                    </div>
-                    <div style={{ fontSize: 11.5, color: colors.textSubtle }}>
-                      {isAr
-                        ? "يفحص الحركات والشدّة والمد الواجب والغنّة والتفخيم والقلقلة لكل كلمة"
-                        : "Verifies harakat, shadda, obligatory madd, ghunna, tafkheem & qalqalah"}
-                    </div>
-                  </div>
-                  <SwitchControl
-                    checked={tilawaState.tajweedMistakesEnabled}
-                    disabled={!voiceMistakesEnabled}
-                    onChange={(next) => {
-                      tilawaEngine.setTajweedMistakesEnabled(next);
-                      quranRepo.saveVoiceTajweedEnabled(next);
-                    }}
-                    ariaLabel={
-                      isAr
-                        ? "تصحيح أحكام التجويد ومخارج الحروف"
-                        : "Tajweed & Pronunciation Detection"
-                    }
-                  />
-                </div>
-
-                {/* Highlight Opacity + Vibration Sliders */}
+                {/* Active Word Highlight Opacity Slider */}
                 <div
                   style={{ display: "flex", flexDirection: "column", gap: 6 }}
                 >
@@ -2101,46 +2031,6 @@ export const UnifiedSettingsModal: React.FC<UnifiedSettingsModalProps> = ({
                     }
                   />
                 </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                  }}
-                >
-                  <span style={{ fontSize: 13, fontWeight: 700 }}>
-                    {isAr
-                      ? `اهتزاز التنبيه عند الخطأ (${pctVib}%)`
-                      : `Haptic Mistake Vibration (${pctVib}%)`}
-                  </span>
-                  <SwitchControl
-                    checked={voiceVibrateEnabled}
-                    disabled={
-                      !tilawaState.isModelDownloaded || !voiceMistakesEnabled
-                    }
-                    onChange={(next) => {
-                      onVoiceVibrateChange(next);
-                      if (next) onPreviewVibration(voiceVibrateStrength);
-                    }}
-                    ariaLabel="Haptic vibration"
-                  />
-                </div>
-                {voiceVibrateEnabled && (
-                  <input
-                    type="range"
-                    className="qt-slider"
-                    min={15}
-                    max={100}
-                    value={pctVib}
-                    onChange={(e) => {
-                      const s = Number(e.target.value) / 100;
-                      onVoiceVibrateStrengthChange(s);
-                      onPreviewVibration(s);
-                    }}
-                  />
-                )}
               </section>
 
               {/* CARD 5: LOCATION, PRAYER TIMING VERIFICATION, OFFLINE CACHE & BACKUP */}

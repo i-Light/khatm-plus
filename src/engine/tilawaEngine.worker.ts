@@ -5,11 +5,6 @@ import { MODEL_REGISTRY } from "./tilawa-core/registry";
 import { BUNDLED_PHRASES } from "./tilawa-core/tilawa";
 import { ortBackend, type OrtModule } from "./tilawa-core/runtime/ort";
 import type { InferenceBackend, LoadedModel } from "./tilawa-core/runtime/model";
-import {
-  createWordVerifier,
-  type WordVerifier,
-  type WordVerifierSpec,
-} from "./tilawa-core/runtime/word-verifier";
 import type { TilawaSession } from "./tilawa-core/session";
 import { RecitationGuard } from "./recitation-guard";
 import type {
@@ -21,23 +16,26 @@ import type {
   WorkerPriorAyahRange,
 } from "./tilawaWorkerProtocol";
 
-const LIVE_ACQUIRE_MS = 200;
-const CALIBRATED_MIN_CONFIDENCE = 0.6;
+const MAX_WORKER_BACKLOG_SAMPLES = 32000; // 2.0 s at 16 kHz
 
 interface ManagedSession {
   sessionId: string;
   sess: TilawaSession;
   guard: RecitationGuard;
   unsub: () => void;
+  pcmQueue: Float32Array[];
+  queuedSamples: number;
+  sampleRate: number;
+  draining: boolean;
+  disposed: boolean;
 }
 
 let referenceIndex: ReferenceIndex | null = null;
 let referencePromise: Promise<ReferenceIndex> | null = null;
+const maxAyahBySurah = new Map<number, number>();
 
 let loadedTier: WorkerModelTierId | null = null;
 let trackerBackend: InferenceBackend | null = null;
-let verifierBackend: InferenceBackend | null = null;
-let wordVerifier: WordVerifier | null = null;
 let engine: ReturnType<typeof createEngine> | null = null;
 let activeThreads = 1;
 
@@ -71,21 +69,6 @@ async function warmupTrackerBackend(
   await backend.run(feeds);
 }
 
-async function warmupVerifierBackend(backend: InferenceBackend): Promise<void> {
-  await backend.run({
-    fbank: {
-      type: "float32",
-      data: new Float32Array(20 * 80),
-      dims: [1, 20, 80],
-    },
-    lengths: {
-      type: "int64",
-      data: BigInt64Array.from([20n]),
-      dims: [1],
-    },
-  });
-}
-
 async function ensureWorkerReferenceLoaded(
   origin: string,
   baseUrl: string
@@ -104,6 +87,13 @@ async function ensureWorkerReferenceLoaded(
     const text = await new Response(resp.body.pipeThrough(ds)).text();
     const parsed = JSON.parse(text);
     const idx = loadReferenceIndex(parsed);
+    maxAyahBySurah.clear();
+    for (const w of idx.words) {
+      if (w.end > w.start) {
+        const prev = maxAyahBySurah.get(w.surah) ?? 1;
+        if (w.ayah > prev) maxAyahBySurah.set(w.surah, w.ayah);
+      }
+    }
     referenceIndex = idx;
     return idx;
   })().catch((err) => {
@@ -122,11 +112,6 @@ async function releaseCurrentEngine(): Promise<void> {
     await trackerBackend.release().catch(() => {});
     trackerBackend = null;
   }
-  if (verifierBackend) {
-    await verifierBackend.release().catch(() => {});
-    verifierBackend = null;
-  }
-  wordVerifier = null;
   engine = null;
   loadedTier = null;
 }
@@ -134,6 +119,9 @@ async function releaseCurrentEngine(): Promise<void> {
 function disposeManagedSession(sessionId: string): void {
   const existing = sessions.get(sessionId);
   if (!existing) return;
+  existing.disposed = true;
+  existing.pcmQueue.length = 0;
+  existing.queuedSamples = 0;
   sessions.delete(sessionId);
   try {
     existing.unsub();
@@ -150,6 +138,9 @@ function disposeManagedSession(sessionId: string): void {
 async function endManagedSession(sessionId: string): Promise<void> {
   const existing = sessions.get(sessionId);
   if (!existing) return;
+  existing.disposed = true;
+  existing.pcmQueue.length = 0;
+  existing.queuedSamples = 0;
   sessions.delete(sessionId);
   try {
     await existing.sess.end();
@@ -168,151 +159,19 @@ async function endManagedSession(sessionId: string): Promise<void> {
   }
 }
 
-async function handleInit(
-  req: Extract<TilawaWorkerRequest, { type: "init" }>
-): Promise<TilawaWorkerInitResult> {
-  if (engine && referenceIndex && loadedTier === req.tierId) {
-    return {
-      loadedTier,
-      isWordVerifierReady: Boolean(wordVerifier),
-      numThreads: activeThreads,
-      crossOriginIsolated: Boolean(self.crossOriginIsolated),
-    };
-  }
-
-  if (engine && loadedTier !== req.tierId) {
-    await releaseCurrentEngine();
-  }
-
-  const tier =
-    MODEL_REGISTRY.tiers.find((t) => t.tier === req.tierId) ??
-    MODEL_REGISTRY.tiers[0];
-  if (!tier) {
-    throw new Error(`Unknown Tilawa model tier: ${req.tierId}`);
-  }
-
-  ort.env.wasm.wasmPaths = `${req.origin}${req.baseUrl}ort/`;
-  // Ticket 02 + Rollup ES Worker safety: 1 SIMD thread inside our Dedicated Web Worker runs on its own CPU core
-  // (~50 ms per 320 ms audio shift = 6x faster than real-time) with 0 main-thread UI impact and 0 nested em-pthread deadlock.
-  ort.env.wasm.numThreads = 1;
-  activeThreads = 1;
-
-  const modelBytes = new Uint8Array(req.modelBuffer);
-  const verifierBytes = req.verifierBuffer
-    ? new Uint8Array(req.verifierBuffer)
-    : null;
-  const vSpec: WordVerifierSpec | undefined = MODEL_REGISTRY.verifier;
-
-  const [b, loadedV, ref] = await Promise.all([
-    (async () => {
-      const created = await ortBackend(
-        ort as unknown as OrtModule,
-        modelBytes,
-        "onnxruntime-web/wasm",
-        {
-          executionProviders: ["wasm"],
-          intraOpNumThreads: 1,
-        }
-      );
-      await warmupTrackerBackend(created, tier.manifest);
-      return created;
-    })(),
-    (async (): Promise<{
-      vb: InferenceBackend;
-      verifier: WordVerifier;
-    } | null> => {
-      if (
-        !verifierBytes ||
-        !vSpec ||
-        vSpec.inventory !== tier.manifest.inventory
-      ) {
-        return null;
-      }
-      try {
-        // Keep the compact 2.3 MB WordMicroscope on 1 intra-op thread so it never contends with Zipformer pthreads.
-        const vb = await ortBackend(
-          ort as unknown as OrtModule,
-          verifierBytes,
-          "onnxruntime-web/wasm",
-          {
-            executionProviders: ["wasm"],
-            intraOpNumThreads: 1,
-          }
-        );
-        await warmupVerifierBackend(vb);
-        return {
-          vb,
-          verifier: createWordVerifier(vSpec, vb),
-        };
-      } catch {
-        return null;
-      }
-    })(),
-    ensureWorkerReferenceLoaded(req.origin, req.baseUrl),
-  ]);
-
-  trackerBackend = b;
-  verifierBackend = loadedV?.vb ?? null;
-  wordVerifier = loadedV?.verifier ?? null;
-  loadedTier = req.tierId;
-
-  const loadedModel: LoadedModel = {
-    manifest: tier.manifest,
-    backend: b,
-    supported: tier.supported,
-    ...(wordVerifier ? { wordVerifier } : {}),
-  };
-
-  engine = createEngine({
-    reference: ref,
-    phrases: BUNDLED_PHRASES,
-    model: loadedModel,
-    asyncWordVerification: true,
-    info: {
-      modelRelease: tier.version,
-      modelSha256: tier.sha256,
-      tier: tier.tier,
-      backend: "onnxruntime-web/wasm-worker",
-    },
-  });
-
-  return {
-    loadedTier,
-    isWordVerifierReady: Boolean(wordVerifier),
-    numThreads: activeThreads,
-    crossOriginIsolated: Boolean(self.crossOriginIsolated),
-  };
-}
-
-function handleStartSession(
-  req: Extract<TilawaWorkerRequest, { type: "startSession" }>
-): void {
-  if (!engine || !referenceIndex) {
-    throw new Error("Worker engine not initialized");
-  }
-
-  disposeManagedSession(req.sessionId);
-
-  const ctx: WorkerListeningContext = req.ctx;
+function resolveContextParameters(ctx: WorkerListeningContext): {
+  surahId: number;
+  anchorAyah: number;
+  prior: { surah: number; ayah: number; weight: number };
+  ranges: WorkerPriorAyahRange[];
+  allowedSet: Set<number> | null;
+} {
   const surahId = Math.max(1, Math.min(114, ctx.surahId || 1));
-  const surahWords = referenceIndex.words.filter(
-    (w) => w.surah === surahId && w.end > w.start
-  );
-  const maxSurahAyah =
-    surahWords.length > 0 ? surahWords[surahWords.length - 1]!.ayah : 1;
+  const maxSurahAyah = maxAyahBySurah.get(surahId) ?? 286;
   const anchorAyah = Math.max(
     1,
     Math.min(maxSurahAyah, ctx.anchorAyah || ctx.fromAyah || 1)
   );
-  const fromAyah = Math.max(
-    1,
-    Math.min(maxSurahAyah, ctx.fromAyah ?? anchorAyah)
-  );
-  const toAyah = Math.max(
-    fromAyah,
-    Math.min(maxSurahAyah, ctx.toAyah ?? maxSurahAyah)
-  );
-
   const prior = { surah: surahId, ayah: anchorAyah, weight: 1 };
   const ranges: WorkerPriorAyahRange[] =
     ctx.priorRanges && ctx.priorRanges.length > 0
@@ -334,33 +193,117 @@ function handleStartSession(
             : [surahId]
         );
 
-  const enablePronunciation = req.disablePronunciation
-    ? false
-    : req.tajweedMistakesEnabled;
+  return { surahId, anchorAyah, prior, ranges, allowedSet };
+}
 
-  const policy = {
-    confirm: { after: "next-word" as const },
-    minConfidence: CALIBRATED_MIN_CONFIDENCE,
-    countSelfCorrections: false,
-    pronunciation: enablePronunciation,
-    asyncWordVerification: true,
-    acquireMs: LIVE_ACQUIRE_MS,
-    prior,
-    priorRange: { ranges, weight: 0.92 },
+async function handleInit(
+  req: Extract<TilawaWorkerRequest, { type: "init" }>
+): Promise<TilawaWorkerInitResult> {
+  if (engine && referenceIndex && loadedTier === req.tierId) {
+    return {
+      loadedTier,
+      isWordVerifierReady: false,
+      numThreads: activeThreads,
+      crossOriginIsolated: Boolean(self.crossOriginIsolated),
+    };
+  }
+
+  if (engine && loadedTier !== req.tierId) {
+    await releaseCurrentEngine();
+  }
+
+  const tier =
+    MODEL_REGISTRY.tiers.find((t) => t.tier === req.tierId) ??
+    MODEL_REGISTRY.tiers[0];
+  if (!tier) {
+    throw new Error(`Unknown Tilawa model tier: ${req.tierId}`);
+  }
+
+  ort.env.wasm.wasmPaths = `${req.origin}${req.baseUrl}ort/`;
+  // 1 SIMD thread inside our Dedicated Web Worker runs on its own CPU core with zero main-thread UI cost
+  // and zero nested Emscripten pthread chunk deadlock.
+  ort.env.wasm.numThreads = 1;
+  activeThreads = 1;
+
+  const modelBytes = new Uint8Array(req.modelBuffer);
+
+  const [b, ref] = await Promise.all([
+    (async () => {
+      const created = await ortBackend(
+        ort as unknown as OrtModule,
+        modelBytes,
+        "onnxruntime-web/wasm",
+        {
+          executionProviders: ["wasm"],
+          intraOpNumThreads: 1,
+        }
+      );
+      await warmupTrackerBackend(created, tier.manifest);
+      return created;
+    })(),
+    ensureWorkerReferenceLoaded(req.origin, req.baseUrl),
+  ]);
+
+  trackerBackend = b;
+  loadedTier = req.tierId;
+
+  const loadedModel: LoadedModel = {
+    manifest: tier.manifest,
+    backend: b,
+    supported: tier.supported,
   };
 
-  // Use latched `startFreeRecitation` by default so reciting from ANY visible ayah on the page/Wird locks
-  // immediately and latches from that exact starting word—eliminating false "missing words" above the reader's start!
-  const sess = ctx.strictDeclaredPassage
-    ? engine.startMemorization({ surah: surahId, fromAyah, toAyah }, policy)
-    : engine.startFreeRecitation(policy);
+  engine = createEngine({
+    reference: ref,
+    phrases: BUNDLED_PHRASES,
+    model: loadedModel,
+    info: {
+      modelRelease: tier.version,
+      modelSha256: tier.sha256,
+      tier: tier.tier,
+      backend: "onnxruntime-web/wasm-worker-follow",
+    },
+  });
+
+  return {
+    loadedTier,
+    isWordVerifierReady: false,
+    numThreads: activeThreads,
+    crossOriginIsolated: Boolean(self.crossOriginIsolated),
+  };
+}
+
+function handleStartSession(
+  req: Extract<TilawaWorkerRequest, { type: "startSession" }>
+): void {
+  if (!engine || !referenceIndex) {
+    throw new Error("Worker engine not initialized");
+  }
+
+  disposeManagedSession(req.sessionId);
+
+  const { surahId, anchorAyah, prior, ranges, allowedSet } =
+    resolveContextParameters(req.ctx);
+
+  const sess = engine.startFreeRecitation({
+    trackingOnly: true,
+    fastFollow: true,
+    pronunciation: false,
+    acquireMs: 0,
+    allowedSurahs: allowedSet,
+    prior,
+    priorRange: { ranges, weight: 0.92 },
+  });
 
   const guard = new RecitationGuard(referenceIndex.words, {
     surah: allowedSet,
+    pureFollowing: true,
+    viewportAnchor: { surah: surahId, ayah: anchorAyah },
   });
 
   const unsub = sess.subscribe((rawEv) => {
     if (sessions.get(req.sessionId)?.sess !== sess) return;
+    if (rawEv.type === "checker") return;
     let guarded: EngineEvent[];
     try {
       guarded = guard.push(rawEv);
@@ -381,12 +324,91 @@ function handleStartSession(
     sess,
     guard,
     unsub,
+    pcmQueue: [],
+    queuedSamples: 0,
+    sampleRate: 16000,
+    draining: false,
+    disposed: false,
   });
+}
+
+function handleUpdateContext(
+  req: Extract<TilawaWorkerRequest, { type: "updateContext" }>
+): void {
+  const s = sessions.get(req.sessionId);
+  if (!s || s.disposed) return;
+  const { surahId, anchorAyah, prior, ranges, allowedSet } =
+    resolveContextParameters(req.ctx);
+  s.guard.setAllowedSurahs(allowedSet);
+  s.guard.setViewportAnchor({ surah: surahId, ayah: anchorAyah });
+  s.sess.updateTrackingContext?.({
+    allowedSurahs: allowedSet,
+    prior,
+    priorRange: { ranges, weight: 0.92 },
+  });
+}
+
+async function drainManagedAudio(s: ManagedSession): Promise<void> {
+  if (s.draining || s.disposed) return;
+  s.draining = true;
+  try {
+    while (!s.disposed && s.pcmQueue.length > 0 && sessions.get(s.sessionId) === s) {
+      let chunk: Float32Array;
+      if (s.pcmQueue.length === 1) {
+        chunk = s.pcmQueue.shift()!;
+        s.queuedSamples = 0;
+      } else {
+        const total = s.queuedSamples;
+        chunk = new Float32Array(total);
+        let offset = 0;
+        for (const part of s.pcmQueue) {
+          chunk.set(part, offset);
+          offset += part.length;
+        }
+        s.pcmQueue.length = 0;
+        s.queuedSamples = 0;
+      }
+      await s.sess.pushAudio(chunk, s.sampleRate);
+    }
+  } catch {
+    // ignore disposed or transient push errors
+  } finally {
+    s.draining = false;
+    if (!s.disposed && s.pcmQueue.length > 0 && sessions.get(s.sessionId) === s) {
+      void drainManagedAudio(s);
+    }
+  }
+}
+
+function enqueueSessionPcm(
+  s: ManagedSession,
+  pcm: Float32Array,
+  sampleRate: number
+): void {
+  if (s.disposed || pcm.length === 0) return;
+  s.sampleRate = sampleRate;
+  s.pcmQueue.push(pcm);
+  s.queuedSamples += pcm.length;
+  while (s.queuedSamples > MAX_WORKER_BACKLOG_SAMPLES && s.pcmQueue.length > 1) {
+    const dropped = s.pcmQueue.shift()!;
+    s.queuedSamples -= dropped.length;
+  }
 }
 
 self.onmessage = async (ev: MessageEvent<TilawaWorkerRequest>) => {
   const req = ev.data;
-  if (!req || typeof req.id !== "number") return;
+  if (!req) return;
+
+  if (req.type === "pushAudioFast") {
+    const s = sessions.get(req.sessionId);
+    if (s && !s.disposed) {
+      enqueueSessionPcm(s, new Float32Array(req.pcmBuffer), req.sampleRate);
+      void drainManagedAudio(s);
+    }
+    return;
+  }
+
+  if (typeof req.id !== "number") return;
 
   try {
     switch (req.type) {
@@ -401,20 +423,15 @@ self.onmessage = async (ev: MessageEvent<TilawaWorkerRequest>) => {
         return;
       }
       case "updateContext": {
-        const s = sessions.get(req.sessionId);
-        if (s) {
-          s.guard.setAllowedSurahs(
-            req.allowedSurahs ? new Set(req.allowedSurahs) : null
-          );
-        }
+        handleUpdateContext(req);
         postToMain({ type: "response", id: req.id, ok: true });
         return;
       }
       case "pushAudio": {
         const s = sessions.get(req.sessionId);
-        if (s) {
-          const pcm = new Float32Array(req.pcmBuffer);
-          await s.sess.pushAudio(pcm, req.sampleRate);
+        if (s && !s.disposed) {
+          enqueueSessionPcm(s, new Float32Array(req.pcmBuffer), req.sampleRate);
+          await drainManagedAudio(s);
         }
         postToMain({ type: "response", id: req.id, ok: true });
         return;

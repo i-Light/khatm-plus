@@ -11,6 +11,9 @@ const JUMP_DISTANCE = 1e-3;
 /** The window spans this many ayahs before and after the bookmark's ayah. */
 const BACK_AYAHS = 2;
 const AHEAD_AYAHS = 2;
+const WIDE_BACK_AYAHS = 10;
+const WIDE_AHEAD_AYAHS = 8;
+const MAX_WIDE_SIDE_PHONEMES = 2200;
 /**
  * Entering the next surah: reciters say a basmala between surahs, which the tracker hands to global search, so what
  * reaches a surah's end here (a takbir, a new passage) shouldn't slide into the next surah's opening.
@@ -66,6 +69,11 @@ export interface LocalSearchOptions {
    * restart, not an entry into the surah, which pays `SURAH_ENTRY`.
    */
   restartNoEntry?: boolean;
+  /**
+   * Live recitation following: span a page-scale window (`-10 .. +8` ayahs capped by `MAX_WIDE_SIDE_PHONEMES`) so
+   * multi-ayah repeats and skips anywhere on the visible Mushaf page snap locally in ~150 ms without losing lock.
+   */
+  wideWindow?: boolean;
 }
 
 export interface LocalSearch {
@@ -75,6 +83,8 @@ export interface LocalSearch {
   /** The search state, to rewind to with `restore`. */
   save(): unknown;
   restore(state: unknown): void;
+  /** Clear recent cost accumulator after a verified local jump so pre-jump hesitation does not keep `weak` elevated. */
+  resetRecent?(): void;
 }
 
 /**
@@ -91,6 +101,9 @@ export function createLocalSearch(
 ): LocalSearch {
   const counting = options.countMatches !== false;
   const consonants = options.countConsonants === true && counting;
+  const wide = options.wideWindow === true;
+  const backAyahs = wide ? WIDE_BACK_AYAHS : BACK_AYAHS;
+  const aheadAyahs = wide ? WIDE_AHEAD_AYAHS : AHEAD_AYAHS;
   const passage = options.passage;
   const ref = index.phonemes;
   const ayahOfWord: number[] = [];
@@ -128,8 +141,16 @@ export function createLocalSearch(
     const a = ayahOf(offset);
     if (a === ayah) return;
     ayah = a;
-    const newLo = ayahStart[Math.max(0, a - BACK_AYAHS)];
-    const newHi = ayahEnd[Math.min(ayahEnd.length - 1, a + AHEAD_AYAHS)];
+    let loA = Math.max(0, a - backAyahs);
+    let hiA = Math.min(ayahEnd.length - 1, a + aheadAyahs);
+    if (wide) {
+      const minBackA = Math.max(0, a - 1);
+      while (loA < minBackA && offset - ayahStart[loA] > MAX_WIDE_SIDE_PHONEMES) loA++;
+      const minAheadA = Math.min(ayahEnd.length - 1, a + 1);
+      while (hiA > minAheadA && ayahEnd[hiA] - offset > MAX_WIDE_SIDE_PHONEMES) hiA--;
+    }
+    const newLo = ayahStart[loA];
+    const newHi = ayahEnd[hiA];
     const c = new Float64Array(newHi - newLo + 1).fill(Infinity);
     const o = new Int32Array(c.length);
     const e = new Int32Array(c.length);
@@ -207,7 +228,10 @@ export function createLocalSearch(
           if (from !== best && from < jumpsTo && wordStarts.has(from)) {
             // refinements.restartNoEntry: back to the first word of the surah the search is in is a restart, no entry.
             const enter = entry(at - 1) && !(options.restartNoEntry && !crossing(from)) ? entry(at - 1) : 0;
-            const j = base + JUMP_COST + Math.abs(from - best) * JUMP_DISTANCE + s - entry(at - 1) + enter + (entry(at - 1) ? 0 : crossing(from));
+            const distPenalty = wide
+              ? Math.min(0.75 * UNIT, Math.abs(from - best) * 0.025)
+              : Math.abs(from - best) * JUMP_DISTANCE;
+            const j = base + JUMP_COST + distPenalty + s - entry(at - 1) + enter + (entry(at - 1) ? 0 : crossing(from));
             if (j < bc) {
               bc = j;
               bo = from;
@@ -275,6 +299,9 @@ export function createLocalSearch(
       };
       ({ lo, cost, origin, edits, matches, consonantHits, previous, best, ayah } = s);
       recent.splice(0, recent.length, ...s.recent);
+    },
+    resetRecent() {
+      recent.length = 0;
     },
   };
 }

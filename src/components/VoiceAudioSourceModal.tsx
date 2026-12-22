@@ -552,65 +552,6 @@ export const VoiceAudioSourceModal: React.FC<VoiceAudioSourceModalProps> = ({
           </div>
         )}
 
-        {/* On-Device Tajweed & Pronunciation Mode Toggle */}
-        <div
-          style={{
-            borderRadius: RADIUS.card,
-            backgroundColor: colors.pillBackground,
-            border: `1px solid ${
-              tilawaState.tajweedMistakesEnabled
-                ? colors.accentEmerald
-                : colors.pillBorder
-            }`,
-            padding: "10px 12px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div
-              style={{
-                fontSize: 13,
-                fontWeight: FONT_WEIGHT.semibold,
-                color: colors.textPrimary,
-              }}
-            >
-              {isAr
-                ? "ملاحظات التجويد والحركات"
-                : "Tajweed & vowel check"}
-            </div>
-            <div
-              style={{
-                fontSize: 11.5,
-                color: colors.textSecondary,
-                marginTop: 2,
-              }}
-            >
-              {isAr
-                ? "ينبه على الحركات والشدة والمد والغنة والقلقلة"
-                : "Checks vowels, shadda, madd, ghunna & qalqalah"}
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            data-testid="voice-modal-tajweed-v5-switch"
-            aria-checked={tilawaState.tajweedMistakesEnabled}
-            onClick={() =>
-              tilawaEngine.setTajweedMistakesEnabled(
-                !tilawaState.tajweedMistakesEnabled
-              )
-            }
-            className={`qt-switch ${
-              tilawaState.tajweedMistakesEnabled ? "checked" : ""
-            }`}
-          >
-            <span className="qt-switch-thumb" />
-          </button>
-        </div>
-
         {/* Action Buttons */}
         <div
           style={{
@@ -629,7 +570,7 @@ export const VoiceAudioSourceModal: React.FC<VoiceAudioSourceModalProps> = ({
               flex: 1.5,
               height: 44,
               borderRadius: 13,
-              background: `linear-gradient(135deg, ${colors.accentEmerald}, #059669)`,
+              backgroundColor: colors.accentEmerald,
               color: "#FFFFFF",
               fontSize: 13.2,
               fontWeight: 850,
