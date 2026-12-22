@@ -147,9 +147,10 @@ export class RecitationGuard {
         if (this.ayahFirst.has(to) && da <= 10) return true;
       }
       // Immediate snap onto an earlier ayah's opening word (intentional verse-start review).
-      if (d < 0 && sameSurah && this.ayahFirst.has(to) && da >= -12) return true;
-      // Tracker already verified >= 2 contiguous words at the new destination inside the same Surah — no double FAR_CONFIRM delay!
-      if (sameSurah && runStart !== undefined && to - runStart >= 1 && Math.abs(da) <= 15) {
+      if (d < 0 && sameSurah && this.ayahFirst.has(to) && da >= -18) return true;
+      // Tracker already verified >= 2 contiguous words at the new destination inside the active Surah or Wird scope — no double FAR_CONFIRM delay!
+      const inScopedSurah = sameSurah || (this.allowedSurahs !== null && this.allowedSurahs.has(toW.surah));
+      if (inScopedSurah && runStart !== undefined && to - runStart >= 1) {
         return true;
       }
       // Smooth consecutive Surah transition (e.g. finishing a Surah into the next Surah's opening).
@@ -161,7 +162,7 @@ export class RecitationGuard {
         this.viewportAnchor &&
         (this.ayahFirst.has(to) || (runStart !== undefined && to - runStart >= 1)) &&
         toW.surah === this.viewportAnchor.surah &&
-        Math.abs(toW.ayah - this.viewportAnchor.ayah) <= 8
+        Math.abs(toW.ayah - this.viewportAnchor.ayah) <= 18
       ) {
         return true;
       }

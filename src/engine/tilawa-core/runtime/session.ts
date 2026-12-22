@@ -335,17 +335,17 @@ export function createEngine(options: EngineOptions): Engine {
           pendingPushes = Math.max(0, pendingPushes - 1);
           if (trackingOnly) {
             const e = await listener.push(samples, sampleRate);
-            if (e) {
-              return emit(tracker.push(e));
-            }
-            if (pendingPushes === 0 && samples.length <= 2400 && listener.peek && tracker.peek) {
+            const committed = e ? emit(tracker.push(e)) : [];
+            if (pendingPushes === 0 && samples.length <= 8000 && listener.peek && tracker.peek) {
               const preview = await listener.peek();
               if (preview) {
                 const previewOut = tracker.peek(preview);
-                if (previewOut.length) return emit(previewOut);
+                if (previewOut.length) {
+                  return committed.length ? [...committed, ...emit(previewOut)] : emit(previewOut);
+                }
               }
             }
-            return [];
+            return committed;
           }
           keepAudio(samples, sampleRate);
           const e = await listener.push(samples, sampleRate);

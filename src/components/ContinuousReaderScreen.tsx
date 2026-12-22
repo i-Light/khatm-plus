@@ -2787,36 +2787,38 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     tilawaState.isDownloadingModel ||
     hasVoiceError;
 
-  // Keep live voice tracker's viewport prior synchronized when the reader manually scrolls to a new page/verse while listening
+  // Keep live voice tracker's viewport prior synchronized strictly when the reader manually scrolls to a new page/verse while listening
   useEffect(() => {
     if (!tilawaState.isListening) return;
-    if (performance.now() - lastVoiceScrollIssuedAtRef.current < 450) return;
-    const activeW = tilawaState.activeWord;
+    if (performance.now() - lastVoiceScrollIssuedAtRef.current < 480) return;
+    const activeW = tilawaEngine.getState().activeWord;
     if (
       activeW &&
-      Date.now() - activeW.timestampMs < 950 &&
+      Date.now() - activeW.timestampMs < 1100 &&
       activeW.surah === currentReadingSurahId &&
-      Math.abs(activeW.ayah - currentReadingVerseNumber) <= 3
+      Math.abs(activeW.ayah - currentReadingVerseNumber) <= 4
     ) {
       return;
     }
     const timer = window.setTimeout(() => {
-      if (!tilawaEngine.getState().isListening) return;
+      const liveState = tilawaEngine.getState();
+      if (!liveState.isListening) return;
+      if (performance.now() - lastVoiceScrollIssuedAtRef.current < 480) return;
       const anchor = resolveTopVisibleAnchor();
       tilawaEngine.retargetListening(
         buildListeningContext(
           anchor.surahId,
           anchor.verseNumber,
-          tilawaEngine.getState().isFreeMode
+          liveState.isFreeMode
         )
       );
-    }, 180);
+    }, 110);
     return () => window.clearTimeout(timer);
   }, [
     tilawaState.isListening,
-    tilawaState.activeWord,
     currentReadingSurahId,
     currentReadingVerseNumber,
+    visibleMushafPage,
     resolveTopVisibleAnchor,
     buildListeningContext,
   ]);

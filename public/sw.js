@@ -1,4 +1,4 @@
-const CACHE_NAME = "quran-tajweed-offline-v7";
+const CACHE_NAME = "quran-tajweed-offline-v8";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());

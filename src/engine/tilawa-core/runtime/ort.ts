@@ -9,7 +9,10 @@ export interface OrtModule {
 }
 
 interface OrtSession {
-  run(feeds: Record<string, unknown>): Promise<Record<string, { type: string; data: unknown; dims: readonly number[] }>>;
+  run(
+    feeds: Record<string, unknown>,
+    fetches?: readonly string[],
+  ): Promise<Record<string, { type: string; data: unknown; dims: readonly number[] }>>;
   release?(): Promise<void>;
 }
 
@@ -17,10 +20,10 @@ export async function ortBackend(ort: OrtModule, model: string | Uint8Array, nam
   const session = await ort.InferenceSession.create(model, { graphOptimizationLevel: "all", ...options });
   return {
     name,
-    async run(feeds) {
+    async run(feeds, fetches) {
       const input: Record<string, unknown> = {};
       for (const [k, t] of Object.entries(feeds)) input[k] = new ort.Tensor(t.type, t.data, t.dims);
-      const out = await session.run(input);
+      const out = fetches && fetches.length > 0 ? await session.run(input, fetches) : await session.run(input);
       const res: Record<string, Tensor> = {};
       for (const [k, t] of Object.entries(out)) res[k] = { type: t.type as Tensor["type"], data: t.data as Tensor["data"], dims: t.dims };
       return res;

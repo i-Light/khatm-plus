@@ -859,4 +859,85 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
     expect(rahmanOut.at(-1)!.observed[0]!.word.surah).toBe(55);
     expect(rahmanOut.at(-1)!.observed[0]!.word.ayah).toBe(55);
   });
+
+  it("relocks immediately on scroll-to-recite (2:2 -> 2:255), voice-only 30-ayah jumps (2:255 -> 2:285), and 15-ayah short-verse pages even when a vowel edit breaks exact 5-grams", () => {
+    const index = getRefIndex();
+    const wordsOfAyah = (surah: number, ayah: number) =>
+      index.words.filter((w) => w.surah === surah && w.ayah === ayah && w.end > w.start);
+
+    let frame = 0;
+    const toEvidence = (phones: string): PhonemeEvidence => {
+      const phonemes = [...phones].map((p) => {
+        const item = { p, start: frame, end: frame + 1, conf: 0.94 };
+        frame += 2;
+        return item;
+      });
+      return { inventory: index.inventoryId, frameMs: 40, phonemes };
+    };
+
+    const tracker = createTracker(index, {
+      mode: "free",
+      fastFollow: true,
+      acquireMs: 0,
+      allowedSurahs: new Set([2]),
+      prior: { surah: 2, ayah: 2, weight: 1 },
+      priorRange: {
+        ranges: [{ from: { surah: 2, ayah: 1 }, to: { surah: 2, ayah: 286 } }],
+        weight: 0.92,
+      },
+    });
+    const guard = new RecitationGuard(index.words, {
+      surah: new Set([2]),
+      pureFollowing: true,
+      viewportAnchor: { surah: 2, ayah: 2 },
+    });
+    const pushGuarded = (phones: string): PositionEvent[] =>
+      tracker
+        .push(toEvidence(phones))
+        .flatMap((e) => guard.push(e))
+        .filter((e): e is PositionEvent => e.type === "position" && e.state === "locked");
+
+    // 1. Lock cleanly at 2:2 (ذَٰلِكَ ٱلْكِتَـٰبُ لَا رَيْبَ)
+    const a2 = wordsOfAyah(2, 2);
+    const lockA2 = pushGuarded(index.phonemes.slice(a2[0]!.start, a2[3]!.end));
+    expect(lockA2.at(-1)?.observed[0]?.word.ayah).toBe(2);
+
+    // 2. User scrolls down to 2:255 while mic stays live -> updateContext arms immediate global search without waiting 16 phonemes!
+    tracker.updateContext!({
+      allowedSurahs: new Set([2]),
+      prior: { surah: 2, ayah: 255, weight: 1 },
+    });
+    guard.setViewportAnchor({ surah: 2, ayah: 255 });
+
+    const a255 = wordsOfAyah(2, 255);
+    const scrollLock = pushGuarded(index.phonemes.slice(a255[0]!.start, a255[1]!.end));
+    expect(scrollLock.some((e) => e.observed[0]?.word.ayah === 255)).toBe(true);
+
+    // 3. Voice-only 30-ayah jump WITHOUT scrolling (`2:255` -> `2:285` آمن الرسول بما أنزل إليه)
+    const a285 = wordsOfAyah(2, 285);
+    const jump285 = pushGuarded(index.phonemes.slice(a285[0]!.start, a285[3]!.end));
+    expect(jump285.some((e) => e.observed[0]?.word.ayah === 285)).toBe(true);
+
+    // 4. Short-verse multi-ayah page (`26:15` when viewport top is `26:1`), with a mid-word vowel slant breaking 5-grams
+    const shuaraTracker = createTracker(index, {
+      mode: "free",
+      fastFollow: true,
+      acquireMs: 0,
+      allowedSurahs: new Set([26]),
+      prior: { surah: 26, ayah: 1, weight: 1 },
+      priorRange: {
+        ranges: [{ from: { surah: 26, ayah: 1 }, to: { surah: 26, ayah: 227 } }],
+        weight: 0.92,
+      },
+    });
+    const s26a15 = wordsOfAyah(26, 15);
+    const raw15 = index.phonemes.slice(s26a15[0]!.start, s26a15[1]!.end);
+    const mid = Math.min(2, raw15.length - 1);
+    const slanted15 =
+      raw15.slice(0, mid) + (raw15[mid] === "a" ? "u" : "a") + raw15.slice(mid + 1);
+    const out15 = shuaraTracker
+      .push(toEvidence(slanted15))
+      .filter((e): e is PositionEvent => e.type === "position");
+    expect(out15.some((e) => e.observed[0]?.word.ayah === 15)).toBe(true);
+  });
 });

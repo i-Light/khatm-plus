@@ -2613,39 +2613,51 @@ export class TilawaWebEngine {
           };
         }
       } else if (
-        !this.hasLockedInSession &&
         (trState === "acquiring" || trState === "ambiguous") &&
         ev.observed &&
         ev.observed.length > 0 &&
         ev.observed[0]?.word
       ) {
-        // Immediate Word-1/Word-2 cursor wake-up when top candidate cleanly fits the visible anchor ayah
+        // Immediate Word-1 cursor wake-up before first lock, or right after scrolling away from the old locked verse
         const top = ev.observed[0];
         const w = top.word;
         const ctx = this.activeContext;
-        const allowedMatch =
-          this.sessionAllowedSurahs === null ||
-          this.sessionAllowedSurahs.has(w.surah);
-        const nearVisibleAnchor =
+        const prevLock = this.lastLockedWord;
+        const scrolledAwayFromLock =
+          Boolean(prevLock) &&
           ctx !== null &&
-          w.surah === ctx.surahId &&
-          w.ayah >= ctx.anchorAyah - 2 &&
-          w.ayah <= ctx.anchorAyah + 8;
-        if (
-          allowedMatch &&
-          nearVisibleAnchor &&
-          (top.per ?? 1) <= 0.22 &&
-          (top.confidence ?? 0) >= 0.35
-        ) {
-          pos = {
-            surah: w.surah,
-            ayah: w.ayah,
-            word: w.word,
-            confidence: top.confidence ?? 0.5,
-            timestampMs: nowMs,
-            wordKey: `${w.surah}:${w.ayah}:${w.word}`,
-            provisional: true,
-          };
+          (prevLock!.surah !== ctx.surahId ||
+            Math.abs(prevLock!.ayah - ctx.anchorAyah) > 6);
+        if (!this.hasLockedInSession || scrolledAwayFromLock) {
+          const allowedMatch =
+            this.sessionAllowedSurahs === null ||
+            this.sessionAllowedSurahs.has(w.surah);
+          const nearVisibleAnchor =
+            ctx !== null &&
+            w.surah === ctx.surahId &&
+            w.ayah >= ctx.anchorAyah - 4 &&
+            w.ayah <= ctx.anchorAyah + 18;
+          const cleanViewportWake =
+            allowedMatch &&
+            nearVisibleAnchor &&
+            (top.per ?? 1) <= 0.24 &&
+            (top.confidence ?? 0) >= 0.2;
+          const cleanScopedWake =
+            !this.hasLockedInSession &&
+            allowedMatch &&
+            (top.per ?? 1) <= 0.18 &&
+            (top.confidence ?? 0) >= 0.28;
+          if (cleanViewportWake || cleanScopedWake) {
+            pos = {
+              surah: w.surah,
+              ayah: w.ayah,
+              word: w.word,
+              confidence: top.confidence ?? 0.5,
+              timestampMs: nowMs,
+              wordKey: `${w.surah}:${w.ayah}:${w.word}`,
+              provisional: true,
+            };
+          }
         }
       }
 

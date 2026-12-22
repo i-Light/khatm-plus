@@ -36,6 +36,8 @@ export interface CenteredSurahLine {
   lineHeightPx: number;
   contentWidth: number;
   tokens: CenteredLineToken[];
+  wordKeySet: ReadonlySet<string>;
+  verseKeySet: ReadonlySet<string>;
 }
 
 let measureCanvas: HTMLCanvasElement | null = null;
@@ -311,6 +313,8 @@ export function buildCenteredSurahLines(
     );
 
     const placedTokens: CenteredLineToken[] = [];
+    const wordKeySet = new Set<string>();
+    const verseKeySet = new Set<string>();
     let currentOffset = 0;
     for (let i = firstIdx; i <= lastIdx; i++) {
       const rt = rawTokens[i];
@@ -319,6 +323,11 @@ export function buildCenteredSurahLines(
         rt.endWordIndex > rt.wordIndex
           ? `${rt.verse.surahId}:${rt.verse.verseNumber}:${rt.endWordIndex}`
           : undefined;
+      verseKeySet.add(rt.verse.verseKey);
+      if (!rt.isAyahEnd && rt.wordIndex > 0) {
+        wordKeySet.add(wordKey);
+        if (extraWordKey) wordKeySet.add(extraWordKey);
+      }
       placedTokens.push({
         verse: rt.verse,
         text: rt.text,
@@ -344,6 +353,8 @@ export function buildCenteredSurahLines(
       lineHeightPx,
       contentWidth: lineContentWidth,
       tokens: placedTokens,
+      wordKeySet,
+      verseKeySet,
     });
   };
 
@@ -448,8 +459,10 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
       if (!canvas || widthPx <= 0) return;
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(widthPx * dpr);
-      canvas.height = Math.round(rowHeight * dpr);
+      const targetW = Math.round(widthPx * dpr);
+      const targetH = Math.round(rowHeight * dpr);
+      if (canvas.width !== targetW) canvas.width = targetW;
+      if (canvas.height !== targetH) canvas.height = targetH;
 
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
@@ -734,6 +747,49 @@ export const TajweedCenteredLineRow: React.FC<TajweedCenteredLineRowProps> = Rea
         }}
       />
     );
+  },
+  (prev, next) => {
+    if (
+      prev.line !== next.line ||
+      prev.widthPx !== next.widthPx ||
+      prev.fontSizePx !== next.fontSizePx ||
+      prev.isDarkTheme !== next.isDarkTheme ||
+      prev.themeId !== next.themeId ||
+      prev.isTajweedEnabled !== next.isTajweedEnabled ||
+      prev.mistakeWordKeys !== next.mistakeWordKeys ||
+      prev.voiceHighlightOpacity !== next.voiceHighlightOpacity ||
+      prev.bookmarkedVerseNums !== next.bookmarkedVerseNums ||
+      prev.bookmarkedVerseKeys !== next.bookmarkedVerseKeys
+    ) {
+      return false;
+    }
+    if (prev.activeVoiceWordKey !== next.activeVoiceWordKey) {
+      const ws = next.line.wordKeySet;
+      const prevTouchesLine =
+        prev.activeVoiceWordKey !== null && ws.has(prev.activeVoiceWordKey);
+      const nextTouchesLine =
+        next.activeVoiceWordKey !== null && ws.has(next.activeVoiceWordKey);
+      if (prevTouchesLine || nextTouchesLine) return false;
+    }
+    if (prev.activeInspectedWordKey !== next.activeInspectedWordKey) {
+      const ws = next.line.wordKeySet;
+      const prevInsp =
+        Boolean(prev.activeInspectedWordKey) &&
+        ws.has(prev.activeInspectedWordKey!);
+      const nextInsp =
+        Boolean(next.activeInspectedWordKey) &&
+        ws.has(next.activeInspectedWordKey!);
+      if (prevInsp || nextInsp) return false;
+    }
+    if (prev.selectedVerseKey !== next.selectedVerseKey) {
+      const vs = next.line.verseKeySet;
+      const prevSel =
+        prev.selectedVerseKey !== null && vs.has(prev.selectedVerseKey);
+      const nextSel =
+        next.selectedVerseKey !== null && vs.has(next.selectedVerseKey);
+      if (prevSel || nextSel) return false;
+    }
+    return true;
   }
 );
 

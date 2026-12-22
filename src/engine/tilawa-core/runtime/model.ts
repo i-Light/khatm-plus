@@ -60,7 +60,7 @@ export interface Tensor {
 /** One ONNX session, whatever the runtime. */
 export interface InferenceBackend {
   readonly name: string;
-  run(feeds: Record<string, Tensor>): Promise<Record<string, Tensor>>;
+  run(feeds: Record<string, Tensor>, fetches?: readonly string[]): Promise<Record<string, Tensor>>;
   release(): Promise<void>;
 }
 

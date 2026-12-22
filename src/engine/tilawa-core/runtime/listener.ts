@@ -105,6 +105,10 @@ export function createListener(model: LoadedModel, options: ListenerOptions = {}
   let probs: number[] = [];
   const wantHeads = options.heads ?? !!options.posteriors;
   const subWindowPreview = !!options.subWindowPreview;
+  const stepFetches: readonly string[] | undefined = !wantHeads
+    ? ["log_probs", ...m.states.map((s) => `new_${s.name}`)]
+    : undefined;
+  const peekFetches: readonly string[] = ["log_probs"];
   let lastStepMs = 0;
   let lastPeekAvail = 0;
   /** Set at the first window whose outputs carry a v2 head. */
@@ -163,7 +167,10 @@ export function createListener(model: LoadedModel, options: ListenerOptions = {}
     const x = new Float32Array(m.window * m.fbank.mels);
     window.forEach((f, i) => x.set(f, i * m.fbank.mels));
     const t0 = performance.now();
-    const out = await model.backend.run({ x: { type: "float32", data: x, dims: [1, m.window, m.fbank.mels] }, ...states });
+    const out = await model.backend.run(
+      { x: { type: "float32", data: x, dims: [1, m.window, m.fbank.mels] }, ...states },
+      stepFetches,
+    );
     lastStepMs = performance.now() - t0;
     states = Object.fromEntries(m.states.map((s) => [s.name, out[`new_${s.name}`]]));
     const lp = out.log_probs.data as Float32Array;
@@ -252,15 +259,15 @@ export function createListener(model: LoadedModel, options: ListenerOptions = {}
   async function peek(): Promise<PhonemeEvidence | null> {
     if (!subWindowPreview) return null;
     const avail = feats.length - consumed;
-    if (avail >= m.window || avail < 23) return null;
-    if (lastStepMs > 130) return null;
-    if (lastStepMs > 75) {
-      if (avail < 29 || lastPeekAvail >= 25) return null;
+    if (avail >= m.window || avail < 15) return null;
+    if (lastStepMs > 125) return null;
+    if (lastStepMs > 68) {
+      if (avail < 21 || (lastPeekAvail > 0 && avail - lastPeekAvail < 12)) return null;
     } else {
-      if (avail < 25 || avail - lastPeekAvail < 10) return null;
+      if (lastPeekAvail > 0 && avail - lastPeekAvail < 9) return null;
     }
 
-    const nKeep = Math.min(8, Math.max(0, outputsFor(avail) - 1));
+    const nKeep = Math.min(8, Math.max(0, Math.min(Math.floor(avail / 4), outputsFor(avail + 4))));
     if (nKeep <= 0) return null;
     lastPeekAvail = avail;
 
@@ -270,11 +277,23 @@ export function createListener(model: LoadedModel, options: ListenerOptions = {}
       x.set(feats[consumed + i], i * mels);
     }
     if (avail < m.window) {
-      x.fill(m.fbank.padValue, avail * mels);
+      // Gently hold the latest real acoustic frame for up to 60 ms before silence padding
+      // so Zipformer right-context convolutions don't see an abrupt -23 dB silence cliff at the live edge.
+      const edgeFrame = feats[consumed + avail - 1];
+      const holdUntil = Math.min(m.window, avail + 6);
+      for (let i = avail; i < holdUntil; i++) {
+        x.set(edgeFrame, i * mels);
+      }
+      if (holdUntil < m.window) {
+        x.fill(m.fbank.padValue, holdUntil * mels);
+      }
     }
 
     const t0 = performance.now();
-    const out = await model.backend.run({ x: { type: "float32", data: x, dims: [1, m.window, mels] }, ...states });
+    const out = await model.backend.run(
+      { x: { type: "float32", data: x, dims: [1, m.window, mels] }, ...states },
+      peekFetches,
+    );
     lastStepMs = performance.now() - t0;
 
     const lp = out.log_probs.data as Float32Array;
