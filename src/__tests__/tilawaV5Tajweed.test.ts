@@ -729,11 +729,12 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
     expect((uncertainOut[0] as CheckerEvent).state).toBe("resolved");
   });
 
-  it("pure fastFollow mode locks on Word 1, advances on the 1st phoneme via peek(), jumps +/-6 ayahs locally, disambiguates Ar-Rahman refrains by viewport, and suppresses all checker events", () => {
+  it("pure fastFollow mode locks on Word 1, advances on the 1st phoneme via peek(), stays strictly sequential across mutashabihat, disambiguates Ar-Rahman refrains, and suppresses all checker events", () => {
     const index = getRefIndex();
     const tracker = createTracker(index, {
       mode: "free",
       fastFollow: true,
+      gatedJumps: true,
       acquireMs: 0,
       allowedSurahs: new Set([2]),
       prior: { surah: 2, ayah: 255, weight: 1 },
@@ -745,6 +746,7 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
     const guard = new RecitationGuard(index.words, {
       surah: new Set([2]),
       pureFollowing: true,
+      gatedJumps: true,
       viewportAnchor: { surah: 2, ayah: 255 },
     });
 
@@ -761,19 +763,21 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
       });
       return { inventory: index.inventoryId, frameMs: 40, phonemes };
     };
-    const pushPhones = (phones: string): PositionEvent[] => {
+    const pushEvents = (phones: string): EngineEvent[] => {
       const ev = toEvidence(phones, frame);
       frame += phones.length * 2;
-      return tracker
-        .push(ev)
-        .flatMap((e) => guard.push(e))
-        .filter((e): e is PositionEvent => e.type === "position" && e.state === "locked");
+      return tracker.push(ev).flatMap((e) => guard.push(e));
     };
+    const pushPhones = (phones: string): PositionEvent[] =>
+      pushEvents(phones).filter(
+        (e): e is PositionEvent => e.type === "position" && e.state === "locked"
+      );
 
     // 1a. Unique opening word on viewport (`67:1:1` تَبَارَكَ) locks authoritatively right inside Word 1!
     const mulkTracker = createTracker(index, {
       mode: "free",
       fastFollow: true,
+      gatedJumps: true,
       acquireMs: 0,
       allowedSurahs: new Set([67]),
       prior: { surah: 67, ayah: 1, weight: 1 },
@@ -812,20 +816,26 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
     const lock3 = pushPhones(w3Phones);
     expect(lock3.at(-1)!.observed[0]!.word).toEqual({ surah: 2, ayah: 255, word: 3 });
 
-    // 3. Multi-ayah forward skip (+5 ayahs to 2:260) snaps locally inside wideWindow without FAR_CONFIRM stall
-    const a260 = wordsOfAyah(2, 260);
-    const skipAheadOut = pushPhones(
-      index.phonemes.slice(a260[0]!.start, a260[1]!.end)
-    );
-    expect(skipAheadOut.some((e) => e.observed[0]?.word.ayah === 260)).toBe(true);
+    // 3. Continuous sequential reading through mutashabihat (2:255 -> 2:256) + mid-ayah self-correction repeat never auto-jumps or pops false proposals!
+    const allSequentialEvents: EngineEvent[] = [];
+    for (let wi = 3; wi < kursi.length; wi++) {
+      const w = kursi[wi]!;
+      allSequentialEvents.push(...pushEvents(index.phonemes.slice(w.start, w.end)));
+    }
+    const a256 = wordsOfAyah(2, 256);
+    for (let wi = 0; wi < 6; wi++) {
+      const w = a256[wi]!;
+      allSequentialEvents.push(...pushEvents(index.phonemes.slice(w.start, w.end)));
+    }
+    // Immediate 1-word mid-ayah repeat back 4 words inside 2:256 (`2:256:6 -> 2:256:2` إِكْرَاهَ) snaps cleanly
+    const repeatWord = a256[1]!;
+    const repeatOut = pushPhones(index.phonemes.slice(repeatWord.start, repeatWord.end));
+    expect(repeatOut.at(-1)?.observed[0]?.word).toEqual({ surah: 2, ayah: 256, word: 2 });
 
-    // 4. Multi-ayah backward repeat (-5 ayahs back to 2:255) snaps backward immediately
-    const repeatBackOut = pushPhones(
-      index.phonemes.slice(kursi[0]!.start, kursi[1]!.end)
-    );
-    expect(repeatBackOut.some((e) => e.observed[0]?.word.ayah === 255)).toBe(true);
+    // Zero false jump proposals during continuous sequential reading!
+    expect(allSequentialEvents.filter((e) => e.type === "jump_proposal")).toEqual([]);
 
-    // 5. Pure following guard drops 100% of checker events
+    // 4. Pure following guard drops 100% of checker events
     const suppressed = guard.push({
       type: "checker",
       v: 1,
@@ -838,10 +848,11 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
     });
     expect(suppressed).toEqual([]);
 
-    // 6. Same-Surah identical refrain disambiguation (Surah Ar-Rahman 55:55 vs 55:13) locks onto the visible viewport ayah (55:55)!
+    // 5. Same-Surah identical refrain disambiguation (Surah Ar-Rahman 55:55 vs 55:13) locks onto the visible viewport ayah (55:55) and stays sequential across 55:56 -> 55:57!
     const rahmanTracker = createTracker(index, {
       mode: "free",
       fastFollow: true,
+      gatedJumps: true,
       acquireMs: 0,
       allowedSurahs: new Set([55]),
       prior: { surah: 55, ayah: 55, weight: 1 },
@@ -850,17 +861,36 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
         weight: 0.92,
       },
     });
-    const r55 = wordsOfAyah(55, 55);
-    const refrainEv = toEvidence(index.phonemes.slice(r55[0]!.start, r55[2]!.end), 0);
-    const rahmanOut = rahmanTracker
-      .push(refrainEv)
-      .filter((e): e is PositionEvent => e.type === "position" && e.state === "locked");
-    expect(rahmanOut.length).toBeGreaterThan(0);
-    expect(rahmanOut.at(-1)!.observed[0]!.word.surah).toBe(55);
-    expect(rahmanOut.at(-1)!.observed[0]!.word.ayah).toBe(55);
+    let rFrame = 0;
+    const pushRahman = (surah: number, ayah: number) => {
+      const ws = wordsOfAyah(surah, ayah);
+      const out: EngineEvent[] = [];
+      for (const w of ws) {
+        const ph = index.phonemes.slice(w.start, w.end);
+        const ev = toEvidence(ph, rFrame);
+        rFrame += ph.length * 2;
+        out.push(...rahmanTracker.push(ev));
+      }
+      return out;
+    };
+    const r55Out = pushRahman(55, 55).filter(
+      (e): e is PositionEvent => e.type === "position" && e.state === "locked"
+    );
+    expect(r55Out.length).toBeGreaterThan(0);
+    expect(r55Out.at(-1)!.observed[0]!.word.ayah).toBe(55);
+
+    // Continuing through 55:56 and the identical refrain 55:57 stays strictly at 56 -> 57 (never teleports to 55:13 or 55:77!)
+    const r56Out = pushRahman(55, 56).filter(
+      (e): e is PositionEvent => e.type === "position" && e.state === "locked"
+    );
+    expect(r56Out.at(-1)!.observed[0]!.word.ayah).toBe(56);
+    const r57Out = pushRahman(55, 57).filter(
+      (e): e is PositionEvent => e.type === "position" && e.state === "locked"
+    );
+    expect(r57Out.at(-1)!.observed[0]!.word.ayah).toBe(57);
   });
 
-  it("relocks immediately on scroll-to-recite (2:2 -> 2:255), voice-only 30-ayah jumps (2:255 -> 2:285), and 15-ayah short-verse pages even when a vowel edit breaks exact 5-grams", () => {
+  it("never auto-jumps once locked in sequential reading: emits jump_proposal popup, auto-clears on continued sequential reading, mutes on dismiss, and jumps live on confirm", () => {
     const index = getRefIndex();
     const wordsOfAyah = (surah: number, ayah: number) =>
       index.words.filter((w) => w.surah === surah && w.ayah === ayah && w.end > w.start);
@@ -878,6 +908,7 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
     const tracker = createTracker(index, {
       mode: "free",
       fastFollow: true,
+      gatedJumps: true,
       acquireMs: 0,
       allowedSurahs: new Set([2]),
       prior: { surah: 2, ayah: 2, weight: 1 },
@@ -889,39 +920,152 @@ describe("Tilawa v5 Pronunciation & Tajweed Upgrade", () => {
     const guard = new RecitationGuard(index.words, {
       surah: new Set([2]),
       pureFollowing: true,
+      gatedJumps: true,
       viewportAnchor: { surah: 2, ayah: 2 },
     });
-    const pushGuarded = (phones: string): PositionEvent[] =>
-      tracker
-        .push(toEvidence(phones))
-        .flatMap((e) => guard.push(e))
-        .filter((e): e is PositionEvent => e.type === "position" && e.state === "locked");
+    const pushAll = (phones: string): EngineEvent[] =>
+      tracker.push(toEvidence(phones)).flatMap((e) => guard.push(e));
 
-    // 1. Lock cleanly at 2:2 (ذَٰلِكَ ٱلْكِتَـٰبُ لَا رَيْبَ)
+    // 1. Lock cleanly at 2:2 and build sequential momentum into 2:3
     const a2 = wordsOfAyah(2, 2);
-    const lockA2 = pushGuarded(index.phonemes.slice(a2[0]!.start, a2[3]!.end));
+    const a3 = wordsOfAyah(2, 3);
+    const lockA2 = pushAll(index.phonemes.slice(a2[0]!.start, a2.at(-1)!.end)).filter(
+      (e): e is PositionEvent => e.type === "position" && e.state === "locked"
+    );
     expect(lockA2.at(-1)?.observed[0]?.word.ayah).toBe(2);
 
-    // 2. User scrolls down to 2:255 while mic stays live -> updateContext arms immediate global search without waiting 16 phonemes!
+    const lockA3 = pushAll(index.phonemes.slice(a3[0]!.start, a3[3]!.end)).filter(
+      (e): e is PositionEvent => e.type === "position" && e.state === "locked"
+    );
+    expect(lockA3.at(-1)?.observed[0]?.word).toEqual({ surah: 2, ayah: 3, word: 4 });
+
+    // 2. Passive viewport scroll update (`updateContext` to 2:255) while already locked MUST NOT unlock or derail 2:3!
     tracker.updateContext!({
       allowedSurahs: new Set([2]),
       prior: { surah: 2, ayah: 255, weight: 1 },
     });
-    guard.setViewportAnchor({ surah: 2, ayah: 255 });
+    const stayOnA3 = pushAll(index.phonemes.slice(a3[4]!.start, a3[5]!.end)).filter(
+      (e): e is PositionEvent => e.type === "position" && e.state === "locked"
+    );
+    expect(stayOnA3.at(-1)?.observed[0]?.word).toEqual({ surah: 2, ayah: 3, word: 6 });
 
-    const a255 = wordsOfAyah(2, 255);
-    const scrollLock = pushGuarded(index.phonemes.slice(a255[0]!.start, a255[1]!.end));
-    expect(scrollLock.some((e) => e.observed[0]?.word.ayah === 255)).toBe(true);
-
-    // 3. Voice-only 30-ayah jump WITHOUT scrolling (`2:255` -> `2:285` آمن الرسول بما أنزل إليه)
+    // 3. Reciting a distant ayah (`2:285`, +282 ayahs away) MUST NOT auto-jump `locked` position; it must emit `jump_proposal`!
     const a285 = wordsOfAyah(2, 285);
-    const jump285 = pushGuarded(index.phonemes.slice(a285[0]!.start, a285[3]!.end));
-    expect(jump285.some((e) => e.observed[0]?.word.ayah === 285)).toBe(true);
+    const distantEvents1: EngineEvent[] = [];
+    for (let wi = 0; wi < 6; wi++) {
+      distantEvents1.push(
+        ...pushAll(index.phonemes.slice(a285[wi]!.start, a285[wi]!.end))
+      );
+    }
+    const lockedDuringUnconfirmed285 = distantEvents1.filter(
+      (e): e is PositionEvent =>
+        e.type === "position" && e.state === "locked" && e.observed[0]?.word.ayah === 285
+    );
+    expect(lockedDuringUnconfirmed285).toEqual([]);
 
-    // 4. Short-verse multi-ayah page (`26:15` when viewport top is `26:1`), with a mid-word vowel slant breaking 5-grams
+    const proposals285 = distantEvents1.filter((e) => e.type === "jump_proposal");
+    expect(proposals285.length).toBeGreaterThan(0);
+    const latestProp285 = proposals285.at(-1)!;
+    expect(latestProp285.type === "jump_proposal" && latestProp285.proposal?.targetAyah).toEqual({
+      surah: 2,
+      ayah: 285,
+    });
+
+    // 4. Resuming sequential reading on current ayah (`2:3:7`, `2:3:8`) auto-clears the popup (`proposal: null`)!
+    const resumeOut = [
+      ...pushAll(index.phonemes.slice(a3[6]!.start, a3[6]!.end)),
+      ...pushAll(index.phonemes.slice(a3[7]!.start, a3[7]!.end)),
+    ];
+    expect(
+      resumeOut.some((e) => e.type === "jump_proposal" && e.proposal === null)
+    ).toBe(true);
+    expect(
+      resumeOut.some(
+        (e) =>
+          e.type === "position" &&
+          e.state === "locked" &&
+          e.observed[0]?.word.surah === 2 &&
+          e.observed[0]?.word.ayah === 3
+      )
+    ).toBe(true);
+
+    // 5. Cross-Surah jump while scoped to Surah 2 (`67:1` Surah Al-Mulk): proposes `67:1`, dismiss mutes it, and confirm jumps live to `67:1`!
+    const mulk2 = wordsOfAyah(67, 2);
+    const mulk1 = wordsOfAyah(67, 1);
+    const crossSurahEvents: EngineEvent[] = [];
+    for (let wi = 0; wi < 6; wi++) {
+      crossSurahEvents.push(
+        ...pushAll(index.phonemes.slice(mulk1[wi]!.start, mulk1[wi]!.end))
+      );
+    }
+    // Zero unconfirmed auto-jumps to Surah 67!
+    expect(
+      crossSurahEvents.some(
+        (e) =>
+          e.type === "position" &&
+          e.state === "locked" &&
+          e.observed[0]?.word.surah === 67
+      )
+    ).toBe(false);
+    const mulkProposals = crossSurahEvents.filter((e) => e.type === "jump_proposal");
+    expect(mulkProposals.length).toBeGreaterThan(0);
+    const activeMulkProp = mulkProposals.at(-1)!;
+    expect(
+      activeMulkProp.type === "jump_proposal" && activeMulkProp.proposal?.targetAyah
+    ).toEqual({ surah: 67, ayah: 1 });
+
+    // User clicks Confirm ("Jump") -> immediately locks onto live word in Surah 67 (`67:1:6`) and follows `67:1:7..9 -> 67:2:1`!
+    guard.authorizeConfirmedJump(67);
+    const confirmedEvents = tracker.confirmProposedJump!().flatMap((e) => guard.push(e));
+    expect(
+      confirmedEvents.some((e) => e.type === "jump_proposal" && e.proposal === null)
+    ).toBe(true);
+    const confirmedLock = confirmedEvents.find(
+      (e): e is PositionEvent => e.type === "position" && e.state === "locked"
+    );
+    expect(confirmedLock?.observed[0]?.word).toEqual({ surah: 67, ayah: 1, word: 6 });
+
+    // Continues sequentially into the rest of 67:1 and 67:2!
+    tracker.updateContext!({ allowedSurahs: new Set([67]) });
+    for (let wi = 6; wi < mulk1.length; wi++) {
+      pushAll(index.phonemes.slice(mulk1[wi]!.start, mulk1[wi]!.end));
+    }
+    const nextAyahMulk = pushAll(
+      index.phonemes.slice(mulk2[0]!.start, mulk2[1]!.end)
+    ).filter((e): e is PositionEvent => e.type === "position" && e.state === "locked");
+    expect(nextAyahMulk.at(-1)?.observed[0]?.word.surah).toBe(67);
+    expect(nextAyahMulk.at(-1)?.observed[0]?.word.ayah).toBe(2);
+
+    // Clicking Dismiss ("Stay here") on a new distant proposal (`2:255`, disambiguated from `3:2` at word 8-9 `لَا تَأْخُذُهُۥ`) clears the proposal and mutes `2:255`!
+    const a255 = wordsOfAyah(2, 255);
+    const p255Events: EngineEvent[] = [];
+    for (let wi = 0; wi < 9; wi++) {
+      p255Events.push(
+        ...pushAll(index.phonemes.slice(a255[wi]!.start, a255[wi]!.end))
+      );
+    }
+    expect(
+      p255Events.some(
+        (e) =>
+          e.type === "jump_proposal" &&
+          e.proposal?.targetAyah.surah === 2 &&
+          e.proposal?.targetAyah.ayah === 255
+      )
+    ).toBe(true);
+    const dismissEv = tracker.dismissProposedJump!();
+    expect(dismissEv?.proposal).toBeNull();
+    // Continuing 2 more words of 2:255 right after Dismiss stays muted (zero re-popup spam)!
+    const mutedFollow = [
+      ...pushAll(index.phonemes.slice(a255[9]!.start, a255[9]!.end)),
+      ...pushAll(index.phonemes.slice(a255[10]!.start, a255[10]!.end)),
+    ];
+    expect(mutedFollow.filter((e) => e.type === "jump_proposal")).toEqual([]);
+
+    // 6. Short-verse initial acquisition (`26:15` when viewport top is `26:1`) still locks cleanly before first lock!
     const shuaraTracker = createTracker(index, {
       mode: "free",
       fastFollow: true,
+      gatedJumps: true,
       acquireMs: 0,
       allowedSurahs: new Set([26]),
       prior: { surah: 26, ayah: 1, weight: 1 },

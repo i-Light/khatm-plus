@@ -173,4 +173,22 @@ export interface CapabilityEvent {
   unsupported: ErrorClass[];
 }
 
-export type EngineEvent = PositionEvent | CheckerEvent | CapabilityEvent;
+export interface JumpProposal {
+  from: WordRef;
+  /** Stable opening Surah:Ayah of the detected distant passage for confirmation UI. */
+  targetAyah: { surah: number; ayah: number };
+  /** Latest live word reached inside the proposed passage while awaiting user confirmation. */
+  word: WordRef;
+  span: WordSpan;
+  confidence: number;
+  per: number;
+}
+
+export interface JumpProposalEvent {
+  type: "jump_proposal";
+  v: typeof EVENT_SCHEMA_VERSION;
+  timeMs: number;
+  proposal: JumpProposal | null;
+}
+
+export type EngineEvent = PositionEvent | CheckerEvent | CapabilityEvent | JumpProposalEvent;

@@ -22,6 +22,7 @@ interface ManagedSession {
   sessionId: string;
   sess: TilawaSession;
   guard: RecitationGuard;
+  allowedSurahs: ReadonlySet<number> | null;
   unsub: () => void;
   pcmQueue: Float32Array[];
   queuedSamples: number;
@@ -288,6 +289,7 @@ function handleStartSession(
   const sess = engine.startFreeRecitation({
     trackingOnly: true,
     fastFollow: true,
+    gatedJumps: true,
     pronunciation: false,
     acquireMs: 0,
     allowedSurahs: allowedSet,
@@ -298,6 +300,7 @@ function handleStartSession(
   const guard = new RecitationGuard(referenceIndex.words, {
     surah: allowedSet,
     pureFollowing: true,
+    gatedJumps: true,
     viewportAnchor: { surah: surahId, ayah: anchorAyah },
   });
 
@@ -323,6 +326,7 @@ function handleStartSession(
     sessionId: req.sessionId,
     sess,
     guard,
+    allowedSurahs: allowedSet,
     unsub,
     pcmQueue: [],
     queuedSamples: 0,
@@ -339,6 +343,7 @@ function handleUpdateContext(
   if (!s || s.disposed) return;
   const { surahId, anchorAyah, prior, ranges, allowedSet } =
     resolveContextParameters(req.ctx);
+  s.allowedSurahs = allowedSet;
   s.guard.setAllowedSurahs(allowedSet);
   s.guard.setViewportAnchor({ surah: surahId, ayah: anchorAyah });
   s.sess.updateTrackingContext?.({
@@ -346,6 +351,37 @@ function handleUpdateContext(
     prior,
     priorRange: { ranges, weight: 0.92 },
   });
+}
+
+function handleConfirmJump(sessionId: string): void {
+  const s = sessions.get(sessionId);
+  if (!s || s.disposed) return;
+  s.guard.authorizeConfirmedJump();
+  const events = s.sess.confirmProposedJump?.() ?? [];
+  for (const ev of events) {
+    if (ev.type === "position" && ev.state === "locked") {
+      const targetWord = ev.observed?.[0]?.word ?? ev.expected;
+      if (targetWord) {
+        if (s.allowedSurahs !== null && !s.allowedSurahs.has(targetWord.surah)) {
+          const expanded = new Set(s.allowedSurahs);
+          expanded.add(targetWord.surah);
+          s.allowedSurahs = expanded;
+          s.guard.setAllowedSurahs(expanded);
+        }
+        s.guard.setViewportAnchor({ surah: targetWord.surah, ayah: targetWord.ayah });
+        s.sess.updateTrackingContext?.({
+          allowedSurahs: s.allowedSurahs,
+          prior: { surah: targetWord.surah, ayah: targetWord.ayah, weight: 1 },
+        });
+      }
+    }
+  }
+}
+
+function handleDismissJump(sessionId: string): void {
+  const s = sessions.get(sessionId);
+  if (!s || s.disposed) return;
+  s.sess.dismissProposedJump?.();
 }
 
 async function drainManagedAudio(s: ManagedSession): Promise<void> {
@@ -433,6 +469,16 @@ self.onmessage = async (ev: MessageEvent<TilawaWorkerRequest>) => {
           enqueueSessionPcm(s, new Float32Array(req.pcmBuffer), req.sampleRate);
           await drainManagedAudio(s);
         }
+        postToMain({ type: "response", id: req.id, ok: true });
+        return;
+      }
+      case "confirmJump": {
+        handleConfirmJump(req.sessionId);
+        postToMain({ type: "response", id: req.id, ok: true });
+        return;
+      }
+      case "dismissJump": {
+        handleDismissJump(req.sessionId);
         postToMain({ type: "response", id: req.id, ok: true });
         return;
       }

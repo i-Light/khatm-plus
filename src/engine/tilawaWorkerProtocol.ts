@@ -54,6 +54,16 @@ export type TilawaWorkerRequest =
     }
   | {
       id: number;
+      type: "confirmJump";
+      sessionId: string;
+    }
+  | {
+      id: number;
+      type: "dismissJump";
+      sessionId: string;
+    }
+  | {
+      id: number;
       type: "endSession";
       sessionId: string;
     }

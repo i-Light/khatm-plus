@@ -45,7 +45,7 @@ import {
   SlidersGearIcon,
   VoiceWaveIcon,
 } from "./AppIcons";
-import { FONT_WEIGHT, RADIUS } from "../styles/tokens";
+import { FONT_WEIGHT, RADIUS, SPACING } from "../styles/tokens";
 import { UiIcon, type UiIconName } from "./UiIcons";
 import { studyRepo, type ReaderStudyMode } from "../data/studyRepository";
 import { hasRenewedNiyyahToday } from "../data/niyyahRewardsData";
@@ -1778,6 +1778,7 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     const isAuthoritativeLock =
       isSheikhDrivingFollow ||
       (tilawaState.trackingState === "locked" && !pos.provisional);
+    const priorLockedPos = lastLockedPosRef.current;
 
     if (isAuthoritativeLock) {
       lastLockedPosRef.current = pos;
@@ -1815,9 +1816,25 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
       }
 
       if (!inCurrentWird) {
-        // If user recited a completely different Surah in Free-Jump mode (e.g. from Home screen mic), exit Wird filter & follow them!
+        // Only auto-exit Wird on initial Free-Jump acquisition BEFORE locking inside the current Wird;
+        // once locked, distant cross-Surah jumps require explicit confirmation in the popup.
+        const prevLocked = priorLockedPos;
+        const hasLockedInsideWird =
+          prevLocked !== null &&
+          (prevLocked.surah !== pos.surah || prevLocked.ayah !== pos.ayah) &&
+          (wirdVerses.some(
+            (v) =>
+              v.surahId === prevLocked.surah &&
+              v.verseNumber === prevLocked.ayah
+          ) ||
+            peekVerses.some(
+              (v) =>
+                v.surahId === prevLocked.surah &&
+                v.verseNumber === prevLocked.ayah
+            ));
         if (
           tilawaState.isFreeMode &&
+          !hasLockedInsideWird &&
           (tilawaState.trackingState === "locked" || pos.confidence >= 0.42) &&
           pos.surah >= 1 &&
           pos.surah <= 114
@@ -1891,12 +1908,14 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     // 2. CROSS-SURAH NAVIGATION IN FREE SURAH MODE (Home Mic Free-Jump OR Auto-Advance to Next Surah!)
     if (pos.surah >= 1 && pos.surah <= 114 && pos.surah !== surahId) {
       if (pos.ayah > 0) {
-        const prev = lastLockedPosRef.current;
+        const prev = priorLockedPos;
         const finishedCurrentSurah =
           quranRepo.isAutoNextSurahEnabled() &&
           pos.surah === surahId + 1 &&
           pos.ayah <= 2 &&
-          (prev === null || prev.ayah >= Math.max(1, verses.length - 2));
+          prev !== null &&
+          prev.surah === surahId &&
+          prev.ayah >= Math.max(1, verses.length - 1);
         const freeJumpAllowed =
           tilawaState.isFreeMode &&
           (!isFreeSurahLockedRef.current || finishedCurrentSurah);
@@ -2448,7 +2467,11 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
   );
 
   const jumpToVerseDirect = useCallback(
-    (targetSurahId: number, targetVerseNum: number) => {
+    (
+      targetSurahId: number,
+      targetVerseNum: number,
+      options?: { fromVoiceConfirm?: boolean }
+    ) => {
       setAutoScrollActive(false);
       setVisibleMushafPage(null);
 
@@ -2490,12 +2513,19 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
           verseNumber: targetVerseNum,
         });
         if (tilawaState.isListening || tilawaState.isInitializing) {
+          const activeW = tilawaEngine.getState().activeWord;
+          const shouldResetLock =
+            !options?.fromVoiceConfirm &&
+            Boolean(activeW) &&
+            (activeW!.surah !== targetSurahId ||
+              Math.abs(activeW!.ayah - targetVerseNum) >= 2);
           tilawaEngine.retargetListening(
             buildListeningContext(
               targetSurahId,
               targetVerseNum,
               tilawaState.isFreeMode
-            )
+            ),
+            { resetLock: shouldResetLock }
           );
         }
         if (readerMode === "mushaf") {
@@ -2787,22 +2817,46 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
     tilawaState.isDownloadingModel ||
     hasVoiceError;
 
-  // Keep live voice tracker's viewport prior synchronized strictly when the reader manually scrolls to a new page/verse while listening
+  const handleConfirmVoiceJump = useCallback(() => {
+    const confirmed = tilawaEngine.confirmPendingJump();
+    if (!confirmed) return;
+    const navAyah =
+      confirmed.latestWord.surah === confirmed.targetSurah &&
+      confirmed.latestWord.ayah >= 1
+        ? confirmed.latestWord.ayah
+        : confirmed.targetAyah;
+    if (
+      confirmed.fromSurah !== confirmed.targetSurah ||
+      confirmed.fromAyah !== navAyah
+    ) {
+      setReturnOrigin(
+        (prev) =>
+          prev ?? {
+            surahId: confirmed.fromSurah || currentReadingSurahId,
+            verseNumber: confirmed.fromAyah || currentReadingVerseNumber,
+          }
+      );
+    }
+    jumpToVerseDirect(confirmed.targetSurah, navAyah, {
+      fromVoiceConfirm: true,
+    });
+  }, [
+    currentReadingSurahId,
+    currentReadingVerseNumber,
+    jumpToVerseDirect,
+  ]);
+
+  // Keep live voice tracker's viewport prior synchronized strictly BEFORE the first locked word;
+  // once locked in sequential reading, passive scrolling never retargets or unlocks the tracker.
   useEffect(() => {
     if (!tilawaState.isListening) return;
+    const initialActive = tilawaEngine.getState().activeWord;
+    if (initialActive && !initialActive.provisional) return;
     if (performance.now() - lastVoiceScrollIssuedAtRef.current < 480) return;
-    const activeW = tilawaEngine.getState().activeWord;
-    if (
-      activeW &&
-      Date.now() - activeW.timestampMs < 1100 &&
-      activeW.surah === currentReadingSurahId &&
-      Math.abs(activeW.ayah - currentReadingVerseNumber) <= 4
-    ) {
-      return;
-    }
     const timer = window.setTimeout(() => {
       const liveState = tilawaEngine.getState();
       if (!liveState.isListening) return;
+      if (liveState.activeWord && !liveState.activeWord.provisional) return;
       if (performance.now() - lastVoiceScrollIssuedAtRef.current < 480) return;
       const anchor = resolveTopVisibleAnchor();
       tilawaEngine.retargetListening(
@@ -5663,8 +5717,151 @@ export const ContinuousReaderScreen: React.FC<ContinuousReaderScreenProps> = ({
 
 
 
+      {/* Voice Jump Confirmation Popup — never jumps away from sequential reading until clicked */}
+      {tilawaState.isListening && tilawaState.pendingJump && (
+        <div
+          dir={isAr ? "rtl" : "ltr"}
+          role="dialog"
+          aria-live="polite"
+          data-testid="voice-jump-confirm-popup"
+          className="qt-pop-enter"
+          style={{
+            position: "fixed",
+            bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
+            left: SPACING.md,
+            right: SPACING.md,
+            margin: "0 auto",
+            width: "fit-content",
+            maxWidth: "min(460px, calc(100vw - 24px))",
+            zIndex: 52,
+            borderRadius: RADIUS.card,
+            backgroundColor: colors.cardSurface,
+            border: `1px solid ${colors.cardBorder}`,
+            padding: `${SPACING.sm + 2}px ${SPACING.md}px`,
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: SPACING.md,
+            boxShadow: colors.isDark
+              ? "0 12px 32px rgba(0, 0, 0, 0.5)"
+              : "0 10px 28px rgba(15, 23, 42, 0.14)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: SPACING.sm + 2,
+              flex: "1 1 200px",
+              minWidth: 0,
+            }}
+          >
+            <span
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: RADIUS.control,
+                backgroundColor: colors.pillBackground,
+                border: `1px solid ${colors.pillBorder}`,
+                color: colors.accentEmerald,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              <UiIcon name="compass" size={16} />
+            </span>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                className="tnum"
+                style={{
+                  color: colors.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FONT_WEIGHT.semibold,
+                  lineHeight: 1.35,
+                }}
+              >
+                {(() => {
+                  const targetInfo = quranRepo.getSurah(
+                    tilawaState.pendingJump.targetSurah
+                  );
+                  return strings.voiceJumpConfirmPrompt(
+                    strings.surahName(targetInfo),
+                    tilawaState.pendingJump.targetAyah
+                  );
+                })()}
+              </div>
+              <div
+                style={{
+                  color: colors.textSecondary,
+                  fontSize: 11.5,
+                  fontWeight: FONT_WEIGHT.regular,
+                  lineHeight: 1.35,
+                  marginTop: 2,
+                }}
+              >
+                {strings.voiceJumpConfirmSubtitle}
+              </div>
+            </div>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: SPACING.sm,
+              marginInlineStart: "auto",
+            }}
+          >
+            <button
+              type="button"
+              data-testid="voice-jump-dismiss-btn"
+              className="qt-tap-btn"
+              onClick={() => tilawaEngine.dismissPendingJump()}
+              style={{
+                padding: "6px 12px",
+                borderRadius: RADIUS.control,
+                backgroundColor: colors.pillBackground,
+                border: `1px solid ${colors.pillBorder}`,
+                color: colors.textPrimary,
+                fontSize: 12.5,
+                fontWeight: FONT_WEIGHT.medium,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {strings.voiceJumpStayAction}
+            </button>
+            <button
+              type="button"
+              data-testid="voice-jump-confirm-btn"
+              className="qt-tap-btn"
+              onClick={handleConfirmVoiceJump}
+              style={{
+                padding: "6px 14px",
+                borderRadius: RADIUS.control,
+                backgroundColor: colors.accentEmerald,
+                border: "none",
+                color: colors.onAccent,
+                fontSize: 12.5,
+                fontWeight: FONT_WEIGHT.semibold,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <span>{strings.voiceJumpConfirmAction}</span>
+              <UiIcon name="arrow-forward" size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Return-to-Origin Pill after jumping to a Cross-Quran or Root-Connected Verse */}
-      {returnOrigin &&
+      {!tilawaState.pendingJump &&
+        returnOrigin &&
         (returnOrigin.surahId !== currentReadingSurahId ||
           returnOrigin.verseNumber !== currentReadingVerseNumber) && (
           <div

@@ -1,4 +1,9 @@
-import type { CheckerEvent, EngineEvent, PositionEvent, WordRef } from "./tilawa-core/engine/index";
+import type {
+  CheckerEvent,
+  EngineEvent,
+  PositionEvent,
+  WordRef,
+} from "./tilawa-core/engine/index";
 
 /**
  * Calibrated v5 recitation guard between Tilawa's streaming engine and the Mushaf UI:
@@ -55,6 +60,7 @@ export class RecitationGuard {
   private readonly wordIdx = new Map<string, number>();
   private readonly ayahFirst = new Set<number>();
   private readonly ayahOf: number[] = [];
+  private readonly maxAyahBySurah = new Map<number, number>();
   /** Global word index of the shown position, null before the first lock. */
   private shown: number | null = null;
   /** Furthest global word index shown so far in this session. */
@@ -68,9 +74,12 @@ export class RecitationGuard {
   private readonly words: WordInfo[];
   /** Allowed surahs on screen; places outside `allowedSurahs` are ignored unless free-jump (`null`). */
   private allowedSurahs: ReadonlySet<number> | null = null;
-  /** Pure recitation following mode: suppresses all checker events and enables full-page instant navigation. */
+  /** Pure recitation following mode: suppresses all checker events. */
   private readonly pureFollowing: boolean;
-  /** Live visible viewport anchor ayah for instant scroll-and-recite relocks. */
+  /** Block all distant (>1 ayah / cross-Surah) moves until explicitly confirmed via `authorizeConfirmedJump()`. */
+  private readonly gatedJumps: boolean;
+  private jumpAuthorizedOnce = false;
+  /** Live visible viewport anchor ayah for initial lock disambiguation. */
   private viewportAnchor: { surah: number; ayah: number } | null = null;
 
   constructor(
@@ -78,16 +87,20 @@ export class RecitationGuard {
     options: {
       surah?: number | ReadonlySet<number> | null;
       pureFollowing?: boolean;
+      gatedJumps?: boolean;
       viewportAnchor?: { surah: number; ayah: number } | null;
     } = {},
   ) {
     this.words = words;
     this.pureFollowing = options.pureFollowing === true;
+    this.gatedJumps = options.gatedJumps ?? this.pureFollowing;
     this.viewportAnchor = options.viewportAnchor ?? null;
     this.setAllowedSurahs(options.surah);
     let a = -1;
     words.forEach((w, i) => {
       this.wordIdx.set(`${w.surah}:${w.ayah}:${w.word}`, i);
+      const prevMax = this.maxAyahBySurah.get(w.surah) ?? 0;
+      if (w.ayah > prevMax) this.maxAyahBySurah.set(w.surah, w.ayah);
       const prev = words[i - 1];
       if (!prev || prev.surah !== w.surah || prev.ayah !== w.ayah) {
         a++;
@@ -112,6 +125,20 @@ export class RecitationGuard {
     this.viewportAnchor = anchor ?? null;
   }
 
+  authorizeConfirmedJump(targetSurah?: number): void {
+    this.jumpAuthorizedOnce = true;
+    this.far = null;
+    if (
+      targetSurah !== undefined &&
+      this.allowedSurahs !== null &&
+      !this.allowedSurahs.has(targetSurah)
+    ) {
+      const expanded = new Set(this.allowedSurahs);
+      expanded.add(targetSurah);
+      this.allowedSurahs = expanded;
+    }
+  }
+
   private idx(w: WordRef | null | undefined): number | undefined {
     return w ? this.wordIdx.get(`${w.surah}:${w.ayah}:${w.word}`) : undefined;
   }
@@ -121,6 +148,7 @@ export class RecitationGuard {
     this.maxShown = -1;
     this.far = null;
     this.lostLock = false;
+    this.jumpAuthorizedOnce = false;
     this.tracked.clear();
     this.blockedSurahIds.clear();
   }
@@ -128,6 +156,7 @@ export class RecitationGuard {
   push(ev: EngineEvent): EngineEvent[] {
     if (ev.type === "position") return this.position(ev);
     if (ev.type === "checker") return this.pureFollowing ? [] : this.checker(ev);
+    if (ev.type === "jump_proposal") return [ev];
     return [ev];
   }
 
@@ -136,6 +165,25 @@ export class RecitationGuard {
     const fromW = this.words[from];
     const toW = this.words[to];
     const sameSurah = fromW?.surah === toW?.surah;
+
+    if (this.pureFollowing && this.gatedJumps && fromW && toW) {
+      if (sameSurah) {
+        const da = toW.ayah - fromW.ayah;
+        if (da === 0 || da === 1) return true;
+        if (da === -1 && from - to <= 28) return true;
+        return false;
+      }
+      const maxAy = this.maxAyahBySurah.get(fromW.surah) ?? 1;
+      if (
+        toW.surah === fromW.surah + 1 &&
+        fromW.ayah >= Math.max(1, maxAy - 1) &&
+        toW.ayah <= 2 &&
+        toW.word <= 4
+      ) {
+        return true;
+      }
+      return false;
+    }
 
     if (this.pureFollowing && toW) {
       const da = this.ayahOf[to] - this.ayahOf[from];
@@ -227,6 +275,26 @@ export class RecitationGuard {
     const at = this.idx(ev.observed[0]?.word ?? ev.expected);
     if (at === undefined) return [ev];
 
+    if (this.jumpAuthorizedOnce) {
+      this.jumpAuthorizedOnce = false;
+      const targetSurah = this.words[at].surah;
+      if (this.allowedSurahs !== null && !this.allowedSurahs.has(targetSurah)) {
+        const expanded = new Set(this.allowedSurahs);
+        expanded.add(targetSurah);
+        this.allowedSurahs = expanded;
+      }
+      const prev = this.shown;
+      this.far = null;
+      this.lostLock = false;
+      this.shown = at;
+      if (at > this.maxShown) this.maxShown = at;
+      const out: EngineEvent[] = [ev];
+      if (prev !== null) {
+        out.push(...this.review(prev, at, this.idx(ev.observed[0]?.span?.start)));
+      }
+      return out;
+    }
+
     if (this.allowedSurahs !== null && !this.allowedSurahs.has(this.words[at].surah)) {
       return [];
     }
@@ -257,6 +325,10 @@ export class RecitationGuard {
 
     const runStart = this.idx(ev.observed[0]?.span?.start);
     if (!this.isNear(this.shown, at, runStart)) {
+      if (this.pureFollowing && this.gatedJumps) {
+        this.far = null;
+        return [];
+      }
       // Distant move (e.g., cross-Surah free jump): confirm over 2 consecutive locked words.
       if (this.far && at > this.far.at && at - this.far.at <= 3) {
         this.far = { at, count: this.far.count + 1 };

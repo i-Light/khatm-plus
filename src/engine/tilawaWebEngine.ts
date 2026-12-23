@@ -120,6 +120,18 @@ export interface TilawaWordPosition {
   provisional?: boolean;
 }
 
+export interface TilawaPendingJump {
+  fromSurah: number;
+  fromAyah: number;
+  fromWord: number;
+  targetSurah: number;
+  targetAyah: number;
+  latestWord: { surah: number; ayah: number; word: number };
+  confidence: number;
+  timestampMs: number;
+  key: string;
+}
+
 export interface TilawaMistake {
   id: string;
   errorClass: string;
@@ -251,6 +263,7 @@ export interface TilawaUiState {
   trackingState: string;
   micLevel: number;
   activeWord: TilawaWordPosition | null;
+  pendingJump: TilawaPendingJump | null;
   lastHoldOrLossMs: number;
   mistakes: TilawaMistake[];
   latestAlert: TilawaMistake | null;
@@ -705,6 +718,7 @@ export class TilawaWebEngine {
     trackingState: "idle",
     micLevel: 0,
     activeWord: null,
+    pendingJump: null,
     lastHoldOrLossMs: 0,
     mistakes: [],
     latestAlert: null,
@@ -1418,6 +1432,8 @@ export class TilawaWebEngine {
       | Omit<Extract<TilawaWorkerRequest, { type: "startSession" }>, "id">
       | Omit<Extract<TilawaWorkerRequest, { type: "updateContext" }>, "id">
       | Omit<Extract<TilawaWorkerRequest, { type: "pushAudio" }>, "id">
+      | Omit<Extract<TilawaWorkerRequest, { type: "confirmJump" }>, "id">
+      | Omit<Extract<TilawaWorkerRequest, { type: "dismissJump" }>, "id">
       | Omit<Extract<TilawaWorkerRequest, { type: "endSession" }>, "id">
       | Omit<Extract<TilawaWorkerRequest, { type: "disposeSession" }>, "id">
       | Omit<Extract<TilawaWorkerRequest, { type: "releaseEngine" }>, "id">,
@@ -1956,6 +1972,7 @@ export class TilawaWebEngine {
     const sess = this.engine.startFreeRecitation({
       trackingOnly: true,
       fastFollow: true,
+      gatedJumps: true,
       pronunciation: false,
       acquireMs: 0,
       allowedSurahs: allowedSet,
@@ -1968,6 +1985,7 @@ export class TilawaWebEngine {
     const guard = new rt.RecitationGuard(this.referenceIndex.words, {
       surah: allowedSet,
       pureFollowing: true,
+      gatedJumps: true,
       viewportAnchor: { surah: surahId, ayah: anchorAyah },
     });
 
@@ -2072,6 +2090,7 @@ export class TilawaWebEngine {
       isFreeMode: Boolean(ctx.allowFreeJump),
       trackingState: preserved ? "locked" : "acquiring",
       activeWord: preserved,
+      pendingJump: null,
       mistakes: [],
       latestAlert: null,
       engineError: null,
@@ -2089,7 +2108,10 @@ export class TilawaWebEngine {
    * Seamlessly retargets an ALREADY ACTIVE microphone session to a new Surah, Ayah,
    * page range, or Tadabbur/Mushaf view WITHOUT closing the microphone or resetting Zipformer states!
    */
-  retargetListening(ctx: TilawaListeningContext): boolean {
+  retargetListening(
+    ctx: TilawaListeningContext,
+    options?: { resetLock?: boolean }
+  ): boolean {
     if (this._state.isInitializing && !this._state.isListening) {
       this.pendingRetargetContext = ctx;
       this.activeContext = ctx;
@@ -2098,10 +2120,14 @@ export class TilawaWebEngine {
     if (!this._state.isListening || !this.hasActiveAudioStream() || !this.audioCtx) {
       return false;
     }
+    if (options?.resetLock) {
+      this.swapActiveSession(ctx);
+      return true;
+    }
     const prev = this.activeContext;
 
-    // Update live prior, priorRange, and allowedSurahs in-place whenever possible so scrolling,
-    // Wird page unlocks, and consecutive Surah transitions keep the hot Zipformer encoder intact!
+    // Update live prior, priorRange, and allowedSurahs in-place whenever possible so Wird page unlocks
+    // and confirmed jump continuations keep the hot Zipformer encoder and active anchor intact!
     if (prev && Boolean(prev.allowFreeJump) === Boolean(ctx.allowFreeJump)) {
       const lw = this.lastLockedWord;
       const surahStillCovered =
@@ -2229,6 +2255,7 @@ export class TilawaWebEngine {
       isFreeMode: Boolean(ctx.allowFreeJump),
       trackingState: "acquiring",
       activeWord: null,
+      pendingJump: null,
       mistakes: [],
       engineError: null,
       latestAlert: null,
@@ -2558,9 +2585,71 @@ export class TilawaWebEngine {
       activeCaptureMode: null,
       isFreeMode: false,
       trackingState: "idle",
+      pendingJump: null,
       micLevel: 0,
       engineError: null,
     }));
+  }
+
+  confirmPendingJump(): TilawaPendingJump | null {
+    const pending = this._state.pendingJump;
+    if (!pending) return null;
+    const lw = pending.latestWord;
+    const optimisticPos: TilawaWordPosition = {
+      surah: lw.surah,
+      ayah: lw.ayah,
+      word: lw.word,
+      confidence: Math.max(0.5, pending.confidence),
+      timestampMs: Date.now(),
+      wordKey: `${lw.surah}:${lw.ayah}:${lw.word}`,
+    };
+    this.hasLockedInSession = true;
+    this.lastLockedWord = optimisticPos;
+    this.updateState((s) => ({
+      ...s,
+      pendingJump: null,
+      trackingState: "locked",
+      activeWord: optimisticPos,
+    }));
+    if (this.workerReady && this.workerMicActive) {
+      void this.sendWorkerRequest({
+        type: "confirmJump",
+        sessionId: "mic",
+      }).catch(() => {});
+    } else if (this.session) {
+      this.activeGuard?.authorizeConfirmedJump(pending.targetSurah);
+      if (
+        this.sessionAllowedSurahs !== null &&
+        !this.sessionAllowedSurahs.has(pending.targetSurah)
+      ) {
+        const expanded = new Set(this.sessionAllowedSurahs);
+        expanded.add(pending.targetSurah);
+        this.sessionAllowedSurahs = expanded;
+        this.session.updateTrackingContext?.({
+          allowedSurahs: expanded,
+          prior: {
+            surah: pending.targetSurah,
+            ayah: pending.targetAyah,
+            weight: 1,
+          },
+        });
+      }
+      this.session.confirmProposedJump?.();
+    }
+    return pending;
+  }
+
+  dismissPendingJump(): void {
+    if (!this._state.pendingJump) return;
+    this.updateState((s) => ({ ...s, pendingJump: null }));
+    if (this.workerReady && this.workerMicActive) {
+      void this.sendWorkerRequest({
+        type: "dismissJump",
+        sessionId: "mic",
+      }).catch(() => {});
+    } else if (this.session) {
+      this.session.dismissProposedJump?.();
+    }
   }
 
   private handleGuardedEvent(
@@ -2582,6 +2671,55 @@ export class TilawaWebEngine {
   }
 
   private processEvent(ev: EngineEvent): void {
+    if (ev.type === "jump_proposal") {
+      const prop = ev.proposal;
+      if (!prop) {
+        if (this._state.pendingJump !== null) {
+          this.updateState((s) => ({ ...s, pendingJump: null }));
+        }
+        return;
+      }
+      if (
+        prop.targetAyah.surah < 1 ||
+        prop.targetAyah.surah > 114 ||
+        prop.targetAyah.ayah < 1
+      ) {
+        return;
+      }
+      const key = `${prop.targetAyah.surah}:${prop.targetAyah.ayah}`;
+      const nextPending: TilawaPendingJump = {
+        fromSurah: prop.from.surah,
+        fromAyah: prop.from.ayah,
+        fromWord: prop.from.word,
+        targetSurah: prop.targetAyah.surah,
+        targetAyah: prop.targetAyah.ayah,
+        latestWord: {
+          surah: prop.word.surah,
+          ayah: prop.word.ayah,
+          word: prop.word.word,
+        },
+        confidence: prop.confidence,
+        timestampMs: Date.now(),
+        key,
+      };
+      this.updateState((current) => {
+        const existing = current.pendingJump;
+        if (
+          existing &&
+          existing.key === nextPending.key &&
+          existing.latestWord.ayah === nextPending.latestWord.ayah &&
+          existing.latestWord.word === nextPending.latestWord.word
+        ) {
+          return current;
+        }
+        return {
+          ...current,
+          pendingJump: nextPending,
+        };
+      });
+      return;
+    }
+
     if (ev.type === "position") {
       const trState = ev.state ?? "acquiring";
       const hasHoldOrLoss = ev.hold === "start" || trState !== "locked";
@@ -2618,17 +2756,11 @@ export class TilawaWebEngine {
         ev.observed.length > 0 &&
         ev.observed[0]?.word
       ) {
-        // Immediate Word-1 cursor wake-up before first lock, or right after scrolling away from the old locked verse
+        // Immediate Word-1 cursor wake-up strictly before the session's first lock
         const top = ev.observed[0];
         const w = top.word;
         const ctx = this.activeContext;
-        const prevLock = this.lastLockedWord;
-        const scrolledAwayFromLock =
-          Boolean(prevLock) &&
-          ctx !== null &&
-          (prevLock!.surah !== ctx.surahId ||
-            Math.abs(prevLock!.ayah - ctx.anchorAyah) > 6);
-        if (!this.hasLockedInSession || scrolledAwayFromLock) {
+        if (!this.hasLockedInSession) {
           const allowedMatch =
             this.sessionAllowedSurahs === null ||
             this.sessionAllowedSurahs.has(w.surah);
@@ -3030,6 +3162,9 @@ function getReaderTilawaSlice(): TilawaUiState {
     cachedReaderTilawaSlice.systemAudioSupported === s.systemAudioSupported &&
     cachedReaderTilawaSlice.trackingState === s.trackingState &&
     cachedReaderTilawaSlice.activeWord?.wordKey === s.activeWord?.wordKey &&
+    cachedReaderTilawaSlice.pendingJump?.key === s.pendingJump?.key &&
+    cachedReaderTilawaSlice.pendingJump?.latestWord.ayah ===
+      s.pendingJump?.latestWord.ayah &&
     cachedReaderTilawaSlice.lastHoldOrLossMs === s.lastHoldOrLossMs &&
     cachedReaderTilawaSlice.mistakes === s.mistakes &&
     cachedReaderTilawaSlice.latestAlert === s.latestAlert &&

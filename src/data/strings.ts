@@ -210,6 +210,10 @@ export interface AppStrings {
   voiceVibrateToggleDesc: string;
   voiceAutoSurahTitle: string;
   voiceAutoSurahDesc: string;
+  voiceJumpConfirmPrompt: (surahName: string, ayah: number) => string;
+  voiceJumpConfirmSubtitle: string;
+  voiceJumpConfirmAction: string;
+  voiceJumpStayAction: string;
   voiceVibrateStrengthTitle: string;
   voiceLegendTrack: string;
   voiceLegendSkip: string;
@@ -484,6 +488,11 @@ export const ArabicStrings: AppStrings = {
   voiceVibrateToggleTitle: "اهتزاز عند التنبيه",
   voiceAutoSurahTitle: "الانتقال التلقائي للسورة التالية",
   voiceAutoSurahDesc: "ينتقل إلى السورة التالية عند إتمام قراءة آخر آية",
+  voiceJumpConfirmPrompt: (surahName, ayah) =>
+    `الانتقال إلى سورة ${surahName} • آية ${toArabicDigits(ayah)}؟`,
+  voiceJumpConfirmSubtitle: "رُصدت تلاوة في موضع آخر أثناء القراءة المتسلسلة",
+  voiceJumpConfirmAction: "انتقال",
+  voiceJumpStayAction: "البقاء هنا",
   voiceVibrateToggleDesc: "اهتزاز خفيف عند الخطأ أو تجاوز كلمة",
   voiceVibrateStrengthTitle: "شدة الاهتزاز",
   voiceLegendTrack: "الموضع",
@@ -764,6 +773,11 @@ export const EnglishStrings: AppStrings = {
   voiceVibrateToggleTitle: "Vibrate on note",
   voiceAutoSurahTitle: "Continue to next surah",
   voiceAutoSurahDesc: "Moves to the next surah after you recite the final ayah",
+  voiceJumpConfirmPrompt: (surahName, ayah) =>
+    `Jump to Surah ${surahName} • Ayah ${ayah}?`,
+  voiceJumpConfirmSubtitle: "Detected recitation elsewhere while following your current ayah",
+  voiceJumpConfirmAction: "Jump",
+  voiceJumpStayAction: "Stay here",
   voiceVibrateToggleDesc: "Brief vibration when a word is missed or misread",
   voiceVibrateStrengthTitle: "Vibration strength",
   voiceLegendTrack: "Position",

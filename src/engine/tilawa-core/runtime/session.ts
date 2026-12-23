@@ -67,6 +67,8 @@ export interface SessionPolicy {
   trackingOnly?: boolean;
   /** Enable page-wide `LocalSearch`, Word-1 viewport lock, and zero holdback in `Tracker`. */
   fastFollow?: boolean;
+  /** Gate all distant (>1 ayah / cross-Surah) jumps behind explicit user confirmation (`confirmProposedJump`). */
+  gatedJumps?: boolean;
   /** Allowed Surah IDs (`null` allows all 114 Surahs) enforced directly inside `Tracker`. */
   allowedSurahs?: ReadonlySet<number> | null;
 }
@@ -126,6 +128,10 @@ export interface Session {
     prior?: SessionPolicy["prior"];
     priorRange?: SessionPolicy["priorRange"];
   }): void;
+  /** Commit the currently pending distant jump proposal and emit its locked PositionEvent. */
+  confirmProposedJump?(): EngineEvent[];
+  /** Dismiss the currently pending distant jump proposal without moving the active lock. */
+  dismissProposedJump?(): EngineEvent[];
 }
 
 export interface Engine {
@@ -180,6 +186,11 @@ export function createEngine(options: EngineOptions): Engine {
       acquireMs: policy.acquireMs !== undefined ? policy.acquireMs : trackingOnly ? 0 : TRACKER_ACQUIRE_MS,
       refinements: policy.refinements,
       ...(trackingOnly || policy.fastFollow ? { fastFollow: policy.fastFollow ?? true } : {}),
+      ...(policy.gatedJumps !== undefined
+        ? { gatedJumps: policy.gatedJumps }
+        : trackingOnly
+          ? { gatedJumps: true }
+          : {}),
       ...(policy.allowedSurahs !== undefined ? { allowedSurahs: policy.allowedSurahs } : {}),
       ...(passage && { passage }),
       ...(effectivePrior && { prior: effectivePrior }),
@@ -418,6 +429,14 @@ export function createEngine(options: EngineOptions): Engine {
       evidence: () => options.recordEvidence ? recorded : [],
       updateTrackingContext(ctx) {
         tracker.updateContext?.(ctx);
+      },
+      confirmProposedJump() {
+        const out = tracker.confirmProposedJump?.() ?? [];
+        return out.length ? emit(out) : [];
+      },
+      dismissProposedJump() {
+        const ev = tracker.dismissProposedJump?.() ?? null;
+        return ev ? emit([ev]) : [];
       },
     };
   }

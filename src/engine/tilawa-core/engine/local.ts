@@ -74,6 +74,12 @@ export interface LocalSearchOptions {
    * multi-ayah repeats and skips anywhere on the visible Mushaf page snap locally in ~150 ms without losing lock.
    */
   wideWindow?: boolean;
+  /**
+   * Strict sequential reading mode: bound local tracking strictly to `[currentAyah - 1, currentAyah, currentAyah + 1]`
+   * so sequential reading, immediate next-ayah transitions, and 1-ayah local repeats are instant while multi-ayah jumps
+   * cannot occur unconfirmed inside `LocalSearch`.
+   */
+  sequentialWindow?: boolean;
 }
 
 export interface LocalSearch {
@@ -101,9 +107,10 @@ export function createLocalSearch(
 ): LocalSearch {
   const counting = options.countMatches !== false;
   const consonants = options.countConsonants === true && counting;
-  const wide = options.wideWindow === true;
-  const backAyahs = wide ? WIDE_BACK_AYAHS : BACK_AYAHS;
-  const aheadAyahs = wide ? WIDE_AHEAD_AYAHS : AHEAD_AYAHS;
+  const sequential = options.sequentialWindow === true;
+  const wide = !sequential && options.wideWindow === true;
+  const backAyahs = sequential ? 1 : wide ? WIDE_BACK_AYAHS : BACK_AYAHS;
+  const aheadAyahs = sequential ? 1 : wide ? WIDE_AHEAD_AYAHS : AHEAD_AYAHS;
   const passage = options.passage;
   const ref = index.phonemes;
   const ayahOfWord: number[] = [];
@@ -228,9 +235,11 @@ export function createLocalSearch(
           if (from !== best && from < jumpsTo && wordStarts.has(from)) {
             // refinements.restartNoEntry: back to the first word of the surah the search is in is a restart, no entry.
             const enter = entry(at - 1) && !(options.restartNoEntry && !crossing(from)) ? entry(at - 1) : 0;
-            const distPenalty = wide
-              ? Math.min(0.75 * UNIT, Math.abs(from - best) * 0.025)
-              : Math.abs(from - best) * JUMP_DISTANCE;
+            const distPenalty = sequential
+              ? Math.min(0.85 * UNIT, Math.abs(from - best) * 0.03)
+              : wide
+                ? Math.min(0.75 * UNIT, Math.abs(from - best) * 0.025)
+                : Math.abs(from - best) * JUMP_DISTANCE;
             const j = base + JUMP_COST + distPenalty + s - entry(at - 1) + enter + (entry(at - 1) ? 0 : crossing(from));
             if (j < bc) {
               bc = j;

@@ -2,7 +2,16 @@ import type { AlignmentOp } from "./align.js";
 import { PosteriorFrames } from "./ctc.js";
 import { CONSONANTS, MID_WORD_START, UNIT, alignSubstring, collapseHeld, fitBounds, growingFit, insertionCost, isHeld } from "./fuzzy.js";
 import { EVENT_SCHEMA_VERSION } from "./events.js";
-import type { EngineEvent, PositionCandidate, PositionEvent, TraceCandidate, TrackerState, TrackerTrace, WordRef } from "./events.js";
+import type {
+  EngineEvent,
+  JumpProposalEvent,
+  PositionCandidate,
+  PositionEvent,
+  TraceCandidate,
+  TrackerState,
+  TrackerTrace,
+  WordRef,
+} from "./events.js";
 import { EvidenceError } from "./evidence.js";
 import { minGapFrames } from "./gap-decode.js";
 import type { DecodedPhoneme, PhonemeEvidence } from "./evidence.js";
@@ -97,6 +106,13 @@ export interface TrackerOptions {
    * so off-screen Surahs can never block or delay locking onto the open Surah or Wird.
    */
   allowedSurahs?: ReadonlySet<number> | null;
+  /**
+   * Strict sequential lock with user-confirmed jumps: once locked, restricts automatic tracking strictly to the
+   * current sequential flow (`[currentAyah - 1 .. currentAyah + 1]` plus natural end-of-Surah $S \to S + 1$ boundary)
+   * and emits `JumpProposalEvent`s for distant ayahs/Surahs instead of auto-jumping until `confirmProposedJump()` is called.
+   * Defaults to `true` when `fastFollow` is enabled unless explicitly set `false`.
+   */
+  gatedJumps?: boolean;
 }
 
 /**
@@ -253,6 +269,10 @@ export interface Tracker {
   peek?(evidence: PhonemeEvidence): PositionEvent[];
   /** Update viewport prior and allowed Surah scope in-place without resetting live tracking state. */
   updateContext?(ctx: TrackerContextUpdate): void;
+  /** Promote the warm background proposed-jump tracker to active lock when the user clicks Confirm. */
+  confirmProposedJump?(): EngineEvent[];
+  /** Clear and temporarily mute the active proposed jump when the user clicks Stay Here / Dismiss. */
+  dismissProposedJump?(): JumpProposalEvent | null;
 }
 
 /** An aligned phoneme's frames and decoder confidence, by its index in the aligned string (undefined outside it). */
@@ -551,10 +571,53 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
   const separationScale = options.separationScale ?? COMMIT_SEPARATION_SCALE;
   const minLockConfidence = options.minLockConfidence ?? 0.08;
   const fastFollow = options.fastFollow === true;
+  const gatedJumps = options.gatedJumps ?? fastFollow;
   let prior = options.prior;
   let priorRange = options.priorRange;
   let allowedSurahs: ReadonlySet<number> | null =
     options.allowedSurahs instanceof Set ? new Set(options.allowedSurahs) : null;
+  const maxAyahOfSurah = new Map<number, number>();
+  const surahFirstOffset = new Map<number, number>();
+  for (const w of index.words) {
+    if (w.end > w.start) {
+      const prevMax = maxAyahOfSurah.get(w.surah) ?? 0;
+      if (w.ayah > prevMax) maxAyahOfSurah.set(w.surah, w.ayah);
+      if (!surahFirstOffset.has(w.surah)) surahFirstOffset.set(w.surah, w.start);
+    }
+  }
+  const isNaturalSequentialMove = (fromWi: number, toWi: number): boolean => {
+    if (fromWi < 0 || toWi < 0) return true;
+    const fw = index.words[fromWi];
+    const tw = index.words[toWi];
+    if (!fw || !tw) return false;
+    if (fw.surah === tw.surah) {
+      const da = tw.ayah - fw.ayah;
+      if (da === 0 || da === 1) return true;
+      if (da === -1 && fromWi - toWi <= 28) return true;
+      return false;
+    }
+    const maxAy = maxAyahOfSurah.get(fw.surah) ?? 1;
+    return (
+      tw.surah === fw.surah + 1 &&
+      fw.ayah >= Math.max(1, maxAy - 1) &&
+      tw.ayah <= 2 &&
+      tw.word <= 4
+    );
+  };
+  let sequentialStreak = 0;
+  interface ProposedJumpState {
+    from: WordRef;
+    targetAyah: { surah: number; ayah: number };
+    spanStart: WordRef;
+    latestWord: WordRef;
+    confidence: number;
+    per: number;
+    shadowLocal: LocalSearch;
+    cleanCurrentWordsSinceProposal: number;
+  }
+  let proposedJumpState: ProposedJumpState | null = null;
+  let dismissedProposal: { surah: number; ayah: number; untilMs: number } | null = null;
+  let anchorLocalSnapshot: { state: unknown; lastEv: PositionEvent | null } | null = null;
   const jumpPhonemes = options.jumpPhonemes ?? (fastFollow ? 4 : 8);
   const memorization = options.mode === "memorization";
   const wordAt = (r: WordRef) => index.words.findIndex((w) => w.surah === r.surah && w.ayah === r.ayah && w.word === r.word);
@@ -1077,18 +1140,21 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
   };
 
   /** Global search over the observed phonemes: the event it supports, the lock if any, and its trace. */
-  const assess = () => {
+  const assess = (forJumpProposal = false) => {
     const frames = posteriors;
     const self = frames ? frames.nll(toIds([...observed]), observedFrames[0].start, observedFrames.at(-1)!.end + 1) : 0;
     const matches = frames ? locate().map((m) => ({ ...m, cost: posteriorCost(frames, m, self), decodedCost: m.cost })) : locate();
     const heardBoundaries = boundaryFrames.length ? boundaryObs() : null;
     const scored = matches
-      .map((m) => ({ m, score: m.cost - priorBonus(m) + (heardBoundaries ? boundaryPenalty(m, heardBoundaries) : 0) }))
+      .map((m) => ({
+        m,
+        score: m.cost - (forJumpProposal ? 0 : priorBonus(m)) + (heardBoundaries ? boundaryPenalty(m, heardBoundaries) : 0),
+      }))
       .sort((a, b) => a.score - b.score || a.m.offset - b.m.offset);
     const distinct: typeof scored = [];
     for (const c of scored) if (!distinct.some((k) => sameLocation(k.m, c.m))) distinct.push(c);
     let fitting = distinct.filter((c) => c.m.per <= maxPer && fitCost(c.m) <= maxCost);
-    if (allowedSurahs !== null) {
+    if (!forJumpProposal && allowedSurahs !== null) {
       fitting = fitting.filter(
         (c) =>
           allowedSurahs!.has(index.words[firstWord(c.m)].surah) &&
@@ -1097,7 +1163,7 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
     }
 
     const isNearViewport = (m: Match): boolean => {
-      if (!prior || prior.weight < 0.5) return false;
+      if (forJumpProposal || !prior || prior.weight < 0.5) return false;
       const w0 = index.words[firstWord(m)];
       const w1 = index.words[lastWord(m)];
       return (
@@ -1109,7 +1175,9 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
     const n = observed.length;
     const baseRequired = UNIT * Math.max(minSeparation, separationScale / n);
     let required = baseRequired;
-    if (fastFollow) {
+    if (forJumpProposal) {
+      required = UNIT * Math.max(minSeparation, 20 / Math.max(1, n));
+    } else if (fastFollow) {
       if (fitting[0] && isNearViewport(fitting[0].m) && fitting[0].m.per <= 0.24 && fitCost(fitting[0].m) <= 0.26) {
         required = UNIT * minSeparation;
       } else if (allowedSurahs !== null) {
@@ -1122,7 +1190,7 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
       const inPassage = (c: (typeof fitting)[number]) => lastWord(c.m) >= passage.from && firstWord(c.m) <= passage.to;
       const best = fitting.find(inPassage);
       if (best) fitting = fitting.filter((c) => inPassage(c) || Math.abs(c.score - best.score) >= required);
-    } else if (priorRange && priorRange.weight >= 0.5) {
+    } else if (!forJumpProposal && priorRange && priorRange.weight >= 0.5) {
       const inPriorRange = (c: (typeof fitting)[number]) =>
         priorRange!.ranges.some(({ from, to }) => {
           const w0 = index.words[firstWord(c.m)];
@@ -1384,8 +1452,8 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
     return false;
   };
   /** Assess, but never lock while a phrase or a repeat is in progress, or right after a phrase ended before new speech. */
-  const assessOutsidePhrases = () => {
-    const a = assess();
+  const assessOutsidePhrases = (forJumpProposal = false) => {
+    const a = assess(forJumpProposal);
     const phraseJustEnded = phraseCut > 0 && observed.length - phraseCut < minPhonemes;
     if (!a.lock || !phraseList.length || (!phraseJustEnded && !phraseInProgress() && !repeatInProgress())) return a;
     const event: PositionEvent = { ...a.event, state: "acquiring", expected: null };
@@ -1537,15 +1605,18 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
         countMatches: fastFollow || consonantConfirm || rivalHold,
         countConsonants: fastFollow || consonantConfirm || rivalHold,
         restartNoEntry,
-        wideWindow: fastFollow,
+        wideWindow: fastFollow && !gatedJumps,
+        sequentialWindow: gatedJumps,
         ...(bounds && { passage: bounds.phonemes }),
       },
     );
     weak = false;
     pending = null;
+    proposedJumpState = null;
+    anchorLocalSnapshot = { state: local.save(), lastEv: last };
     reacquiring = false;
     holding = null;
-    if (everLocked) arm = false;
+    if (everLocked || gatedJumps) arm = false;
     everLocked = true;
     raw = "";
     rawConf = [];
@@ -1963,12 +2034,22 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
     let observed = candidate;
     if (fastFollow && !consonantConfirm && !rivalHold) {
       // Pure following: advance on the VERY FIRST matched or confusable/short-vowel phoneme (<= 0.5) of the next word,
-      // holding back ONLY on noisy non-matching breath (> 0.5).
-      const maxAdvanceStepCost = at === prevWi + 1 ? 0.5 : CONFIRM_COST;
-      if (later && !opensAyah(at) && pos.offset < index.words[at].end && pos.wordMatches === 0 && pos.stepCost > maxAdvanceStepCost) {
-        const before = spokenStep(at, -1);
-        if (before < 0 || refOrder(ref(before), prev.word) <= 0) return null;
-        observed = { ...candidate, word: ref(before), span: { ...candidate.span, end: ref(before) } };
+      // holding back ONLY on noisy non-matching breath or unrelated distant speech (> 0.5).
+      const recentStepAvg =
+        stepCosts.length > 0
+          ? stepCosts.reduce((a, b) => a + b, 0) / stepCosts.length
+          : 0;
+      if (gatedJumps && later && (weak || recentStepAvg > 0.35) && pos.wordMatches < 2) {
+        return null;
+      }
+      const maxAdvanceStepCost = gatedJumps ? 0.25 : at === prevWi + 1 ? 0.5 : CONFIRM_COST;
+      if (later && pos.wordMatches === 0 && pos.stepCost > maxAdvanceStepCost) {
+        if (gatedJumps) return null;
+        if (!opensAyah(at) && pos.offset < index.words[at].end) {
+          const before = spokenStep(at, -1);
+          if (before < 0 || refOrder(ref(before), prev.word) <= 0) return null;
+          observed = { ...candidate, word: ref(before), span: { ...candidate.span, end: ref(before) } };
+        }
       }
     } else if (later && !opensAyah(at) && pos.offset < index.words[at].end && (unconfirmed(at, pos) || contested(at, pos))) {
       const before = spokenStep(at, -1);
@@ -2100,8 +2181,57 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
         events.push(...reacquire());
         continue;
       }
+      const prevLockedWi = last?.state === "locked" && last.observed[0] ? wordOf(last.observed[0].word) : -1;
       const before = local.save();
       local.step(ph.p);
+      if (proposedJumpState) {
+        proposedJumpState.shadowLocal.step(ph.p);
+        const sPos = proposedJumpState.shadowLocal.position();
+        const prevProposedAyah = proposedJumpState.latestWord.ayah;
+        const candidateShadowWord = ref(index.wordAt(Math.max(0, sPos.offset - 1)));
+        if (
+          sPos.stepCost <= 0.25 &&
+          sPos.wordMatches >= 1 &&
+          refOrder(candidateShadowWord, proposedJumpState.spanStart) >= 0
+        ) {
+          proposedJumpState.latestWord = candidateShadowWord;
+          if (proposedJumpState.latestWord.ayah !== prevProposedAyah) {
+            events.push({
+              type: "jump_proposal",
+              v: EVENT_SCHEMA_VERSION,
+              timeMs: lastFrame * (frameMs ?? 40),
+              proposal: {
+                from: proposedJumpState.from,
+                targetAyah: proposedJumpState.targetAyah,
+                word: proposedJumpState.latestWord,
+                span: { start: proposedJumpState.spanStart, end: proposedJumpState.latestWord },
+                confidence: proposedJumpState.confidence,
+                per: proposedJumpState.per,
+              },
+            });
+          }
+        }
+        const lPos = local.position();
+        if (sPos.stepCost <= 0.4 && lPos.stepCost > 0.45 && lPos.stepCost > sPos.stepCost + 0.1) {
+          if (anchorLocalSnapshot) {
+            local.restore(anchorLocalSnapshot.state);
+            local.resetRecent?.();
+            if (anchorLocalSnapshot.lastEv) {
+              last = anchorLocalSnapshot.lastEv;
+            }
+          } else {
+            local.restore(before);
+          }
+          proposedJumpState.cleanCurrentWordsSinceProposal = 0;
+          weak = false;
+          continue;
+        }
+        if (sPos.stepCost <= 0.25 && sPos.recentCost <= 0.2 && lPos.stepCost <= 0.25) {
+          // Shared prefix phoneme fits both `shadowLocal` and `local`: let both advance in parallel without emitting premature local moves yet.
+          weak = false;
+          continue;
+        }
+      }
       if (consonantConfirm || rivalHold) {
         const w = index.wordAt(Math.max(0, local.position().offset - 1));
         wordHeard = w === wordHeard.word ? { word: w, heard: wordHeard.heard + ph.p } : { word: w, heard: ph.p };
@@ -2117,6 +2247,25 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
         if (cost >= PHRASE_LOCAL_COST) {
           // Not Quran text where we are: rewind the local search to before the phrase, as if it was never heard.
           if (heardPhrase.name === "basmala") {
+            if (gatedJumps) {
+              const curWord = last?.observed[0]?.word;
+              const maxAy = curWord ? (maxAyahOfSurah.get(curWord.surah) ?? 1) : 1;
+              if (curWord && curWord.ayah >= Math.max(1, maxAy - 1) && curWord.surah < 114) {
+                const nextStart = surahFirstOffset.get(curWord.surah + 1);
+                if (nextStart !== undefined) {
+                  startLocal({ offset: nextStart, length: 0, cost: 0, per: 0, votes: 0, path: [] });
+                } else {
+                  local.restore(heardState[from]);
+                }
+              } else {
+                // Mid-Surah: never drop sequential lock on a Basmala look-alike!
+                local.restore(heardState[from]);
+              }
+              wordHeard = { word: -1, heard: "" };
+              forget();
+              keepLast(0);
+              continue;
+            }
             // A surah starts, not necessarily the next one: hand over to global search, favouring openings.
             afterBasmala = { from: last!.observed[0].word, held: 0 };
             if (memorization) steady = last!.expected;
@@ -2140,16 +2289,20 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
         }
       }
       const pos = local.position();
-      const relocated = considerTwin(ph.p, pos);
-      if (relocated) {
-        events.push(relocated);
-        continue;
+      if (!gatedJumps) {
+        const relocated = considerTwin(ph.p, pos);
+        if (relocated) {
+          events.push(relocated);
+          continue;
+        }
       }
       const burstWeak =
         fastFollow &&
+        !gatedJumps &&
         recentSteps.length >= 4 &&
         recentSteps.reduce((a, b) => a + b, 0) / recentSteps.length > 0.44;
-      if (!weak && (pos.recentCost > WEAK_COST || burstWeak)) {
+      const weakThreshold = gatedJumps && sequentialStreak >= 5 ? 0.38 : WEAK_COST;
+      if (!weak && (pos.recentCost > weakThreshold || burstWeak)) {
         weak = true;
         steady = expectedHistory[0] ?? last!.expected;
       } else if (weak && pos.recentCost <= WEAK_COST && !burstWeak) {
@@ -2161,14 +2314,16 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
       if (!weak) keepLast(LOOKBACK);
       else {
         keepLast(WINDOW);
-        let a = assessOutsidePhrases();
-        // Fast distant re-lock when `observed` still mixes pre-jump phonemes with a newly scrolled/jumped page's phonemes:
-        if (fastFollow && !a.lock && observed.length >= 7) {
-          for (const tailLen of [7, 10, 14, 20]) {
+        const searchForProposal = gatedJumps && everLocked;
+        let a = assessOutsidePhrases(searchForProposal);
+        // Fast distant re-lock when `observed` still mixes pre-jump phonemes with a new passage's phonemes:
+        const minTail = gatedJumps ? 10 : 7;
+        if (fastFollow && !a.lock && observed.length >= minTail) {
+          for (const tailLen of gatedJumps ? [10, 14, 20] : [7, 10, 14, 20]) {
             if (observed.length <= tailLen) break;
             const saved = { observed, observedConf, frames: [...observedFrames] };
             keepLast(tailLen);
-            const suffixA = assessOutsidePhrases();
+            const suffixA = assessOutsidePhrases(searchForProposal);
             observed = saved.observed;
             observedConf = saved.observedConf;
             observedFrames.splice(0, observedFrames.length, ...saved.frames);
@@ -2179,48 +2334,206 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
           }
         }
         if (options.trace) shortlist = a.trace(null).shortlist;
-        if (a.lock && !near(a.lock, pos.offset)) {
-          pending = { m: a.lock, held: pending && sameLocation(pending.m, a.lock) ? pending.held + 1 : 1 };
-        } else pending = null;
-        const landsOnViewport =
-          fastFollow &&
-          !!pending &&
-          !!prior &&
-          Math.abs(index.words[firstWord(pending.m)].ayah - prior.ayah) <= 18 &&
-          index.words[firstWord(pending.m)].surah === prior.surah;
-        const cleanSameScopeJump =
-          fastFollow &&
-          !!pending &&
-          pending.m.length >= 7 &&
-          pending.m.per <= 0.18 &&
-          fitCost(pending.m) <= 0.20 &&
-          lastWord(pending.m) > firstWord(pending.m) &&
-          (allowedSurahs === null || allowedSurahs.has(index.words[firstWord(pending.m)].surah));
-        const neededHold = afterPhrase
-          ? 1
-          : landsOnViewport && pending && pending.m.length >= 6 && pending.m.per <= 0.2
+        const curWi = index.wordAt(Math.max(0, pos.offset - 1));
+        if (gatedJumps) {
+          if (a.lock) {
+            const destFirstWi = firstWord(a.lock);
+            const destLastWi = lastWord(a.lock);
+            if (isNaturalSequentialMove(curWi, destLastWi)) {
+              pending = null;
+              if (!near(a.lock, pos.offset) && relocationCommits(a.lock, curWi)) {
+                startLocal(a.lock);
+              }
+            } else {
+              pending = { m: a.lock, held: pending && sameLocation(pending.m, a.lock) ? pending.held + 1 : 1 };
+              const targetFirstW = index.words[destFirstWi];
+              const nowTimeMs = lastFrame * (frameMs ?? 40);
+              const isMuted =
+                dismissedProposal !== null &&
+                dismissedProposal.surah === targetFirstW.surah &&
+                dismissedProposal.ayah === targetFirstW.ayah &&
+                nowTimeMs < dismissedProposal.untilMs;
+              const minProposalHold = sequentialStreak >= 6 ? 5 : 3;
+              const spanWords = destLastWi - destFirstWi + 1;
+              const enoughWords =
+                (spanWords >= 3 && pending.m.length >= 10) ||
+                (spanWords >= 2 && pending.m.length >= 12);
+              const cleanFit = pending.m.per <= 0.18 && fitCost(pending.m) <= 0.2;
+              if (
+                !isMuted &&
+                pending.held >= minProposalHold &&
+                enoughWords &&
+                cleanFit &&
+                relocationCommits(pending.m, curWi)
+              ) {
+                const alreadySameTarget =
+                  proposedJumpState !== null &&
+                  proposedJumpState.targetAyah.surah === targetFirstW.surah &&
+                  proposedJumpState.targetAyah.ayah === targetFirstW.ayah;
+                if (!alreadySameTarget) {
+                  const shadowEntry =
+                    pending.m.length > 0
+                      ? lockEntry(pending.m, observedAt)
+                      : { matches: 0, consonants: 0, weak: false };
+                  const shadowLocal = createLocalSearch(
+                    index,
+                    {
+                      offset: pending.m.offset + pending.m.length,
+                      origin: pending.m.offset,
+                      edits: Math.round(pending.m.per * pending.m.length),
+                      wordMatches: shadowEntry.matches,
+                      consonantMatches: shadowEntry.consonants,
+                    },
+                    {
+                      countMatches: true,
+                      countConsonants: true,
+                      restartNoEntry,
+                      sequentialWindow: true,
+                    },
+                  );
+                  const latestWord = ref(destLastWi);
+                  const spanStart = ref(destFirstWi);
+                  const confidence = Math.max(
+                    0.5,
+                    a.event.observed[0]?.confidence ?? 0.75,
+                  );
+                  if (anchorLocalSnapshot) {
+                    local.restore(anchorLocalSnapshot.state);
+                    local.resetRecent?.();
+                    if (anchorLocalSnapshot.lastEv) {
+                      last = anchorLocalSnapshot.lastEv;
+                    }
+                  }
+                  weak = false;
+                  const cleanAnchorWi =
+                    last?.state === "locked" && last.observed[0]
+                      ? wordOf(last.observed[0].word)
+                      : curWi;
+                  proposedJumpState = {
+                    from: ref(cleanAnchorWi >= 0 ? cleanAnchorWi : curWi),
+                    targetAyah: { surah: targetFirstW.surah, ayah: targetFirstW.ayah },
+                    spanStart,
+                    latestWord,
+                    confidence,
+                    per: pending.m.per,
+                    shadowLocal,
+                    cleanCurrentWordsSinceProposal: 0,
+                  };
+                  events.push({
+                    type: "jump_proposal",
+                    v: EVENT_SCHEMA_VERSION,
+                    timeMs: nowTimeMs,
+                    proposal: {
+                      from: proposedJumpState.from,
+                      targetAyah: proposedJumpState.targetAyah,
+                      word: latestWord,
+                      span: { start: spanStart, end: latestWord },
+                      confidence,
+                      per: pending.m.per,
+                    },
+                  });
+                }
+              }
+            }
+          } else {
+            pending = null;
+            if (a.event.state === "lost" && pos.recentCost > maxCost && observed.length >= LOST_AFTER) {
+              // Keep `local` anchored on the current sequential ayah across pauses/coughs instead of dropping lock!
+              keepLast(LOOKBACK);
+            }
+          }
+        } else {
+          if (a.lock && !near(a.lock, pos.offset)) {
+            pending = { m: a.lock, held: pending && sameLocation(pending.m, a.lock) ? pending.held + 1 : 1 };
+          } else pending = null;
+          const landsOnViewport =
+            fastFollow &&
+            !!pending &&
+            !!prior &&
+            Math.abs(index.words[firstWord(pending.m)].ayah - prior.ayah) <= 18 &&
+            index.words[firstWord(pending.m)].surah === prior.surah;
+          const cleanSameScopeJump =
+            fastFollow &&
+            !!pending &&
+            pending.m.length >= 7 &&
+            pending.m.per <= 0.18 &&
+            fitCost(pending.m) <= 0.20 &&
+            lastWord(pending.m) > firstWord(pending.m) &&
+            (allowedSurahs === null || allowedSurahs.has(index.words[firstWord(pending.m)].surah));
+          const neededHold = afterPhrase
             ? 1
-            : landsOnViewport || cleanSameScopeJump
-              ? 2
-              : jumpPhonemes;
-        if (
-          pending &&
-          pending.held >= neededHold &&
-          (landsOnViewport || relocationCommits(pending.m, index.wordAt(Math.max(0, pos.offset - 1))))
-        ) {
-          if (memorization) frozen ??= steady;
-          const fromWi = index.wordAt(Math.max(0, pos.offset - 1));
-          const rebind = takeJump(fromWi, pending.m);
-          if (rebind) events.push(rebind);
-          startLocal(pending.m);
-        } else if (!pending && a.event.state === "lost" && pos.recentCost > maxCost && observed.length >= LOST_AFTER) {
-          // Nothing has committed elsewhere. Keep this anchor until the search locks off it, or the session ends.
-          events.push(beginHold());
-          continue;
+            : landsOnViewport && pending && pending.m.length >= 6 && pending.m.per <= 0.2
+              ? 1
+              : landsOnViewport || cleanSameScopeJump
+                ? 2
+                : jumpPhonemes;
+          if (
+            pending &&
+            pending.held >= neededHold &&
+            (landsOnViewport || relocationCommits(pending.m, curWi))
+          ) {
+            if (memorization) frozen ??= steady;
+            const rebind = takeJump(curWi, pending.m);
+            if (rebind) events.push(rebind);
+            startLocal(pending.m);
+          } else if (!pending && a.event.state === "lost" && pos.recentCost > maxCost && observed.length >= LOST_AFTER) {
+            // Nothing has committed elsewhere. Keep this anchor until the search locks off it, or the session ends.
+            events.push(beginHold());
+            continue;
+          }
         }
       }
       const e = localEvent(shortlist);
-      if (e) events.push(e);
+      if (
+        !weak &&
+        !proposedJumpState &&
+        local.position().stepCost === 0 &&
+        local.position().recentCost <= 0.15 &&
+        stepCosts.every((c) => c <= 0.25)
+      ) {
+        anchorLocalSnapshot = { state: local.save(), lastEv: last };
+      }
+      if (e) {
+        events.push(e);
+        if (e.state === "locked" && e.observed[0]) {
+          const livePos = local.position();
+          if (
+            !weak &&
+            !proposedJumpState &&
+            livePos.stepCost === 0 &&
+            livePos.recentCost <= 0.15 &&
+            stepCosts.every((c) => c <= 0.25)
+          ) {
+            anchorLocalSnapshot = { state: local.save(), lastEv: last };
+          }
+          const nextWi = wordOf(e.observed[0].word);
+          if (prevLockedWi >= 0 && nextWi !== prevLockedWi && isNaturalSequentialMove(prevLockedWi, nextWi)) {
+            if (nextWi > prevLockedWi) {
+              sequentialStreak = Math.min(30, sequentialStreak + 1);
+            }
+            if (
+              proposedJumpState &&
+              livePos.stepCost <= CONFIRM_COST &&
+              (livePos.wordMatches >= 1 || livePos.recentCost <= 0.32)
+            ) {
+              proposedJumpState.cleanCurrentWordsSinceProposal++;
+              if (proposedJumpState.cleanCurrentWordsSinceProposal >= 2) {
+                proposedJumpState = null;
+                weak = false;
+                pending = null;
+                local.resetRecent?.();
+                anchorLocalSnapshot = { state: local.save(), lastEv: last };
+                events.push({
+                  type: "jump_proposal",
+                  v: EVENT_SCHEMA_VERSION,
+                  timeMs: e.timeMs,
+                  proposal: null,
+                });
+              }
+            }
+          }
+        }
+      }
       expectedHistory.push(last!.expected);
       if (expectedHistory.length > WEAK_LAG) expectedHistory.shift();
     }
@@ -2827,13 +3140,14 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
         const at = index.wordAt(Math.max(0, pos.offset - 1));
         const length = Math.max(1, pos.offset - pos.origin);
         const per = pos.edits / length;
-        const maxStepForNext = at === prevWi + 1 ? 0.5 : CONFIRM_COST;
+        const maxStepForNext = gatedJumps ? 0.25 : at === prevWi + 1 ? 0.5 : CONFIRM_COST;
         const isCleanForwardRun =
           !weak &&
+          !proposedJumpState &&
           pos.origin === savedOrigin &&
           at > prevWi &&
           at <= prevWi + 3 &&
-          (pos.wordMatches >= 1 || opensAyah(at) || (at === prevWi + 1 && pos.stepCost <= 0.5)) &&
+          (pos.wordMatches >= 1 || (opensAyah(at) && pos.stepCost <= maxStepForNext) || (at === prevWi + 1 && pos.stepCost <= maxStepForNext)) &&
           pos.stepCost <= maxStepForNext &&
           pos.recentCost <= maxCost;
         const ayahGap = Math.abs(index.words[at].ayah - index.words[prevWi].ayah);
@@ -2888,8 +3202,8 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
       if (!weak) return [];
     }
 
-    // 2. Sub-window discovery & scroll-relock preview (before first lock or while weak/reacquiring): zero state mutation.
-    if (fastFollow && (!local || weak || reacquiring)) {
+    // 2. Sub-window discovery & scroll-relock preview (before first lock, or while weak/reacquiring when jumps are ungated): zero state mutation.
+    if (fastFollow && (!everLocked || (!gatedJumps && (!local || weak || reacquiring)))) {
       const addedLen = ev.phonemes.reduce((s, p) => s + p.p.length, 0);
       const totalLen = observed.length + addedLen;
       if (totalLen < 5) return [];
@@ -2936,9 +3250,9 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
     if (ctx.priorRange !== undefined) {
       priorRange = ctx.priorRange;
     }
-    // If the reader scrolled the viewport outside local tracking's immediate neighborhood, arm global search
-    // alongside `local` immediately so Phoneme 1 at the new scroll position locks without waiting on 16-phoneme `recentCost` decay.
-    if (fastFollow && local && prior) {
+    // Only arm scroll-to-recite global search automatically when jumps are NOT gated;
+    // when `gatedJumps` is true, passive scrolling never destabilizes an already-locked sequential reading session!
+    if (fastFollow && !gatedJumps && local && prior) {
       const curWi = index.wordAt(Math.max(0, local.position().offset - 1));
       const curW = index.words[curWi];
       if (curW && (curW.surah !== prior.surah || Math.abs(curW.ayah - prior.ayah) > 6)) {
@@ -2950,11 +3264,84 @@ export function createTracker(index: ReferenceIndex, options: TrackerOptions = {
     }
   }
 
+  function confirmProposedJump(): EngineEvent[] {
+    if (!proposedJumpState) return [];
+    const prop = proposedJumpState;
+    proposedJumpState = null;
+    dismissedProposal = null;
+    local = prop.shadowLocal;
+    const sPos = local.position();
+    const liveWi = index.wordAt(Math.max(0, sPos.offset - 1));
+    const liveWord = ref(liveWi);
+    runWord = liveWi;
+    if (liveWi > maxLockedWord) maxLockedWord = liveWi;
+    weak = false;
+    pending = null;
+    reacquiring = false;
+    holding = null;
+    everLocked = true;
+    sequentialStreak = 1;
+    recentSteps.length = 0;
+    stepCosts.length = 0;
+    keepLast(0);
+    const timeMs = lastFrame * (frameMs ?? 40);
+    const clearEv: JumpProposalEvent = {
+      type: "jump_proposal",
+      v: EVENT_SCHEMA_VERSION,
+      timeMs,
+      proposal: null,
+    };
+    const lockEv = emit(
+      {
+        type: "position",
+        v: EVENT_SCHEMA_VERSION,
+        timeMs,
+        referenceVersion: index.version,
+        expected: expectedFor(liveWord),
+        observed: [
+          {
+            word: liveWord,
+            span: { start: prop.spanStart, end: liveWord },
+            confidence: Math.max(0.5, prop.confidence),
+            cost: Math.min(0.2, sPos.recentCost),
+            per: prop.per,
+          },
+        ],
+        state: "locked",
+      },
+      (from) => quietTrace(from, "locked"),
+    );
+    lockEvent = lockEv;
+    anchorLocalSnapshot = { state: local.save(), lastEv: lockEv };
+    emittedSinceLock = true;
+    return [clearEv, lockEv];
+  }
+
+  function dismissProposedJump(): JumpProposalEvent | null {
+    if (!proposedJumpState) return null;
+    const timeMs = lastFrame * (frameMs ?? 40);
+    dismissedProposal = {
+      surah: proposedJumpState.targetAyah.surah,
+      ayah: proposedJumpState.targetAyah.ayah,
+      untilMs: timeMs + 12000,
+    };
+    proposedJumpState = null;
+    pending = null;
+    return {
+      type: "jump_proposal",
+      v: EVENT_SCHEMA_VERSION,
+      timeMs,
+      proposal: null,
+    };
+  }
+
   return {
     push: pushPhonemes,
     end: endTake,
     peek: peekPhonemes,
     updateContext,
+    confirmProposedJump,
+    dismissProposedJump,
   };
 
   function pushPhonemes(evidence: PhonemeEvidence): EngineEvent[] {

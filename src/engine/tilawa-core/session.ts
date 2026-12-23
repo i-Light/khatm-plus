@@ -5,6 +5,7 @@
 import type {
   CapabilityEvent as ResearchCapabilityEvent,
   CheckerEvent,
+  JumpProposalEvent,
   PhonemeEvidence,
   PositionEvent,
   WordRef,
@@ -35,7 +36,7 @@ export interface CapabilityEvent extends ResearchCapabilityEvent {
   backend?: string;
 }
 
-export type EngineEvent = PositionEvent | CheckerEvent | CapabilityEvent;
+export type EngineEvent = PositionEvent | CheckerEvent | CapabilityEvent | JumpProposalEvent;
 
 /** `SessionPolicy` with every default filled in. */
 export interface ResolvedSessionPolicy {
@@ -107,6 +108,10 @@ export interface TilawaSession {
     prior?: SessionPolicy["prior"];
     priorRange?: SessionPolicy["priorRange"];
   }): void;
+  /** Commit the currently pending distant jump proposal and emit its locked PositionEvent. */
+  confirmProposedJump?(): EngineEvent[];
+  /** Dismiss the currently pending distant jump proposal without moving the active lock. */
+  dismissProposedJump?(): EngineEvent[];
 }
 
 /** Alias of `TilawaSession`. */
@@ -378,6 +383,12 @@ function wrap(
     evidence: () => inner?.evidence() ?? [],
     updateTrackingContext(ctx) {
       inner?.updateTrackingContext?.(ctx);
+    },
+    confirmProposedJump() {
+      return inner?.confirmProposedJump?.() ?? [];
+    },
+    dismissProposedJump() {
+      return inner?.dismissProposedJump?.() ?? [];
     },
   };
   internals.set(session, {
